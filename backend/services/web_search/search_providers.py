@@ -604,13 +604,41 @@ class BraveSearchProvider(SearchProvider):
         except requests.RequestException as exc:
             raise SearchProviderError(f"Brave search failed: {exc}") from exc
 
-        data = resp.json()
+        # Guard: Brave may return non-JSON on gateway errors (HTML error pages,
+        # gateway timeouts, etc.) even with a 200 status. Wrap resp.json() so
+        # a malformed body becomes a clean SearchProviderError instead of an
+        # uncaught ValueError propagating up the stack.
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise SearchProviderError(
+                f"Brave returned non-JSON response: {exc}"
+            ) from exc
+
+        # CRITICAL FIX (BUG-01): Use `(data.get("web") or {})` not
+        # `data.get("web", {})`. The Brave API legitimately returns
+        # `{"web": null}` for queries that have no web results. When the key
+        # is present with a null value, dict.get(key, default) returns None
+        # (NOT the default), so `None.get("results", [])` raises
+        # AttributeError: 'NoneType' object has no attribute 'get'.
+        # The `or {}` pattern coerces both absent-key AND null-value to {}.
+        web_section = data.get("web") or {}
+        raw_results = web_section.get("results") or []
+
         results: list[SearchResult] = []
-        for i, item in enumerate(data.get("web", {}).get("results", []) or []):
+        for i, item in enumerate(raw_results):
+            # Defensive: skip malformed non-dict items silently.
+            if not isinstance(item, dict):
+                continue
+            url = item.get("url", "")
+            title = item.get("title", "")
+            # Skip results missing the essential url/title fields.
+            if not url or not title:
+                continue
             results.append(
                 SearchResult(
-                    title=item.get("title", ""),
-                    url=item.get("url", ""),
+                    title=title,
+                    url=url,
                     snippet=item.get("description", ""),
                     source="brave",
                     rank=i + 1,

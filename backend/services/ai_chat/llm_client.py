@@ -1,5 +1,6 @@
 import os
 import time
+import random
 from dotenv import load_dotenv
 import openai
 from openai import OpenAI
@@ -74,9 +75,18 @@ class LLMClient:
                 if not _is_retryable(e):
                     raise LLMServiceError(f"Request failed: {e}") from e
                 last_error = e
-                # نستنى قبل المحاولة الجاية: 2 ثانية ثم 4، عشان منضغطش على السيرفر
+                # Exponential backoff + jitter (BUG-05 fix): instead of a flat
+                # 2s * attempt delay (2s, 4s, 6s), we use 2s * 2^(attempt-1) plus
+                # a random jitter in [0, base]. This avoids the thundering-herd
+                # problem when multiple requests retry simultaneously and gives
+                # the upstream service time to recover.
+                #   attempt=1 → base=2s, sleep in [2s, 4s]
+                #   attempt=2 → base=4s, sleep in [4s, 8s]
+                #   attempt=3 → base=8s, sleep in [8s, 16s]
                 if attempt < MAX_RETRIES:
-                    time.sleep(RETRY_DELAY_SECONDS * attempt)
+                    base_delay = RETRY_DELAY_SECONDS * (2 ** (attempt - 1))
+                    jitter = random.uniform(0, base_delay)
+                    time.sleep(base_delay + jitter)
 
         # لو وصلنا هنا يبقى كل المحاولات فشلت
         raise LLMServiceError(
