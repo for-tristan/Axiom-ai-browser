@@ -191,9 +191,18 @@ def search_for_answer(
         return result
 
     except Exception as exc:
-        # Catch ALL exceptions — this function must never raise.
+        # BUG-06 fix: log the full traceback for debugging, but do NOT leak
+        # internal Python exception details (e.g., "'NoneType' object has no
+        # attribute 'get'") to the user — they were misleading and confusing.
+        # The traceback goes to logs; the user sees a clean message.
+        import logging
+        import traceback
+        logging.getLogger(__name__).error(
+            "search_for_answer failed for question=%r: %s\n%s",
+            question, exc, traceback.format_exc(),
+        )
         return {
-            "answer": f"I couldn't complete the search (error: {exc}). Please try rephrasing your question.",
+            "answer": "I couldn't complete the search at this time. Please try rephrasing your question.",
             "citations": [],
             "sources": [],
         }

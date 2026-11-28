@@ -20,9 +20,22 @@ for _folder in ("web_search", "ai_chat", "web_extraction"):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-# Load the .env that contains NVIDIA_API_KEY
+# Load the .env that contains NVIDIA_API_KEY. The .env normally lives in
+# ai_chat/ (where llm_client.py loads it from), but try a few candidate
+# locations so the live test keeps working if it ever moves. Whichever
+# file is found first wins; if none is found, load_dotenv just no-ops and
+# the missing key will surface as a clear ValueError from LLMClient.
 from dotenv import load_dotenv
-load_dotenv(os.path.join(_HERE, ".env"))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_SERVICES = os.path.normpath(os.path.join(_HERE, ".."))
+for _env_candidate in (
+    os.path.join(_HERE, ".env"),                                # ai_chat/.env
+    os.path.join(_SERVICES, "web_extraction", ".env"),           # web_extraction/.env
+    os.path.join(_SERVICES, "..", ".env"),                       # backend/.env
+):
+    if os.path.isfile(_env_candidate):
+        load_dotenv(_env_candidate)
+        break
 
 # Now import — the Axiom pipeline will be found first because we put
 # web_search/ at the front of sys.path.
