@@ -1,3 +1,5 @@
+
+
 import { useEffect, useRef, useState } from "react";
 import { renderMarkdown } from "./markdown";
 import "./AIChat.css";
@@ -341,56 +343,116 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 {!activeUrl && (
                   <div className="ai-mode-toggle">
                     <button
-                      className={`ai-mode-btn ${chatMode === "ai" ? "active" : ""}`}
-                      onClick={() => setChatMode("ai")}
+                      className={`ai-mode-btn ${activePanel === "chat" && chatMode === "ai" ? "active" : ""}`}
+                      onClick={() => {
+                        setActivePanel("chat");
+                        setChatMode("ai");
+                      }}
                       type="button"
                     >
                       <i className="fa-solid fa-robot"></i> AI Chat
                     </button>
                     <button
-                      className={`ai-mode-btn ${chatMode === "web" ? "active" : ""}`}
-                      onClick={() => setChatMode("web")}
+                      className={`ai-mode-btn ${activePanel === "chat" && chatMode === "web" ? "active" : ""}`}
+                      onClick={() => {
+                        setActivePanel("chat");
+                        setChatMode("web");
+                      }}
                       type="button"
                     >
                       <i className="fa-solid fa-globe"></i> Web Search
                     </button>
+                    <button
+                      className={`ai-mode-btn ai-notes-toggle-btn ${activePanel === "notes" ? "active" : ""}`}
+                      onClick={() => setActivePanel((prev) => (prev === "notes" ? "chat" : "notes"))}
+                      type="button"
+                    >
+                      <i className="fa-regular fa-note-sticky"></i> Notes ({notes.length})
+                    </button>
                   </div>
                 )}
 
-                <div className="ai-suggestions">
-                  {activeUrl && (
-                    <button
-                      className="ai-suggestion-chip"
-                      onClick={() => handleSendMessage("Summarize this page for me")}
-                    >
-                      <i className="fa-regular fa-file-lines"></i> Summarize this page
-                    </button>
-                  )}
-                  {activeUrl && (
-                    <button
-                      className="ai-suggestion-chip"
-                      onClick={() => handleSendMessage("Explain the key concepts on this page")}
-                    >
-                      <i className="fa-regular fa-lightbulb"></i> Explain this page
-                    </button>
-                  )}
-                  {!activeUrl && chatMode === "ai" && (
-                    <button
-                      className="ai-suggestion-chip"
-                      onClick={() => handleSendMessage("Hello! What can you do?")}
-                    >
-                      <i className="fa-regular fa-comment"></i> Start a conversation
-                    </button>
-                  )}
-                  {!activeUrl && chatMode === "web" && (
-                    <button
-                      className="ai-suggestion-chip"
-                      onClick={() => handleSendMessage("What is the capital of France?")}
-                    >
-                      <i className="fa-solid fa-magnifying-glass"></i> Try a web search
-                    </button>
-                  )}
-                </div>
+                {activePanel === "notes" ? (
+                  <div className="ai-notes-box">
+                    <div className="ai-notes-header">
+                      <span>Quick Notes</span>
+                      <button type="button" onClick={() => setActivePanel("chat")}>
+                        Close
+                      </button>
+                    </div>
+
+                    <div className="ai-notes-form">
+                      <input
+                        type="text"
+                        value={noteInput}
+                        onChange={(e) => setNoteInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddNote();
+                          }
+                        }}
+                        placeholder="Write a note..."
+                      />
+                      <button type="button" onClick={handleAddNote}>
+                        Save
+                      </button>
+                    </div>
+
+                    <ul className="ai-notes-list">
+                      {notes.length === 0 ? (
+                        <li className="ai-notes-empty">No notes saved yet.</li>
+                      ) : (
+                        notes.map((note) => (
+                          <li key={note.id} className="ai-notes-item">
+                            <div>
+                              <p>{note.text}</p>
+                              <small>{note.createdAt}</small>
+                            </div>
+                            <button type="button" onClick={() => handleDeleteNote(note.id)}>
+                              Delete
+                            </button>
+                          </li>
+                        ))
+                      )}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="ai-suggestions">
+                    {activeUrl && (
+                      <button
+                        className="ai-suggestion-chip"
+                        onClick={() => handleSendMessage("Summarize this page for me")}
+                      >
+                        <i className="fa-regular fa-file-lines"></i> Summarize this page
+                      </button>
+                    )}
+                    {activeUrl && (
+                      <button
+                        className="ai-suggestion-chip"
+                        onClick={() => handleSendMessage("Explain the key concepts on this page")}
+                      >
+                        <i className="fa-regular fa-lightbulb"></i> Explain this page
+                      </button>
+                    )}
+                    {!activeUrl && chatMode === "ai" && (
+                      <button
+                        className="ai-suggestion-chip"
+                        onClick={() => handleSendMessage("Hello! What can you do?")}
+                      >
+                        <i className="fa-regular fa-comment"></i> Start a conversation
+                      </button>
+                    )}
+                    {!activeUrl && chatMode === "web" && (
+                      <button
+                        className="ai-suggestion-chip"
+                        onClick={() => handleSendMessage("What is the capital of France?")}
+                      >
+                        <i className="fa-solid fa-magnifying-glass"></i> Try a web search
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="ai-messages-list">
@@ -440,7 +502,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                     <div className="ai-message-bubble ai-typing-bubble">
                       <span className="typing-dot"></span>
                       <span className="typing-dot"></span>
-                      <span className="typing-dot"></span>
+                      <span className="typing-dot"></span>cd
                     </div>
                   </div>
                 )}
@@ -469,65 +531,11 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
               }}
             />
 
-            {activePanel === "notes" && (
-              <div className="ai-notes-box">
-                <div className="ai-notes-header">
-                  <span>Quick Notes</span>
-                  <button type="button" onClick={() => setActivePanel("chat")}>
-                    Close
-                  </button>
-                </div>
-
-                <div className="ai-notes-form">
-                  <input
-                    type="text"
-                    value={noteInput}
-                    onChange={(e) => setNoteInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddNote();
-                      }
-                    }}
-                    placeholder="Write a note..."
-                  />
-                  <button type="button" onClick={handleAddNote}>
-                    Save
-                  </button>
-                </div>
-
-                <ul className="ai-notes-list">
-                  {notes.length === 0 ? (
-                    <li className="ai-notes-empty">No notes saved yet.</li>
-                  ) : (
-                    notes.map((note) => (
-                      <li key={note.id} className="ai-notes-item">
-                        <div>
-                          <p>{note.text}</p>
-                          <small>{note.createdAt}</small>
-                        </div>
-                        <button type="button" onClick={() => handleDeleteNote(note.id)}>
-                          Delete
-                        </button>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              </div>
-            )}
-
             <div className="ai-input-actions">
               <div className="ai-tools-left">
                 <span className="ai-model-pill">
-                  {activeUrl ? "Page" : chatMode === "ai" ? "AI Chat" : "Web Search"}
+                  {activeUrl ? "Page" : activePanel === "notes" ? "Notes" : chatMode === "ai" ? "AI Chat" : "Web Search"}
                 </span>
-                <button
-                  type="button"
-                  className="ai-notes-toggle-btn"
-                  onClick={() => setActivePanel((prev) => (prev === "chat" ? "notes" : "chat"))}
-                >
-                  {activePanel === "chat" ? `Notes (${notes.length})` : "Back to Chat"}
-                </button>
               </div>
               <button
                 className={`ai-send-btn ${input.trim() ? "can-send" : ""}`}
