@@ -1,0 +1,229 @@
+.bookmark-popup {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: -5px;
+  width: 290px;
+  max-width: calc(100vw - 20px);
+  box-sizing: border-box;
+  padding: 12px;
+  z-index: 1000;
+
+  color: var(--text-main);
+  background: rgba(25, 32, 48, 0.98);
+  border: 1px solid rgba(167, 139, 250, 0.22);
+  border-radius: 12px;
+
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+
+  transform-origin: top right;
+  animation: bookmark-popup-in 170ms cubic-bezier(.16, 1, .3, 1);
+}
+
+.bookmark-popup::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  right: 12px;
+  width: 10px;
+  height: 10px;
+  background: #192030;
+  border-left: 1px solid rgba(167, 139, 250, 0.22);
+  border-top: 1px solid rgba(167, 139, 250, 0.22);
+  transform: rotate(45deg);
+}
+
+@keyframes bookmark-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Header */
+.bookmark-popup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 9px;
+}
+
+.bookmark-popup-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bookmark-popup-icon {
+  width: 29px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: rgba(124, 92, 252, .17);
+  color: #a78bfa;
+  font-size: 13px;
+}
+
+.bookmark-popup-heading h3 {
+  margin: 0;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.bookmark-popup-heading p {
+  margin: 2px 0 0;
+  color: #94a3b8;
+  font-size: 9px;
+}
+
+.bookmark-popup-close {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.bookmark-popup-close:hover {
+  background: rgba(255,255,255,.08);
+  color: white;
+}
+
+/* Website preview */
+.bookmark-popup-site {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 7px 8px;
+  margin-bottom: 9px;
+  border-radius: 7px;
+  background: rgba(255,255,255,.045);
+  color: #aab5c8;
+  font-size: 10px;
+}
+
+.bookmark-popup-site img {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.bookmark-popup-site span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Form */
+.bookmark-popup label {
+  display: block;
+  margin: 8px 0 4px;
+  color: #b7c1d3;
+  font-size: 10px;
+  font-weight: 550;
+}
+
+.bookmark-popup input {
+  display: block;
+  width: 100%;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 9px;
+  border: 1px solid #344057;
+  border-radius: 7px;
+  outline: none;
+  background: #1e293b;
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: 11px;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.bookmark-popup input:focus {
+  border-color: var(--accent-purple);
+  box-shadow: 0 0 0 2px rgba(124, 92, 252, .14);
+}
+
+.bookmark-popup-error {
+  margin: 7px 0 0;
+  color: #f87171;
+  font-size: 10px;
+}
+
+/* Actions */
+.bookmark-popup-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 11px;
+}
+
+.bookmark-popup-actions button {
+  min-height: 29px;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform .15s, background .15s;
+}
+
+.bookmark-popup-actions button:active {
+  transform: scale(.96);
+}
+
+.bookmark-popup-remove {
+  margin-right: auto;
+  border: 1px solid #3b465a;
+  background: transparent;
+  color: #cbd5e1;
+}
+
+.bookmark-popup-remove:hover {
+  border-color: #ef4444;
+  color: #f87171;
+  background: rgba(239, 68, 68, .08);
+}
+
+.bookmark-popup-save {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--accent-purple);
+  background: var(--accent-purple);
+  color: white;
+  box-shadow: 0 3px 10px rgba(124, 92, 252, .18);
+}
+
+.bookmark-popup-save:hover {
+  filter: brightness(1.12);
+}
+
+.bookmark-popup-save.is-saved {
+  background: #16a34a;
+  border-color: #16a34a;
+}
+
+@media (max-width: 520px) {
+  .bookmark-popup {
+    right: -25px;
+    width: min(290px, calc(100vw - 20px));
+  }
+}

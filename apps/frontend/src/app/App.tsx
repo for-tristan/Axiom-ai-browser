@@ -22,10 +22,16 @@ const AI_OPEN_KEY = "axiom-ai-open";
 function normalizeUrl(input: string): string | null {
   const value = input.trim();
   if (!value) return null;
-  const withProtocol = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+
+  const withProtocol = /^https?:\/\//i.test(value)
+    ? value
+    : `https://${value}`;
+
   try {
     const u = new URL(withProtocol);
-    if (!u.hostname.includes(".") && u.hostname !== "localhost") return null;
+    if (!u.hostname.includes(".") && u.hostname !== "localhost") {
+      return null;
+    }
     return u.href;
   } catch {
     return null;
@@ -109,7 +115,6 @@ function App() {
     clearHistory,
   } = useHistory();
 
-  // Bookmarks
   const {
     bookmarks,
     isBookmarked,
@@ -118,6 +123,24 @@ function App() {
     removeBookmark,
     toggleBookmark,
   } = useBookmarks();
+
+  // Find bookmark for the active page.
+  const normalizeBookmarkUrl = (url?: string) => {
+  if (!url) return "";
+
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, "")}${parsed.search}${parsed.hash}`.toLowerCase();
+  } catch {
+    return url.trim().replace(/\/+$/, "").toLowerCase();
+  }
+};
+
+const currentBookmark = bookmarks.find(
+  (bookmark) =>
+    normalizeBookmarkUrl(bookmark.url) ===
+    normalizeBookmarkUrl(activeTab?.url)
+);
 
   const { engineId: searchEngineId, setEngineId: setSearchEngineId } =
     useSearchEngine();
@@ -141,12 +164,14 @@ function App() {
 
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
+
   const [aiOpen, setAiOpen] = useState(
     () => localStorage.getItem(AI_OPEN_KEY) !== "0"
   );
 
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isBookmarksOpen, setIsBookmarksOpen] = useState(false);
+  const [isBookmarkPopupOpen, setIsBookmarkPopupOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isDownloadsOpen, setIsDownloadsOpen] = useState(false);
 
@@ -154,6 +179,7 @@ function App() {
   const [newName, setNewName] = useState("");
   const [newUrl, setNewUrl] = useState("");
   const [addError, setAddError] = useState("");
+
   const [draggedTabId, setDraggedTabId] = useState<number | null>(null);
   const [dragOverTabId, setDragOverTabId] = useState<number | null>(null);
 
@@ -168,11 +194,13 @@ function App() {
     localStorage.setItem(AI_OPEN_KEY, aiOpen ? "1" : "0");
   }, [aiOpen]);
 
+  // Keep address bar synchronized with the active tab.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setAddressQuery(activeTab?.url ?? "");
   }, [activeTabId, activeTab?.url]);
 
+  // AI assistant Escape handling.
   useEffect(() => {
     if (
       !aiOpen ||
@@ -190,24 +218,37 @@ function App() {
 
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [aiOpen, isHistoryOpen, isBookmarksOpen, isSettingsOpen, isDownloadsOpen]);
+  }, [
+    aiOpen,
+    isHistoryOpen,
+    isBookmarksOpen,
+    isSettingsOpen,
+    isDownloadsOpen,
+  ]);
 
+  // Escape handling for the existing overlays.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (isHistoryOpen) setIsHistoryOpen(false);
-        else if (isBookmarksOpen) setIsBookmarksOpen(false);
-        else if (isSettingsOpen) setIsSettingsOpen(false);
-        else if (isDownloadsOpen) setIsDownloadsOpen(false);
-      }
+      if (e.key !== "Escape") return;
+
+      if (isHistoryOpen) setIsHistoryOpen(false);
+      else if (isBookmarksOpen) setIsBookmarksOpen(false);
+      else if (isSettingsOpen) setIsSettingsOpen(false);
+      else if (isDownloadsOpen) setIsDownloadsOpen(false);
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isHistoryOpen, isBookmarksOpen, isSettingsOpen, isDownloadsOpen]);
+  }, [
+    isHistoryOpen,
+    isBookmarksOpen,
+    isSettingsOpen,
+    isDownloadsOpen,
+  ]);
 
   function handleAddShortcut(e: FormEvent) {
     e.preventDefault();
+
     const url = normalizeUrl(newUrl);
 
     if (!url) {
@@ -234,6 +275,7 @@ function App() {
     e.target.value = "";
   }
 
+  // Convert address-bar input into either a website URL or search URL.
   function getSearchUrl(text: string): string {
     const value = text.trim();
     if (!value) return "";
@@ -251,6 +293,7 @@ function App() {
     return buildSearchUrl(searchEngineId, value);
   }
 
+  // Bind events to each Electron webview.
   function getWebviewRef(id: number, initialUrl: string) {
     const fallbackTitle = hostnameOf(initialUrl);
 
@@ -261,6 +304,7 @@ function App() {
       }
 
       webviewRefs.current.set(id, element);
+
       if (element.dataset.axiomBound === "1") return;
       element.dataset.axiomBound = "1";
 
@@ -277,6 +321,7 @@ function App() {
 
         if (favicons?.[0]) {
           updateTab(id, { favicon: favicons[0] });
+
           addHistoryEntry(
             element.getTitle() || fallbackTitle,
             element.getURL() || initialUrl,
@@ -306,14 +351,20 @@ function App() {
         const newTitle = e.title.trim() || fallbackTitle;
 
         updateTab(id, { title: newTitle });
-        addHistoryEntry(newTitle, element.getURL() || initialUrl);
+
+        addHistoryEntry(
+          newTitle,
+          element.getURL() || initialUrl
+        );
       });
 
       element.addEventListener("did-fail-load", (event) => {
         const e = event as LoadFailureEvent;
         if (!e.isMainFrame || e.errorCode === -3) return;
 
-        updateTab(id, { error: describeLoadError(e.errorDescription) });
+        updateTab(id, {
+          error: describeLoadError(e.errorDescription),
+        });
       });
 
       const allowWebNavigation = (event: Event) => {
@@ -327,6 +378,7 @@ function App() {
     };
   }
 
+  // Navigate to a URL or search query.
   function navigateTo(text: string) {
     const url = getSearchUrl(text);
     if (!url || !activeTab) return;
@@ -344,8 +396,12 @@ function App() {
 
     addHistoryEntry(title, url);
 
-    if (currentWebview) currentWebview.loadURL(url).catch(console.error);
+    if (currentWebview) {
+      currentWebview.loadURL(url).catch(console.error);
+    }
+
     setQuery("");
+    setIsBookmarkPopupOpen(false);
   }
 
   function stepTab(delta: number) {
@@ -354,6 +410,7 @@ function App() {
 
     const nextIndex = (currentIndex + delta + tabs.length) % tabs.length;
     selectTab(tabs[nextIndex].id);
+    setIsBookmarkPopupOpen(false);
   }
 
   const shortcutsRef = useRef({
@@ -380,6 +437,7 @@ function App() {
     };
   });
 
+  // Keyboard shortcuts.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const mod = event.ctrlKey || event.metaKey;
@@ -395,12 +453,18 @@ function App() {
       if (mod && !event.shiftKey && key === "t") {
         event.preventDefault();
         s.addTab();
+        setIsBookmarkPopupOpen(false);
         return;
       }
 
       if (mod && key === "w") {
         event.preventDefault();
-        if (s.activeTab && s.tabs.length > 1) s.closeTab(s.activeTab.id);
+
+        if (s.activeTab && s.tabs.length > 1) {
+          s.closeTab(s.activeTab.id);
+        }
+
+        setIsBookmarkPopupOpen(false);
         return;
       }
 
@@ -414,11 +478,13 @@ function App() {
       if (mod && key === "h") {
         event.preventDefault();
         setIsHistoryOpen((h) => !h);
+        setIsBookmarkPopupOpen(false);
         return;
       }
 
       if (mod && key === "b") {
         event.preventDefault();
+        setIsBookmarkPopupOpen(false);
         setIsBookmarksOpen((b) => !b);
         return;
       }
@@ -426,12 +492,14 @@ function App() {
       if (mod && key === "j") {
         event.preventDefault();
         setIsDownloadsOpen((d) => !d);
+        setIsBookmarkPopupOpen(false);
         return;
       }
 
       if (mod && key === ",") {
         event.preventDefault();
         setIsSettingsOpen((s2) => !s2);
+        setIsBookmarkPopupOpen(false);
         return;
       }
 
@@ -449,22 +517,31 @@ function App() {
 
       if (mod && /^[1-9]$/.test(event.key)) {
         event.preventDefault();
-        const index =
-          event.key === "9" ? s.tabs.length - 1 : Number(event.key) - 1;
 
-        if (s.tabs[index]) s.selectTab(s.tabs[index].id);
+        const index =
+          event.key === "9"
+            ? s.tabs.length - 1
+            : Number(event.key) - 1;
+
+        if (s.tabs[index]) {
+          s.selectTab(s.tabs[index].id);
+        }
+
+        setIsBookmarkPopupOpen(false);
         return;
       }
 
       if (event.altKey && event.key === "ArrowLeft") {
         event.preventDefault();
         webviewRefs.current.get(s.activeTabId)?.goBack();
+        setIsBookmarkPopupOpen(false);
         return;
       }
 
       if (event.altKey && event.key === "ArrowRight") {
         event.preventDefault();
         webviewRefs.current.get(s.activeTabId)?.goForward();
+        setIsBookmarkPopupOpen(false);
         return;
       }
 
@@ -500,12 +577,17 @@ function App() {
         onSelectTab={(id) => {
           selectTab(id);
           setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
+          setIsBookmarkPopupOpen(false);
         }}
         onCloseTab={(e, id) => {
           e.stopPropagation();
           closeTab(id);
+          setIsBookmarkPopupOpen(false);
         }}
-        onAddTab={() => addTab()}
+        onAddTab={() => {
+          addTab();
+          setIsBookmarkPopupOpen(false);
+        }}
         onTabDragStart={(e, id) => {
           setDraggedTabId(id);
           e.dataTransfer.effectAllowed = "move";
@@ -520,9 +602,13 @@ function App() {
             setTabs((prev) => {
               const sourceIndex = prev.findIndex((t) => t.id === sourceId);
               const targetIndex = prev.findIndex((t) => t.id === targetId);
+
+              if (sourceIndex < 0 || targetIndex < 0) return prev;
+
               const newTabs = [...prev];
               const [moved] = newTabs.splice(sourceIndex, 1);
               newTabs.splice(targetIndex, 0, moved);
+
               return newTabs;
             });
           }
@@ -542,27 +628,59 @@ function App() {
         addressQuery={addressQuery}
         aiOpen={aiOpen}
         isCurrentBookmarked={isBookmarked(activeTab?.url)}
+        bookmarkPopupOpen={isBookmarkPopupOpen}
+        bookmark={currentBookmark}
+        currentUrl={activeTab?.url}
+        currentTitle={activeTab?.title}
+        currentFavicon={activeTab?.favicon}
         addressInputRef={addressInputRef}
-        onBack={() => webviewRefs.current.get(activeTabId)?.goBack()}
-        onForward={() => webviewRefs.current.get(activeTabId)?.goForward()}
+        onBack={() => {
+          webviewRefs.current.get(activeTabId)?.goBack();
+          setIsBookmarkPopupOpen(false);
+        }}
+        onForward={() => {
+          webviewRefs.current.get(activeTabId)?.goForward();
+          setIsBookmarkPopupOpen(false);
+        }}
         onReload={() => webviewRefs.current.get(activeTabId)?.reload()}
         onStop={() => webviewRefs.current.get(activeTabId)?.stop()}
         onAddressSearch={() => navigateTo(addressQuery)}
         setAddressQuery={setAddressQuery}
         setAiOpen={setAiOpen}
-        onOpenBookmarks={() => setIsBookmarksOpen(true)}
-        onOpenHistory={() => setIsHistoryOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenDownloads={() => setIsDownloadsOpen(true)}
+        onToggleBookmarkPopup={() =>
+          setIsBookmarkPopupOpen((open) => !open)
+        }
+        onCloseBookmarkPopup={() => setIsBookmarkPopupOpen(false)}
+        onAddBookmark={addBookmark}
+        onUpdateBookmark={updateBookmark}
+        onRemoveBookmark={removeBookmark}
+        onOpenHistory={() => {
+          setIsBookmarkPopupOpen(false);
+          setIsHistoryOpen(true);
+        }}
+        onOpenSettings={() => {
+          setIsBookmarkPopupOpen(false);
+          setIsSettingsOpen(true);
+        }}
+        onOpenDownloads={() => {
+          setIsBookmarkPopupOpen(false);
+          setIsDownloadsOpen(true);
+        }}
         downloadsActiveCount={downloadsActiveCount}
       />
 
-      <div className={`load-progress ${activeTab?.loading ? "active" : ""}`}></div>
+      <div
+        className={`load-progress ${
+          activeTab?.loading ? "active" : ""
+        }`}
+      ></div>
 
       <div className="browser-body">
         <div className="browser-content">
           <section
-            className={`webview-host ${activeTab?.initialUrl ? "visible" : ""}`}
+            className={`webview-host ${
+              activeTab?.initialUrl ? "visible" : ""
+            }`}
           >
             {tabs
               .filter((t) => t.initialUrl)
@@ -586,7 +704,9 @@ function App() {
                 <button
                   className="error-retry-btn"
                   onClick={() =>
-                    webviewRefs.current.get(activeTabId)?.loadURL(activeTab.url)
+                    webviewRefs.current
+                      .get(activeTabId)
+                      ?.loadURL(activeTab.url)
                   }
                 >
                   Try again
@@ -733,7 +853,7 @@ function App() {
           }}
         />
 
-        {/* Bookmarks Modal */}
+        {/* Existing Bookmarks Manager */}
         <BookmarksModal
           isOpen={isBookmarksOpen}
           bookmarks={bookmarks}
@@ -797,6 +917,7 @@ function App() {
           }}
           onOpenBookmarks={() => {
             setIsSettingsOpen(false);
+            setIsBookmarkPopupOpen(false);
             setIsBookmarksOpen(true);
           }}
           searchEngineId={searchEngineId}

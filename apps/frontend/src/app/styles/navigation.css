@@ -1,11 +1,8 @@
 /* ── navigation.css ────────────────────────────────────────────────────
-   Back/Forward/Reload buttons, the address bar (with the Ask AI pill),
-   and the top loading progress bar. */
+   Navigation controls, address bar, bookmark popup anchor and loading bar.
+*/
 
-/* Navigation Bar — also a window drag region (gives users a large
-   draggable area below the tab strip). Same backdrop-filter rule
-   applies: the blur goes on a ::before pseudo-element, NOT on the
-   drag element itself, or Chromium silently disables dragging. */
+/* Navigation Bar */
 .navigation-bar {
   display: flex;
   align-items: center;
@@ -17,6 +14,7 @@
   flex-shrink: 0;
   -webkit-app-region: drag;
   position: relative;
+  isolation: isolate;
 }
 
 .navigation-bar::before {
@@ -29,13 +27,16 @@
   z-index: 0;
 }
 
-.nav-arrows, .browser-tools {
+/* Interactive areas inside the drag region */
+.nav-arrows,
+.browser-tools {
   display: flex;
+  align-items: center;
   gap: 2px;
-  /* Interactive islands inside the drag region. */
   -webkit-app-region: no-drag;
   position: relative;
-  z-index: 1;
+  z-index: 2;
+  flex-shrink: 0;
 }
 
 .address-bar-form {
@@ -44,7 +45,9 @@
   z-index: 1;
 }
 
-.nav-arrow-btn, .tool-btn {
+/* Navigation and toolbar buttons */
+.nav-arrow-btn,
+.tool-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -56,15 +59,20 @@
   color: #4a5568;
   font-size: 13px;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    transform 0.15s ease;
 }
 
-.nav-arrow-btn:hover, .tool-btn:hover {
+.nav-arrow-btn:hover,
+.tool-btn:hover {
   background: rgba(255, 255, 255, 0.6);
   transform: scale(1.06);
 }
 
-.nav-arrow-btn:active, .tool-btn:active {
+.nav-arrow-btn:active,
+.tool-btn:active {
   transform: scale(0.94);
 }
 
@@ -73,11 +81,12 @@
   cursor: default;
 }
 
-.nav-arrow-btn:disabled:hover { background: transparent; transform: none; }
+.nav-arrow-btn:disabled:hover {
+  background: transparent;
+  transform: none;
+}
 
-/* Reload button: while loading, show a polished ring spinner instead
-   of the reload icon. The spinner is a small circle with a transparent
-   gap that rotates — the same pattern used by modern browsers. */
+/* Reload spinner */
 .nav-arrow-btn.is-loading {
   cursor: progress;
 }
@@ -87,19 +96,27 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--accent-purple) 25%, transparent);
+  border: 2px solid color-mix(
+    in srgb,
+    var(--accent-purple) 25%,
+    transparent
+  );
   border-top-color: var(--accent-purple);
   animation: ax-ring-spin 0.7s linear infinite;
 }
 
 @keyframes ax-ring-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
+/* Address Bar */
 .address-bar-form {
   display: flex;
   align-items: center;
   flex: 1;
+  min-width: 0;
   gap: 8px;
   height: 34px;
   padding: 0 6px 0 12px;
@@ -107,7 +124,9 @@
   border: 1px solid rgba(255, 255, 255, 0.7);
   border-radius: 17px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  transition:
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .address-bar-form:focus-within {
@@ -115,10 +134,15 @@
   box-shadow: 0 0 0 3px var(--accent-light);
 }
 
-.address-lock { color: #a0aec0; font-size: 11px; }
+.address-lock {
+  color: #a0aec0;
+  font-size: 11px;
+  flex-shrink: 0;
+}
 
 .address-input {
   flex: 1;
+  min-width: 0;
   border: none;
   outline: none;
   background: transparent;
@@ -139,11 +163,20 @@
   font-weight: 500;
   cursor: pointer;
   font-family: inherit;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    transform 0.15s ease;
 }
 
-.address-ai-btn:hover { transform: scale(1.04); }
-.address-ai-btn:active { transform: scale(0.96); }
+.address-ai-btn:hover {
+  transform: scale(1.04);
+}
+
+.address-ai-btn:active {
+  transform: scale(0.96);
+}
 
 .address-ai-btn.active {
   background: var(--accent-purple);
@@ -151,7 +184,25 @@
   color: #ffffff;
 }
 
-/* Loading progress line */
+/* Bookmark Popup Anchor */
+.bookmark-tool-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+/* Active bookmark */
+.tool-btn.bookmarked-active {
+  color: #eab308;
+}
+
+.tool-btn.bookmarked-active:hover {
+  color: #facc15;
+}
+
+/* Loading Progress */
 .load-progress {
   position: relative;
   flex-shrink: 0;
@@ -179,17 +230,19 @@
     opacity: 1;
     transform: scaleX(0);
   }
+
   60% {
     opacity: 1;
     transform: scaleX(0.85);
   }
+
   100% {
     opacity: 0;
     transform: scaleX(1);
   }
 }
 
-/* Downloads button badge: shows the number of active downloads. */
+/* Downloads Badge */
 .downloads-btn {
   position: relative;
 }
@@ -210,4 +263,22 @@
   text-align: center;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   animation: ax-fade-in 0.2s ease;
+}
+
+/* Responsive */
+@media (max-width: 600px) {
+  .navigation-bar {
+    gap: 5px;
+    padding: 0 8px;
+  }
+
+  .address-ai-btn {
+    padding: 4px 7px;
+  }
+
+  .nav-arrow-btn,
+  .tool-btn {
+    width: 29px;
+    height: 29px;
+  }
 }
