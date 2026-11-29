@@ -75,14 +75,28 @@ type LoadFailureEvent = Event & {
 type NavigationEvent = Event & { url: string };
 
 function App() {
-  const { tabs, setTabs, activeTab, addTab, closeTab, selectTab, reopenClosedTab, updateTab, activeTabId } = useTabs();
+  const {
+    tabs,
+    setTabs,
+    activeTab,
+    addTab,
+    closeTab,
+    selectTab,
+    reopenClosedTab,
+    updateTab,
+    activeTabId,
+  } = useTabs();
+
   const { shortcuts, addShortcut, removeShortcut } = useShortcuts();
+
   const {
     availableThemes,
     bgImage,
     bgColor,
     activeTheme,
     previewBackground,
+    isDark,
+    toggleTheme,
     chooseColor,
     setCustomBg,
     resetBackground,
@@ -95,15 +109,19 @@ function App() {
     clearHistory,
   } = useHistory();
 
+  // Bookmarks
   const {
     bookmarks,
     isBookmarked,
     addBookmark,
+    updateBookmark,
     removeBookmark,
     toggleBookmark,
   } = useBookmarks();
 
-  const { engineId: searchEngineId, setEngineId: setSearchEngineId } = useSearchEngine();
+  const { engineId: searchEngineId, setEngineId: setSearchEngineId } =
+    useSearchEngine();
+
   const {
     downloads,
     activeCount: downloadsActiveCount,
@@ -118,14 +136,15 @@ function App() {
   const [query, setQuery] = useState("");
   const [addressQuery, setAddressQuery] = useState("");
   const addressInputRef = useRef<HTMLInputElement>(null);
-  
+
   const webviewRefs = useRef(new Map<number, ElectronWebviewElement>());
-  
+
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
-  const [aiOpen, setAiOpen] = useState(() => localStorage.getItem(AI_OPEN_KEY) !== "0");
+  const [aiOpen, setAiOpen] = useState(
+    () => localStorage.getItem(AI_OPEN_KEY) !== "0"
+  );
 
-  // New Modals state
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isBookmarksOpen, setIsBookmarksOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -138,9 +157,6 @@ function App() {
   const [draggedTabId, setDraggedTabId] = useState<number | null>(null);
   const [dragOverTabId, setDragOverTabId] = useState<number | null>(null);
 
-  // Time-based greeting — recomputed when the component re-renders.
-  // 5–11: Good morning, 12–16: Good afternoon, 17–4: Good evening.
-  // Cheap to compute so no need for a timer/state.
   const greeting = useMemo(() => {
     const h = new Date().getHours();
     if (h >= 5 && h < 12) return "Good morning";
@@ -152,23 +168,30 @@ function App() {
     localStorage.setItem(AI_OPEN_KEY, aiOpen ? "1" : "0");
   }, [aiOpen]);
 
-  // Keep the address bar in sync with the active tab. Without this,
-  // closing a tab leaves the old URL in the address bar because the
-  // onSelectTab handler (which updates addressQuery) doesn't fire on
-  // close — closeTab switches the active tab internally.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setAddressQuery(activeTab?.url ?? "");
   }, [activeTabId, activeTab?.url]);
 
   useEffect(() => {
-    if (!aiOpen || isHistoryOpen || isBookmarksOpen || isSettingsOpen || isDownloadsOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") setAiOpen(false); };
+    if (
+      !aiOpen ||
+      isHistoryOpen ||
+      isBookmarksOpen ||
+      isSettingsOpen ||
+      isDownloadsOpen
+    ) {
+      return;
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAiOpen(false);
+    };
+
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [aiOpen, isHistoryOpen, isBookmarksOpen, isSettingsOpen, isDownloadsOpen]);
 
-  // Global escape key to close open modals
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -178,6 +201,7 @@ function App() {
         else if (isDownloadsOpen) setIsDownloadsOpen(false);
       }
     };
+
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isHistoryOpen, isBookmarksOpen, isSettingsOpen, isDownloadsOpen]);
@@ -185,7 +209,12 @@ function App() {
   function handleAddShortcut(e: FormEvent) {
     e.preventDefault();
     const url = normalizeUrl(newUrl);
-    if (!url) { setAddError("Enter a valid website address, like example.com"); return; }
+
+    if (!url) {
+      setAddError("Enter a valid website address, like example.com");
+      return;
+    }
+
     const name = newName.trim() || hostnameOf(url);
     addShortcut(name, url);
     setAddOpen(false);
@@ -194,10 +223,13 @@ function App() {
   function handleBackgroundChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith("image/")) return;
+
     const reader = new FileReader();
+
     reader.onload = () => {
       setCustomBg(reader.result as string);
     };
+
     reader.readAsDataURL(file);
     e.target.value = "";
   }
@@ -205,63 +237,91 @@ function App() {
   function getSearchUrl(text: string): string {
     const value = text.trim();
     if (!value) return "";
-    const isUrl = /^(https?:\/\/)?(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#]\S*)?$/i.test(value);
+
+    const isUrl =
+      /^(https?:\/\/)?(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#]\S*)?$/i.test(
+        value
+      );
+
     if (isUrl) {
       if (/^https?:\/\//i.test(value)) return value;
       return `https://${value}`;
     }
+
     return buildSearchUrl(searchEngineId, value);
   }
 
   function getWebviewRef(id: number, initialUrl: string) {
     const fallbackTitle = hostnameOf(initialUrl);
+
     return (element: ElectronWebviewElement | null) => {
       if (!element) {
         webviewRefs.current.delete(id);
         return;
       }
+
       webviewRefs.current.set(id, element);
       if (element.dataset.axiomBound === "1") return;
       element.dataset.axiomBound = "1";
 
-      element.addEventListener("did-start-loading", () => updateTab(id, { loading: true, error: undefined }));
-      element.addEventListener("did-stop-loading", () => updateTab(id, { loading: false }));
+      element.addEventListener("did-start-loading", () =>
+        updateTab(id, { loading: true, error: undefined })
+      );
+
+      element.addEventListener("did-stop-loading", () =>
+        updateTab(id, { loading: false })
+      );
+
       element.addEventListener("page-favicon-updated", (event) => {
         const { favicons } = event as FaviconEvent;
+
         if (favicons?.[0]) {
           updateTab(id, { favicon: favicons[0] });
-          addHistoryEntry(element.getTitle() || fallbackTitle, element.getURL() || initialUrl, favicons[0]);
+          addHistoryEntry(
+            element.getTitle() || fallbackTitle,
+            element.getURL() || initialUrl,
+            favicons[0]
+          );
         }
       });
 
       const updateNavigation = (event: Event) => {
         const { url } = event as NavigationEvent;
+
         if (activeTabId === id) {
           setAddressQuery(url);
           setCanGoBack(element.canGoBack());
           setCanGoForward(element.canGoForward());
         }
+
         updateTab(id, { url, error: undefined });
         addHistoryEntry(element.getTitle() || fallbackTitle, url);
       };
 
       element.addEventListener("did-navigate", updateNavigation);
       element.addEventListener("did-navigate-in-page", updateNavigation);
+
       element.addEventListener("page-title-updated", (event) => {
         const e = event as PageTitleEvent;
         const newTitle = e.title.trim() || fallbackTitle;
+
         updateTab(id, { title: newTitle });
         addHistoryEntry(newTitle, element.getURL() || initialUrl);
       });
+
       element.addEventListener("did-fail-load", (event) => {
         const e = event as LoadFailureEvent;
         if (!e.isMainFrame || e.errorCode === -3) return;
+
         updateTab(id, { error: describeLoadError(e.errorDescription) });
       });
-      
+
       const allowWebNavigation = (event: Event) => {
-        if (!/^https?:\/\//i.test((event as NavigationEvent).url)) event.preventDefault();
+        if (!/^https?:\/\//i.test((event as NavigationEvent).url)) {
+          event.preventDefault();
+        }
       };
+
       element.addEventListener("will-navigate", allowWebNavigation);
       element.addEventListener("will-redirect", allowWebNavigation);
     };
@@ -274,7 +334,7 @@ function App() {
     const activeId = activeTab.id;
     const currentWebview = webviewRefs.current.get(activeId);
     const title = hostnameOf(url);
-    
+
     updateTab(activeId, {
       title: activeTab.initialUrl ? activeTab.title : title,
       url,
@@ -291,14 +351,11 @@ function App() {
   function stepTab(delta: number) {
     const currentIndex = tabs.findIndex((tab) => tab.active);
     if (currentIndex < 0) return;
+
     const nextIndex = (currentIndex + delta + tabs.length) % tabs.length;
     selectTab(tabs[nextIndex].id);
   }
 
-  // Keep a ref to the latest keyboard-action handlers so the global
-  // keydown listener can be registered once (on mount) yet always act on
-  // up-to-date state. Re-registering on every tab/activeTab change is
-  // wasteful and was triggering a react-hooks/exhaustive-deps warning.
   const shortcutsRef = useRef({
     reopenClosedTab,
     addTab,
@@ -309,6 +366,7 @@ function App() {
     activeTab,
     activeTabId,
   });
+
   useEffect(() => {
     shortcutsRef.current = {
       reopenClosedTab,
@@ -328,25 +386,91 @@ function App() {
       const key = event.key.toLowerCase();
       const s = shortcutsRef.current;
 
-      if (mod && event.shiftKey && key === "t") { event.preventDefault(); s.reopenClosedTab(); return; }
-      if (mod && !event.shiftKey && key === "t") { event.preventDefault(); s.addTab(); return; }
-      if (mod && key === "w") { event.preventDefault(); if (s.activeTab && s.tabs.length > 1) s.closeTab(s.activeTab.id); return; }
-      if (mod && key === "l") { event.preventDefault(); addressInputRef.current?.focus(); addressInputRef.current?.select(); return; }
-      if (mod && key === "h") { event.preventDefault(); setIsHistoryOpen(h => !h); return; }
-      if (mod && key === "b") { event.preventDefault(); setIsBookmarksOpen(b => !b); return; }
-      if (mod && key === "j") { event.preventDefault(); setIsDownloadsOpen(d => !d); return; }
-      if (mod && key === ",") { event.preventDefault(); setIsSettingsOpen(s2 => !s2); return; }
-      if ((mod && key === "r") || event.key === "F5") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.reload(); return; }
-      if (mod && event.key === "Tab") { event.preventDefault(); s.stepTab(event.shiftKey ? -1 : 1); return; }
+      if (mod && event.shiftKey && key === "t") {
+        event.preventDefault();
+        s.reopenClosedTab();
+        return;
+      }
+
+      if (mod && !event.shiftKey && key === "t") {
+        event.preventDefault();
+        s.addTab();
+        return;
+      }
+
+      if (mod && key === "w") {
+        event.preventDefault();
+        if (s.activeTab && s.tabs.length > 1) s.closeTab(s.activeTab.id);
+        return;
+      }
+
+      if (mod && key === "l") {
+        event.preventDefault();
+        addressInputRef.current?.focus();
+        addressInputRef.current?.select();
+        return;
+      }
+
+      if (mod && key === "h") {
+        event.preventDefault();
+        setIsHistoryOpen((h) => !h);
+        return;
+      }
+
+      if (mod && key === "b") {
+        event.preventDefault();
+        setIsBookmarksOpen((b) => !b);
+        return;
+      }
+
+      if (mod && key === "j") {
+        event.preventDefault();
+        setIsDownloadsOpen((d) => !d);
+        return;
+      }
+
+      if (mod && key === ",") {
+        event.preventDefault();
+        setIsSettingsOpen((s2) => !s2);
+        return;
+      }
+
+      if ((mod && key === "r") || event.key === "F5") {
+        event.preventDefault();
+        webviewRefs.current.get(s.activeTabId)?.reload();
+        return;
+      }
+
+      if (mod && event.key === "Tab") {
+        event.preventDefault();
+        s.stepTab(event.shiftKey ? -1 : 1);
+        return;
+      }
+
       if (mod && /^[1-9]$/.test(event.key)) {
         event.preventDefault();
-        const index = event.key === "9" ? s.tabs.length - 1 : Number(event.key) - 1;
+        const index =
+          event.key === "9" ? s.tabs.length - 1 : Number(event.key) - 1;
+
         if (s.tabs[index]) s.selectTab(s.tabs[index].id);
         return;
       }
-      if (event.altKey && event.key === "ArrowLeft") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.goBack(); return; }
-      if (event.altKey && event.key === "ArrowRight") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.goForward(); return; }
-      if (event.key === "Escape" && s.activeTab?.loading) webviewRefs.current.get(s.activeTabId)?.stop();
+
+      if (event.altKey && event.key === "ArrowLeft") {
+        event.preventDefault();
+        webviewRefs.current.get(s.activeTabId)?.goBack();
+        return;
+      }
+
+      if (event.altKey && event.key === "ArrowRight") {
+        event.preventDefault();
+        webviewRefs.current.get(s.activeTabId)?.goForward();
+        return;
+      }
+
+      if (event.key === "Escape" && s.activeTab?.loading) {
+        webviewRefs.current.get(s.activeTabId)?.stop();
+      }
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -356,31 +480,55 @@ function App() {
   return (
     <div
       className={`browser-window ${bgImage ? "has-bg" : ""}`}
-      style={bgImage ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" } : activeTheme ? { backgroundImage: activeTheme.gradient } : undefined}
+      style={
+        bgImage
+          ? {
+              backgroundImage: `url(${bgImage})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }
+          : !isDark && activeTheme
+            ? { backgroundImage: activeTheme.gradient }
+            : undefined
+      }
     >
       <TabBar
         tabs={tabs}
         activeTabId={activeTabId}
         draggedTabId={draggedTabId}
         dragOverTabId={dragOverTabId}
-        onSelectTab={(id) => { selectTab(id); setAddressQuery(tabs.find(t => t.id === id)?.url ?? ""); }}
-        onCloseTab={(e, id) => { e.stopPropagation(); closeTab(id); }}
+        onSelectTab={(id) => {
+          selectTab(id);
+          setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
+        }}
+        onCloseTab={(e, id) => {
+          e.stopPropagation();
+          closeTab(id);
+        }}
         onAddTab={() => addTab()}
-        onTabDragStart={(e, id) => { setDraggedTabId(id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(id)); }}
+        onTabDragStart={(e, id) => {
+          setDraggedTabId(id);
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", String(id));
+        }}
         onTabDrop={(e, targetId) => {
           e.preventDefault();
+
           const sourceId = Number(e.dataTransfer.getData("text/plain"));
+
           if (sourceId && sourceId !== targetId) {
-            setTabs(prev => {
-              const sourceIndex = prev.findIndex(t => t.id === sourceId);
-              const targetIndex = prev.findIndex(t => t.id === targetId);
+            setTabs((prev) => {
+              const sourceIndex = prev.findIndex((t) => t.id === sourceId);
+              const targetIndex = prev.findIndex((t) => t.id === targetId);
               const newTabs = [...prev];
               const [moved] = newTabs.splice(sourceIndex, 1);
               newTabs.splice(targetIndex, 0, moved);
               return newTabs;
             });
           }
-          setDraggedTabId(null); setDragOverTabId(null);
+
+          setDraggedTabId(null);
+          setDragOverTabId(null);
         }}
         setDragOverTabId={setDragOverTabId}
         setDraggedTabId={setDraggedTabId}
@@ -413,22 +561,36 @@ function App() {
 
       <div className="browser-body">
         <div className="browser-content">
-          <section className={`webview-host ${activeTab?.initialUrl ? "visible" : ""}`}>
-            {tabs.filter(t => t.initialUrl).map(tab => (
-              <webview
-                key={tab.id}
-                ref={getWebviewRef(tab.id, tab.initialUrl!)}
-                src={tab.initialUrl}
-                webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"
-                className={`browser-webview ${tab.id === activeTabId && !tab.error ? "active" : ""}`}
-              />
-            ))}
+          <section
+            className={`webview-host ${activeTab?.initialUrl ? "visible" : ""}`}
+          >
+            {tabs
+              .filter((t) => t.initialUrl)
+              .map((tab) => (
+                <webview
+                  key={tab.id}
+                  ref={getWebviewRef(tab.id, tab.initialUrl!)}
+                  src={tab.initialUrl}
+                  webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"
+                  className={`browser-webview ${
+                    tab.id === activeTabId && !tab.error ? "active" : ""
+                  }`}
+                />
+              ))}
+
             {activeTab?.error && (
               <div className="browser-error-page">
                 <i className="fa-solid fa-triangle-exclamation error-icon"></i>
                 <h2>This page couldn’t be loaded</h2>
                 <p>{activeTab.error}</p>
-                <button className="error-retry-btn" onClick={() => webviewRefs.current.get(activeTabId)?.loadURL(activeTab.url)}>Try again</button>
+                <button
+                  className="error-retry-btn"
+                  onClick={() =>
+                    webviewRefs.current.get(activeTabId)?.loadURL(activeTab.url)
+                  }
+                >
+                  Try again
+                </button>
               </div>
             )}
           </section>
@@ -436,33 +598,80 @@ function App() {
           {!activeTab?.initialUrl && (
             <main className="main-content">
               <div className="landscape-bg"></div>
+
               <div className="greeting-section">
-                <h1>{greeting} <span className="sparkle-symbol">✦</span></h1>
+                <h1>
+                  {greeting} <span className="sparkle-symbol">✦</span>
+                </h1>
               </div>
-              <form className="search-bar" onSubmit={(e) => { e.preventDefault(); navigateTo(query); }}>
+
+              <form
+                className="search-bar"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  navigateTo(query);
+                }}
+              >
                 <i className="fa-solid fa-wand-magic-sparkles sparkle-icon"></i>
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask anything or search the web..." />
-                <button type="submit" className="icon-button submit-btn"><i className="fa-solid fa-arrow-right"></i></button>
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Ask anything or search the web..."
+                />
+                <button type="submit" className="icon-button submit-btn">
+                  <i className="fa-solid fa-arrow-right"></i>
+                </button>
               </form>
-              <ShortcutsGrid shortcuts={shortcuts} onNavigate={navigateTo} onRemove={removeShortcut} onOpenAdd={() => { setNewName(""); setNewUrl(""); setAddError(""); setAddOpen(true); }} />
-              
+
+              <ShortcutsGrid
+                shortcuts={shortcuts}
+                onNavigate={navigateTo}
+                onRemove={removeShortcut}
+                onOpenAdd={() => {
+                  setNewName("");
+                  setNewUrl("");
+                  setAddError("");
+                  setAddOpen(true);
+                }}
+              />
+
               {addOpen && (
-                <div className="shortcut-modal-backdrop" onMouseDown={() => setAddOpen(false)}>
-                  <form className="shortcut-modal" onMouseDown={e => e.stopPropagation()} onSubmit={handleAddShortcut}>
+                <div
+                  className="shortcut-modal-backdrop"
+                  onMouseDown={() => setAddOpen(false)}
+                >
+                  <form
+                    className="shortcut-modal"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onSubmit={handleAddShortcut}
+                  >
                     <h3>Add shortcut</h3>
                     <label>Name</label>
-                    <input value={newName} onChange={e => setNewName(e.target.value)} autoFocus />
+                    <input
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      autoFocus
+                    />
                     <label>Website address</label>
-                    <input value={newUrl} onChange={e => { setNewUrl(e.target.value); setAddError(""); }} />
+                    <input
+                      value={newUrl}
+                      onChange={(e) => {
+                        setNewUrl(e.target.value);
+                        setAddError("");
+                      }}
+                    />
+
                     {addError && <p className="shortcut-error">{addError}</p>}
+
                     <div className="shortcut-modal-actions">
-                      <button type="button" onClick={() => setAddOpen(false)}>Cancel</button>
+                      <button type="button" onClick={() => setAddOpen(false)}>
+                        Cancel
+                      </button>
                       <button type="submit">Add shortcut</button>
                     </div>
                   </form>
                 </div>
               )}
-              
             </main>
           )}
         </div>
@@ -477,42 +686,44 @@ function App() {
           getPageContent={async () => {
             const webview = webviewRefs.current.get(activeTabId);
             if (!webview) return "";
-            // Extract visible text from the page via executeJavaScript.
-            // This runs in the webview's context and returns the page's
-            // text content (what the user actually sees), not the raw HTML.
-            // We try several content selectors (Wikipedia uses #mw-content-text,
-            // other sites use main/article) to get the actual article text
-            // instead of nav/sidebar/search boxes.
+
             const script = `
               (function() {
-                // Try specific content selectors first (most accurate)
                 var selectors = [
-                  '#mw-content-text',           // Wikipedia
-                  '#content',                    // Wikipedia alt
-                  'article',                     // Semantic HTML
-                  'main',                        // Semantic HTML
-                  '[role="main"]',               // ARIA
-                  '.post-content', '.entry-content', '.article-content',
-                  '#main-content', '.main-content'
+                  '#mw-content-text',
+                  '#content',
+                  'article',
+                  'main',
+                  '[role="main"]',
+                  '.post-content',
+                  '.entry-content',
+                  '.article-content',
+                  '#main-content',
+                  '.main-content'
                 ];
+
                 var el = null;
+
                 for (var i = 0; i < selectors.length; i++) {
                   el = document.querySelector(selectors[i]);
                   if (el && el.innerText && el.innerText.trim().length > 200) break;
                   el = null;
                 }
-                // Fallback: clone body and strip non-content elements
+
                 if (!el) {
                   el = document.body.cloneNode(true);
-                  var remove = el.querySelectorAll('script, style, noscript, nav, footer, header, aside, form, button, svg, iframe, canvas, .sidebar, .menu, .navigation, .ad, .advertisement, .cookie, .popup, .modal, .related, .comments');
+                  var remove = el.querySelectorAll(
+                    'script, style, noscript, nav, footer, header, aside, form, button, svg, iframe, canvas, .sidebar, .menu, .navigation, .ad, .advertisement, .cookie, .popup, .modal, .related, .comments'
+                  );
                   remove.forEach(function(n) { n.remove(); });
                 }
+
                 var text = (el.innerText || el.textContent || '').trim();
-                // Remove excessive blank lines
                 text = text.replace(/\\n{3,}/g, '\\n\\n');
                 return text;
               })()
             `;
+
             try {
               const result = await webview.executeJavaScript(script);
               return typeof result === "string" ? result : "";
@@ -531,19 +742,35 @@ function App() {
           currentFavicon={activeTab?.favicon}
           isCurrentBookmarked={isBookmarked(activeTab?.url)}
           onClose={() => setIsBookmarksOpen(false)}
-          onNavigate={(url) => { navigateTo(url); setIsBookmarksOpen(false); }}
-          onToggleCurrent={() => toggleBookmark(activeTab?.title || activeTab?.url || '', activeTab?.url || '', activeTab?.favicon)}
+          onNavigate={(url) => {
+            navigateTo(url);
+            setIsBookmarksOpen(false);
+          }}
+          onToggleCurrent={() =>
+            toggleBookmark(
+              activeTab?.title || activeTab?.url || "",
+              activeTab?.url || "",
+              activeTab?.favicon
+            )
+          }
           onRemoveBookmark={removeBookmark}
           onAddBookmark={addBookmark}
+          onUpdateBookmark={updateBookmark}
         />
 
         {/* History & Personalization Overlay */}
         {isHistoryOpen && (
           <HistoryPage
             entries={historyEntries}
-            onOpen={(url) => { navigateTo(url); setIsHistoryOpen(false); }}
+            onOpen={(url) => {
+              navigateTo(url);
+              setIsHistoryOpen(false);
+            }}
             onRemove={removeHistoryEntries}
-            onOpenSettings={() => { setIsHistoryOpen(false); setIsSettingsOpen(true); }}
+            onOpenSettings={() => {
+              setIsHistoryOpen(false);
+              setIsSettingsOpen(true);
+            }}
             onClose={() => setIsHistoryOpen(false)}
           />
         )}
@@ -556,14 +783,22 @@ function App() {
           bgColor={bgColor}
           bgImage={bgImage}
           previewBackground={previewBackground}
+          isDark={isDark}
+          onToggleTheme={toggleTheme}
           onColorChoose={chooseColor}
           onBgChange={handleBackgroundChange}
           onResetTheme={resetBackground}
           historyCount={historyEntries.length}
           bookmarksCount={bookmarks.length}
           onClearHistory={clearHistory}
-          onOpenHistory={() => { setIsSettingsOpen(false); setIsHistoryOpen(true); }}
-          onOpenBookmarks={() => { setIsSettingsOpen(false); setIsBookmarksOpen(true); }}
+          onOpenHistory={() => {
+            setIsSettingsOpen(false);
+            setIsHistoryOpen(true);
+          }}
+          onOpenBookmarks={() => {
+            setIsSettingsOpen(false);
+            setIsBookmarksOpen(true);
+          }}
           searchEngineId={searchEngineId}
           onSearchEngineChange={setSearchEngineId}
         />

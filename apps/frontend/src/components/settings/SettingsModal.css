@@ -711,3 +711,69 @@
 }
 
 .settings-danger-btn:active { transform: scale(0.97); }
+/* Dark Mode - Theme Preview */
+.theme-dark .settings-theme-preview {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+/* Dark overlay over the selected wallpaper */
+.theme-dark .settings-theme-preview::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: rgba(15, 23, 42, 0.84);
+  pointer-events: none;
+}
+
+/* Keep preview elements above the overlay */
+.theme-dark .theme-preview-ui {
+  position: relative;
+  z-index: 1;
+}
+
+.theme-dark .preview-tab-pill {
+  background: #303b50;
+  color: #f1f5f9;
+}
+
+.theme-dark .preview-arrow {
+  background: #64748b;
+}
+
+.theme-dark .preview-search-mock {
+  background: #303b50;
+}
+
+/* Dark Mode - Settings polish */
+.theme-dark .settings-reset-btn:hover,
+.theme-dark .settings-btn-outline:hover {
+  background: #303b50;
+  border-color: #64748b;
+  color: #ffffff;
+}
+
+.theme-dark .settings-swatch-card:hover {
+  background: #303b50;
+  border-color: #64748b;
+}
+
+.theme-dark .settings-confirm-cancel {
+  border-color: #475569;
+  color: #cbd5e1;
+}
+
+.theme-dark .setting-card-icon.danger {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+}
+
+.theme-dark .settings-alert-success {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.25);
+  color: #4ade80;
+}

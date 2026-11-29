@@ -9,7 +9,7 @@ interface NavigationBarProps {
   addressQuery: string;
   aiOpen: boolean;
   isCurrentBookmarked?: boolean;
-  addressInputRef: RefObject<HTMLInputElement>;
+  addressInputRef: RefObject<HTMLInputElement | null>;
   onBack: () => void;
   onForward: () => void;
   onReload: () => void;
@@ -57,6 +57,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         >
           <i className="fa-solid fa-arrow-left"></i>
         </button>
+
         <button
           className="nav-arrow-btn"
           title="Forward (Alt+Right)"
@@ -66,6 +67,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         >
           <i className="fa-solid fa-arrow-right"></i>
         </button>
+
         <button
           className={`nav-arrow-btn ${activeTab?.loading ? "is-loading" : ""}`}
           title={activeTab?.loading ? "Stop loading (Esc)" : "Reload (Ctrl+R)"}
@@ -87,7 +89,12 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onAddressSearch();
         }}
       >
-        <i className={`fa-solid ${activeTab?.url?.startsWith("https://") ? "fa-lock" : "fa-globe"} address-lock`}></i>
+        <i
+          className={`fa-solid ${
+            activeTab?.url?.startsWith("https://") ? "fa-lock" : "fa-globe"
+          } address-lock`}
+        ></i>
+
         <input
           ref={addressInputRef}
           type="text"
@@ -104,6 +111,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           }}
           placeholder="Search or enter address"
         />
+
         <button
           type="button"
           className={`address-ai-btn ${aiOpen ? "active" : ""}`}
@@ -123,7 +131,13 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           aria-label="Bookmarks"
           onClick={onOpenBookmarks}
         >
-          <i className={isCurrentBookmarked ? "fa-solid fa-star text-gold" : "fa-regular fa-star"}></i>
+          <i
+            className={
+              isCurrentBookmarked
+                ? "fa-solid fa-star text-gold"
+                : "fa-regular fa-star"
+            }
+          ></i>
         </button>
 
         {/* History Button */}

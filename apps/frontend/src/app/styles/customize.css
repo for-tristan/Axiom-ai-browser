@@ -75,7 +75,13 @@
   font-family: inherit;
   transition: background 0.15s ease, transform 0.15s ease;
 }
-.upload-btn:hover { background: #e2dafd; transform: scale(1.01); }
+.upload-btn:hover {
+  background: color-mix(in srgb, var(--accent-purple) 12%, white);
+}
+
+.upload-btn:active {
+  opacity: 0.9;
+}
 .upload-btn:active { transform: scale(0.99); }
 
 .customize-label {

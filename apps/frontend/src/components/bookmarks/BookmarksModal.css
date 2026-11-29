@@ -440,3 +440,147 @@
   background: rgba(239, 68, 68, 0.15);
   color: #ef4444;
 }
+/* ========================================
+   BOOKMARK ACTIONS & EDIT MODE
+======================================== */
+
+/* Action buttons container */
+.bookmark-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* Edit and Delete buttons */
+.bookmark-edit,
+.bookmark-delete {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+/* Show actions on hover */
+.bookmark-row:hover .bookmark-edit,
+.bookmark-row:hover .bookmark-delete,
+.bookmark-row:focus-within .bookmark-edit,
+.bookmark-row:focus-within .bookmark-delete {
+  opacity: 1;
+}
+
+/* Edit hover */
+.bookmark-edit:hover {
+  background: rgba(124, 92, 252, 0.12);
+  color: var(--accent-purple);
+}
+
+/* Delete hover */
+.bookmark-delete:hover {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
+
+/* Edit form */
+.bookmark-edit-form {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 2px;
+}
+
+/* Edit inputs */
+.bookmark-edit-form input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  outline: none;
+  background: #ffffff;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.bookmark-edit-form input:focus {
+  border-color: var(--accent-purple);
+  box-shadow: 0 0 0 2px rgba(124, 92, 252, 0.12);
+}
+
+/* Dark mode inputs */
+.theme-dark .bookmark-edit-form input {
+  background: #1e2638;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+.theme-dark .bookmark-edit-form input:focus {
+  border-color: var(--accent-purple);
+}
+
+/* Edit actions */
+.bookmark-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.bookmark-edit-actions button {
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.bookmark-edit-actions button[type="button"]:hover {
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--text-main);
+}
+
+.bookmark-edit-actions .save-bm-btn {
+  background: var(--accent-purple);
+  color: #ffffff;
+}
+
+.bookmark-edit-actions .save-bm-btn:hover {
+  filter: brightness(1.08);
+}
+
+/* Validation messages */
+.bookmark-form-error {
+  margin: 0;
+  color: #ef4444;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* Touch devices: keep actions visible */
+@media (hover: none) {
+  .bookmark-edit,
+  .bookmark-delete {
+    opacity: 1;
+  }
+} 

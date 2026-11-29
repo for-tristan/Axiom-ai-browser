@@ -35,7 +35,7 @@ const DEFAULT_BOOKMARKS: BookmarkEntry[] = [
   {
     id: "bm-4",
     title: "Notion",
-    url: "https://notion.so",
+    url: "https://www.notion.so",
     favicon: "https://www.notion.so/images/favicon.ico",
     createdAt: Date.now() - 70000,
   },
@@ -49,6 +49,7 @@ export function useBookmarks() {
     } catch (e) {
       console.error("Failed to parse bookmarks", e);
     }
+
     return DEFAULT_BOOKMARKS;
   });
 
@@ -62,12 +63,17 @@ export function useBookmarks() {
 
   const isBookmarked = (url?: string) => {
     if (!url) return false;
+
     const cleanUrl = url.replace(/\/$/, "").toLowerCase();
-    return bookmarks.some((b) => b.url.replace(/\/$/, "").toLowerCase() === cleanUrl);
+
+    return bookmarks.some(
+      (b) => b.url.replace(/\/$/, "").toLowerCase() === cleanUrl
+    );
   };
 
   const addBookmark = (title: string, url: string, favicon?: string) => {
     if (!url || isBookmarked(url)) return;
+
     const newBookmark: BookmarkEntry = {
       id: `${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       title: title || url,
@@ -75,7 +81,39 @@ export function useBookmarks() {
       favicon,
       createdAt: Date.now(),
     };
+
     setBookmarks((prev) => [newBookmark, ...prev]);
+  };
+
+  const updateBookmark = (
+    id: string,
+    title: string,
+    url: string
+  ): boolean => {
+    const cleanTitle = title.trim();
+    const cleanUrl = url.trim();
+
+    if (!cleanTitle || !cleanUrl) return false;
+
+    const normalizedUrl = cleanUrl.replace(/\/$/, "").toLowerCase();
+
+    const duplicate = bookmarks.some(
+      (b) =>
+        b.id !== id &&
+        b.url.replace(/\/$/, "").toLowerCase() === normalizedUrl
+    );
+
+    if (duplicate) return false;
+
+    setBookmarks((prev) =>
+      prev.map((b) =>
+        b.id === id
+          ? { ...b, title: cleanTitle, url: cleanUrl }
+          : b
+      )
+    );
+
+    return true;
   };
 
   const removeBookmark = (id: string) => {
@@ -84,23 +122,33 @@ export function useBookmarks() {
 
   const removeBookmarkByUrl = (url: string) => {
     const cleanUrl = url.replace(/\/$/, "").toLowerCase();
-    setBookmarks((prev) => prev.filter((b) => b.url.replace(/\/$/, "").toLowerCase() !== cleanUrl));
+
+    setBookmarks((prev) =>
+      prev.filter(
+        (b) => b.url.replace(/\/$/, "").toLowerCase() !== cleanUrl
+      )
+    );
   };
 
-  const toggleBookmark = (title: string, url: string, favicon?: string): boolean => {
+  const toggleBookmark = (
+    title: string,
+    url: string,
+    favicon?: string
+  ): boolean => {
     if (isBookmarked(url)) {
       removeBookmarkByUrl(url);
       return false;
-    } else {
-      addBookmark(title, url, favicon);
-      return true;
     }
+
+    addBookmark(title, url, favicon);
+    return true;
   };
 
   return {
     bookmarks,
     isBookmarked,
     addBookmark,
+    updateBookmark,
     removeBookmark,
     removeBookmarkByUrl,
     toggleBookmark,
