@@ -830,6 +830,50 @@
   opacity: 0.8;
 }
 
+/* GFM tables — scroll horizontally on overflow instead of breaking layout */
+.ai-message-text table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 8px 0;
+  display: block;
+  overflow-x: auto;
+  font-size: 12.5px;
+}
+
+.ai-message-text th,
+.ai-message-text td {
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.ai-message-text th {
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.ai-message-text tr:nth-child(even) td {
+  background: rgba(0, 0, 0, 0.025);
+}
+
+/* Strikethrough (~~text~~) */
+.ai-message-text del {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+/* GFM task list checkboxes — render as clean, non-clickable boxes */
+.ai-message-text input[type="checkbox"] {
+  margin-right: 6px;
+  pointer-events: none;
+}
+
+.ai-message-text li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -18px;
+}
+
 .ai-message-text a {
   color: var(--accent-purple, #7c5cfc);
   text-decoration: underline;
