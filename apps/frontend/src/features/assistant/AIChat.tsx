@@ -7,9 +7,7 @@ interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   time: string;
-  /** Citations returned by the AI (for assistant messages). */
   citations?: { number: number; title: string; url: string }[];
-  /** True when the typing animation is complete. */
   complete?: boolean;
 }
 
@@ -19,12 +17,15 @@ interface AIChatProps {
   onOpen: () => void;
   activeUrl?: string;
   activeTitle?: string;
-  /** Function to extract text content from the current webview.
-   *  Returns a Promise<string> of the page's visible text. */
   getPageContent?: () => Promise<string>;
 }
 
-/** The backend API URL. Change the port if your backend runs elsewhere. */
+type NoteItem = {
+  id: string;
+  text: string;
+  createdAt: string;
+};
+
 const API_URL = "http://localhost:8000";
 
 export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPageContent }: AIChatProps) {
@@ -41,7 +42,41 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
   const [chatMode, setChatMode] = useState<"web" | "ai">("ai");
   const isResizing = useRef(false);
 
-  // 3D tracking of mouse cursor on the robot head and eyes
+  const [activePanel, setActivePanel] = useState<"chat" | "notes">("chat");
+  const [noteInput, setNoteInput] = useState("");
+  const [notes, setNotes] = useState<NoteItem[]>(() => {
+    try {
+      const saved = localStorage.getItem("axiom_ai_notes");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("axiom_ai_notes", JSON.stringify(notes));
+    } catch {
+      // ignore storage errors
+    }
+  }, [notes]);
+
+  const handleAddNote = () => {
+    const trimmed = noteInput.trim();
+    if (!trimmed) return;
+    const newNote: NoteItem = {
+      id: `${Date.now()}`,
+      text: trimmed,
+      createdAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+    setNotes((prev) => [newNote, ...prev]);
+    setNoteInput("");
+  };
+
+  const handleDeleteNote = (id: string) => {
+    setNotes((prev) => prev.filter((note) => note.id !== id));
+  };
+
   useEffect(() => {
     if (isOpen) return;
 
@@ -82,16 +117,11 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
-  // Resize handler: when the user drags the resize handle, adjust the
-  // sidebar width. The handle is on the LEFT edge of the sidebar, so
-  // dragging left = wider, dragging right = narrower.
   useEffect(() => {
     if (!isOpen) return;
     const onMouseMove = (e: MouseEvent) => {
       if (!isResizing.current) return;
-      // Width = distance from mouse to the right edge of the window
       const newWidth = window.innerWidth - e.clientX;
-      // Clamp between 280px and 600px
       setSidebarWidth(Math.max(280, Math.min(600, newWidth)));
     };
     const onMouseUp = () => {
@@ -114,16 +144,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     document.body.style.userSelect = "none";
   };
 
-  /**
-   * Send a message to the backend AI API and display the response.
-   *
-   * The backend at http://localhost:8000/chat handles two modes:
-   * 1. Page chat: if the user is on a page, extract its content from the
-   *    webview and send it to the backend. The AI answers based on the
-   *    page's actual content (what the user sees).
-   * 2. Web search: if no page is open, the AI searches the web (Wikipedia)
-   *    and answers with citations.
-   */
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend ?? input).trim();
     if (!text || isTyping) return;
@@ -139,10 +159,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     setInput("");
     setIsTyping(true);
 
-    // Determine the mode:
-    // - If on a page (activeUrl) → page chat (automatic, ignores toggle)
-    // - If not on a page + AI mode → direct LLM chat (no search)
-    // - If not on a page + Web mode → web search
     let pageContent: string | null = null;
     const isPageMode = !!(activeUrl && getPageContent);
 
@@ -186,12 +202,9 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         citations: data.citations || [],
       };
 
-      // Add the message with empty text first, then animate it in
-      // character by character for a typing effect.
       setMessages((prev) => [...prev, { ...botMsg, text: "", complete: false }]);
       setIsTyping(false);
 
-      // Type out the answer gradually
       const charsPerFrame = Math.max(1, Math.ceil(fullText.length / 150));
       let charIndex = 0;
       const typeInterval = setInterval(() => {
@@ -204,7 +217,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         if (isComplete) {
           clearInterval(typeInterval);
         }
-      }, 16); // ~60fps
+      }, 16);
     } catch (err) {
       const errMsg =
         err instanceof TypeError && err.message.includes("fetch")
@@ -226,7 +239,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
 
   return (
     <>
-      {/* Floating Robot Mascot Button */}
       {!isOpen && (
         <button
           ref={fabRef}
@@ -236,24 +248,18 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
           aria-label="Open Axiom AI Copilot"
           title="Open Axiom AI Copilot"
         >
-          {/* Robot mascot figure */}
           <div className="ai-mascot-figure">
-            {/* Antenna with beacon glow */}
             <div className="ai-bot-antenna">
               <span className="antenna-stem"></span>
               <span className="antenna-beacon"></span>
             </div>
 
-            {/* Robot Head */}
             <div className="ai-bot-head" ref={headRef}>
-              {/* Side ear pods */}
               <span className="bot-ear bot-ear-left"></span>
               <span className="bot-ear bot-ear-right"></span>
 
-              {/* Visor Screen */}
               <div className="bot-visor">
                 <div className="visor-reflection"></div>
-                {/* Expressive glowing eyes */}
                 <div className="bot-eyes-wrapper">
                   <span className="bot-eye bot-eye-left" ref={eyeLeftRef}>
                     <i className="eye-pupil"></i>
@@ -262,7 +268,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                     <i className="eye-pupil"></i>
                   </span>
                 </div>
-                {/* Cute smile LED */}
                 <div className="bot-mouth"></div>
               </div>
             </div>
@@ -270,13 +275,11 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         </button>
       )}
 
-      {/* AI Sidebar Panel */}
       <aside
         className={`ai-sidebar ${isOpen ? "" : "closed"}`}
         aria-hidden={!isOpen}
         style={isOpen ? { width: `${sidebarWidth}px` } : undefined}
       >
-        {/* Resize handle — drag to adjust sidebar width */}
         {isOpen && (
           <div
             className="ai-sidebar-resize-handle"
@@ -285,7 +288,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
           />
         )}
         <div className="ai-sidebar-inner">
-          {/* Header */}
           <div className="ai-header">
             <div className="ai-title-wrap">
               <div className="ai-title-meta">
@@ -318,7 +320,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
             </div>
           </div>
 
-          {/* Content Body */}
           <div className="ai-content-body">
             {messages.length === 0 ? (
               <div className="ai-welcome-box">
@@ -337,8 +338,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                   </div>
                 )}
 
-                {/* Mode toggle — only show when NOT on a page.
-                    Page mode is automatic when a page is open. */}
                 {!activeUrl && (
                   <div className="ai-mode-toggle">
                     <button
@@ -410,7 +409,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                           m.text
                         )}
                       </div>
-                      {/* Show citations for assistant messages that have them */}
                       {m.citations && m.citations.length > 0 && (
                         <div className="ai-citations">
                           <div className="ai-citations-label">Sources:</div>
@@ -451,7 +449,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
             )}
           </div>
 
-          {/* Input Area */}
           <div className="ai-input-area">
             <input
               type="text"
@@ -471,11 +468,66 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 }
               }}
             />
+
+            {activePanel === "notes" && (
+              <div className="ai-notes-box">
+                <div className="ai-notes-header">
+                  <span>Quick Notes</span>
+                  <button type="button" onClick={() => setActivePanel("chat")}>
+                    Close
+                  </button>
+                </div>
+
+                <div className="ai-notes-form">
+                  <input
+                    type="text"
+                    value={noteInput}
+                    onChange={(e) => setNoteInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddNote();
+                      }
+                    }}
+                    placeholder="Write a note..."
+                  />
+                  <button type="button" onClick={handleAddNote}>
+                    Save
+                  </button>
+                </div>
+
+                <ul className="ai-notes-list">
+                  {notes.length === 0 ? (
+                    <li className="ai-notes-empty">No notes saved yet.</li>
+                  ) : (
+                    notes.map((note) => (
+                      <li key={note.id} className="ai-notes-item">
+                        <div>
+                          <p>{note.text}</p>
+                          <small>{note.createdAt}</small>
+                        </div>
+                        <button type="button" onClick={() => handleDeleteNote(note.id)}>
+                          Delete
+                        </button>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              </div>
+            )}
+
             <div className="ai-input-actions">
               <div className="ai-tools-left">
                 <span className="ai-model-pill">
                   {activeUrl ? "Page" : chatMode === "ai" ? "AI Chat" : "Web Search"}
                 </span>
+                <button
+                  type="button"
+                  className="ai-notes-toggle-btn"
+                  onClick={() => setActivePanel((prev) => (prev === "chat" ? "notes" : "chat"))}
+                >
+                  {activePanel === "chat" ? `Notes (${notes.length})` : "Back to Chat"}
+                </button>
               </div>
               <button
                 className={`ai-send-btn ${input.trim() ? "can-send" : ""}`}
