@@ -127,14 +127,10 @@ class Embedder:
         last_err: Exception | None = None
         for attempt in range(self.max_retries):
             try:
-                # NvidiaEmbedding always sends input_type="passage". To
-                # switch to "query" mode we re-issue the request with the
-                # right extra_body. We do this by calling the underlying
-                # openai client directly rather than the wrapper, so the
-                # wrapper's hardcoded "passage" doesn't override us.
-                if input_type == "passage":
-                    return self._model.get_embedding(text)
-                return self._embed_query_via_client(text)
+                # nvidia_model.NvidiaEmbedding.get_embedding now accepts an
+                # input_type argument ("passage" or "query"), so we pass
+                # it straight through — no separate query-path needed.
+                return self._model.get_embedding(text, input_type=input_type)
             except Exception as err:  # noqa: BLE001 - retry any transient error
                 last_err = err
                 if attempt + 1 >= self.max_retries:
@@ -142,16 +138,6 @@ class Embedder:
                 sleep = self.base_backoff * (2 ** attempt) + random.uniform(0, 0.5)
                 time.sleep(sleep)
         raise RuntimeError(f"Embedding failed after {self.max_retries} retries: {last_err}")
-
-    def _embed_query_via_client(self, text: str) -> Vector:
-        """Embed a text as a *query* (asymmetric retrieval encoding)."""
-        resp = self._model.client.embeddings.create(
-            input=[text],
-            model=self._model_name,
-            encoding_format="float",
-            extra_body={"modality": ["text_image"], "input_type": "query", "truncate": "END"},
-        )
-        return resp.data[0].embedding
 
     @staticmethod
     def _chunks(seq: List[str], size: int) -> Iterable[List[str]]:
