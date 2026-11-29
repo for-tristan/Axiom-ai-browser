@@ -1,4 +1,4 @@
-# Shared Retrieval Layer (Engineer A)
+# Shared Retrieval Layer
 
 This package is the persistent retrieval layer that every RAG feature in the
 Axiom chat builds on. It is the **only** new infrastructure introduced for the
