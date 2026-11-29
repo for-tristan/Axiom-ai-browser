@@ -54,11 +54,11 @@ Store.new_doc_id()                  # -> "doc-<16 hex chars>"
 
 ## Dependencies
 
-See `requirements.txt` — `faiss-cpu` and `numpy`. Embeddings come from the
-existing `NvidiaEmbedding` wrapper in `backend/retrieval/embedding_bench/`,
-reused (not duplicated) via a sys.path shim. The `openai` SDK is only loaded
-lazily when a real `Embedder` is constructed, so offline tests using a fake
-embedder don't need it.
+See `requirements.txt` — `faiss-cpu` and `numpy`. Embeddings come from
+the NVIDIA model client in this package (`nvidia_model.py`, model
+`nemotron-3.5-embed-8b`). The `openai` SDK is only loaded lazily when a
+real `Embedder` is constructed, so offline tests using a fake embedder
+don't need it.
 
 ## Where the data lives
 

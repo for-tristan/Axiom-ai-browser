@@ -1,11 +1,10 @@
 """Embedding wrapper for the retrieval layer.
 
-This is a thin production wrapper around the existing
-``NvidiaEmbedding`` model defined in
-``backend/retrieval/embedding_bench/models/nvidia_model.py``. We do NOT
-duplicate the model code here — we import and reuse it. The embedding
-bench keeps its demo/benchmark FastAPI app; this module is the
-production embedding surface.
+This is a thin production wrapper around ``NvidiaEmbedding`` (defined
+alongside this file in ``nvidia_model.py``). It is the production
+embedding surface; the old multi-model embedding benchmark that the
+model originally lived in has been removed from the codebase, so this
+package now owns the single source of truth for the model.
 
 Why this wrapper exists (what it adds over the raw model):
 
@@ -29,29 +28,16 @@ Why this wrapper exists (what it adds over the raw model):
 from __future__ import annotations
 
 import os
-import sys
 import time
 import random
 from typing import Iterable, List, Sequence
 
-# Reuse the existing model implementation; do not duplicate it. The bench
-# is a standalone app that runs from its own directory and imports its
-# models as ``from models.nvidia_model import NvidiaEmbedding``. To reuse
-# that exact code from here without restructuring the bench, we put the
-# bench directory on sys.path and use the same import style. This keeps a
-# single source of truth for the embedding model.
-_BENCH_DIR = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "retrieval", "embedding_bench")
-)
-if _BENCH_DIR not in sys.path:
-    sys.path.insert(0, _BENCH_DIR)
-
-# Lazy import: ``models.nvidia_model`` pulls in the ``openai`` SDK at its
-# own import time. We do NOT want offline unit tests (which use a fake
+# Lazy import: ``nvidia_model`` pulls in the ``openai`` SDK at its own
+# import time. We do NOT want offline unit tests (which use a fake
 # embedder) to require the real SDK, so we defer the import until an
-# Embedder is actually constructed without an injected client.
+# Embedder is actually constructed.
 def _load_nvidia_embedding_class():
-    from models.nvidia_model import NvidiaEmbedding  # noqa: E402
+    from .nvidia_model import NvidiaEmbedding
     return NvidiaEmbedding
 
 # Type alias: a vector is a plain list of floats.

@@ -1,6 +1,18 @@
+"""NVIDIA embedding model client for the retrieval layer.
+
+This is the production embedding model for the retrieval layer. It was
+originally defined in ``backend/retrieval/embedding_bench/models/`` as
+part of the multi-model embedding benchmark. The benchmark was a
+standalone research/demo tool that has been removed from the codebase;
+this file preserves the one model the production retrieval layer needs,
+unchanged in behaviour, so there is exactly one source of truth.
+
+Model: ``nvidia/nemotron-3.5-embed-8b``.
+"""
 import base64
 import requests
 from openai import OpenAI
+
 
 class NvidiaEmbedding:
     def __init__(self, api_key: str):
