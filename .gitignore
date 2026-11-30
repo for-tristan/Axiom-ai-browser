@@ -41,7 +41,10 @@ env/
 *.db
 *.sqlite
 *.sqlite3
-#  Node / frontend 
+# Runtime data created by the backend at startup (application DB +
+# retrieval SQLite + FAISS vector indexes). Never committed.
+backend/data/
+#  Node / frontend
 node_modules/
 npm-debug.log*
 yarn-debug.log*
