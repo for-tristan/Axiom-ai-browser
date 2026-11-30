@@ -892,6 +892,81 @@
   font-size: 10.5px;
 }
 
+/* ── AI Notes panel (generate-from-page) ────────────────────────────── */
+.ai-notes-page-context {
+  font-size: 12px;
+  color: rgba(15, 23, 42, 0.7);
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.03);
+  margin-bottom: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-notes-page-context span { max-width: 100%; }
+.ai-notes-no-page { color: rgba(15, 23, 42, 0.5); font-style: italic; }
+
+.ai-notes-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-notes-actions button {
+  flex: 1 1 auto;
+  min-width: 120px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #fff;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
+}
+.ai-notes-actions button:hover:not(:disabled) { background: rgba(15, 23, 42, 0.05); }
+.ai-notes-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.ai-notes-item {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.ai-notes-item-body {
+  flex: 1;
+  min-width: 0;
+}
+.ai-notes-item-body strong { font-size: 12.5px; }
+.ai-notes-source { opacity: 0.6; font-size: 10.5px; }
+.ai-notes-item-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.ai-notes-save-btn { color: #1d4ed8 !important; }
+
+.ai-notes-markdown {
+  margin: 4px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ai-notes-markdown :is(h1, h2, h3) { font-size: 13px; margin: 6px 0 2px; }
+.ai-notes-markdown ul { margin: 2px 0 2px 16px; padding: 0; }
+.ai-notes-markdown p { margin: 2px 0; }
+
+.ai-notes-generating {
+  color: rgba(15, 23, 42, 0.6);
+  font-style: italic;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ai-notes-error {
+  color: #b91c1c;
+  font-size: 11.5px;
+  white-space: pre-wrap;
+}
+
 .ai-pdf-card {
   display: flex;
   flex-direction: column;
