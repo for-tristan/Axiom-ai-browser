@@ -53,6 +53,12 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
   const [sidebarWidth, setSidebarWidth] = useState(360);
   const [chatMode, setChatMode] = useState<"web" | "ai">("ai");
   const isResizing = useRef(false);
+  // While actively dragging the resize handle we suppress the width
+  // transition so the sidebar follows the cursor 1:1 instead of easing
+  // behind it (the "slow-motion" lag). The transition only runs on
+  // open/close.
+  const [isDragging, setIsDragging] = useState(false);
+  const resizeHandleRef = useRef<HTMLDivElement>(null);
 
   const [activePanel, setActivePanel] = useState<"chat" | "notes" | "pdf">("chat");
   // AI Notes: generated from the current page via POST /notes/generate,
@@ -116,10 +122,11 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
 
   // Ask the AI to take notes of the current page (POST /notes/generate).
   // Uses the same page-content getter as the chat flow so the backend
-  // gets the real text from the webview instead of re-fetching it.
-  const handleGenerateNotes = async (opts?: { save?: boolean }) => {
-    const wantSave = opts?.save ?? false;
-
+  // Ask the AI to take notes of the current page. Notes are always saved
+  // to the backend (so they persist across reloads) — the user's "Save"
+  // intent is satisfied by the "Save .md" button, which downloads the
+  // note as a Markdown file to disk.
+  const handleGenerateNotes = async () => {
     // Gather page content (same logic as handleSendMessage).
     let pageContent: string | null = null;
     if (activeUrl && getPageContent) {
@@ -175,7 +182,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
           page_url: activeUrl || null,
           page_title: activeTitle || null,
           page_content: pageContent,
-          save: wantSave,
+          save: true, // always persist to the backend notes table
         }),
       });
 
@@ -216,37 +223,24 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     }
   };
 
-  // Save an already-generated (unsaved) note to the backend notes table.
-  const handleSaveNote = async (id: string) => {
+  // Download a note's body as a Markdown file to disk. This is the user's
+  // "save" intent for notes: keep a local .md copy alongside the backend row.
+  const handleDownloadNoteMd = (id: string) => {
     const note = notes.find((n) => n.id === id);
-    if (!note || note.saved) return;
-    try {
-      const res = await fetch(`${API_URL}/notes`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: note.title,
-          body: note.body,
-          source_url: note.sourceUrl || null,
-          source_title: note.sourceTitle || null,
-        }),
-      });
-      if (!res.ok) throw new Error(`Server error ${res.status}`);
-      const saved: { id: string } = await res.json();
-      setNotes((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, saved: true, id: saved.id } : n)),
-      );
-      // keep the now-saved note selected (its id changed)
-      if (selectedNoteId === id) setSelectedNoteId(saved.id);
-    } catch (err) {
-      setNotes((prev) =>
-        prev.map((n) =>
-          n.id === id
-            ? { ...n, error: `Could not save: ${err instanceof Error ? err.message : String(err)}` }
-            : n,
-        ),
-      );
-    }
+    if (!note || note.generating || note.error) return;
+    const md = `# ${note.title.replace(/^Notes:\s*/, "")}\n\n${
+      note.sourceUrl ? `> Source: [${note.sourceTitle || note.sourceUrl}](${note.sourceUrl})\n>\n` : ""
+    }> Saved: ${note.createdAt}\n\n${note.body}\n`;
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const safe = (note.title || "note").replace(/[^\w\-.]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "note";
+    a.download = `${safe}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   // Delete a saved note from the backend, then drop the local card.
@@ -348,31 +342,45 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onMouseMove = (e: MouseEvent) => {
-      if (!isResizing.current) return;
-      const newWidth = window.innerWidth - e.clientX;
-      setSidebarWidth(Math.max(280, Math.min(600, newWidth)));
-    };
-    const onMouseUp = () => {
-      isResizing.current = false;
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-    };
-    document.addEventListener("mousemove", onMouseMove);
-    document.addEventListener("mouseup", onMouseUp);
-    return () => {
-      document.removeEventListener("mousemove", onMouseMove);
-      document.removeEventListener("mouseup", onMouseUp);
-    };
-  }, [isOpen]);
+  // Drag-to-resize using the Pointer Events API. The old approach attached
+  // a `mousemove` listener to document, but an open <webview> swallows mouse
+  // events (it behaves like an out-of-process iframe), so dragging across it
+  // made the resize stutter and freeze. With setPointerCapture on the handle,
+  // every pointer event goes to the handle until release — regardless of
+  // whether the cursor passes over the webview — so the resize tracks the
+  // cursor smoothly the whole way.
+  const onPointerMove = (e: PointerEvent) => {
+    if (!isResizing.current) return;
+    const newWidth = window.innerWidth - e.clientX;
+    setSidebarWidth(Math.max(280, Math.min(600, newWidth)));
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    isResizing.current = false;
+    setIsDragging(false);
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    const handle = resizeHandleRef.current;
+    if (handle) {
+      handle.removeEventListener("pointermove", onPointerMove);
+      handle.removeEventListener("pointerup", onPointerUp);
+      handle.removeEventListener("pointercancel", onPointerUp);
+      try { handle.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+    }
+  };
 
-  const startResize = (e: React.MouseEvent) => {
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     isResizing.current = true;
+    setIsDragging(true);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
+    const handle = resizeHandleRef.current;
+    if (handle) {
+      handle.setPointerCapture(e.pointerId);
+      handle.addEventListener("pointermove", onPointerMove);
+      handle.addEventListener("pointerup", onPointerUp);
+      handle.addEventListener("pointercancel", onPointerUp);
+    }
   };
 
   const handleSendMessage = async (textToSend?: string) => {
@@ -513,14 +521,15 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       )}
 
       <aside
-        className={`ai-sidebar ${isOpen ? "" : "closed"}`}
+        className={`ai-sidebar ${isOpen ? "" : "closed"} ${isDragging ? "dragging" : ""}`}
         aria-hidden={!isOpen}
         style={isOpen ? { width: `${sidebarWidth}px` } : undefined}
       >
         {isOpen && (
           <div
+            ref={resizeHandleRef}
             className="ai-sidebar-resize-handle"
-            onMouseDown={startResize}
+            onPointerDown={startResize}
             title="Drag to resize"
           />
         )}
@@ -613,21 +622,12 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                   <div className="ai-notes-toolbar-actions">
                     <button
                       type="button"
-                      className="ai-notes-gen-btn"
-                      onClick={() => handleGenerateNotes({ save: false })}
-                      disabled={!activeUrl || isTyping}
-                      title={activeUrl ? "Generate notes from the current page" : "Open a page first"}
-                    >
-                      <i className="fa-solid fa-wand-magic-sparkles"></i> Take notes
-                    </button>
-                    <button
-                      type="button"
                       className="ai-notes-gen-btn ai-notes-gen-save"
-                      onClick={() => handleGenerateNotes({ save: true })}
+                      onClick={() => void handleGenerateNotes()}
                       disabled={!activeUrl || isTyping}
-                      title={activeUrl ? "Generate notes and save them" : "Open a page first"}
+                      title={activeUrl ? "Generate notes from the current page (saved automatically)" : "Open a page first"}
                     >
-                      <i className="fa-solid fa-bookmark"></i> Generate &amp; Save
+                      <i className="fa-solid fa-wand-magic-sparkles"></i> Take notes of this page
                     </button>
                   </div>
                 </div>
@@ -709,15 +709,15 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                               </span>
                             </div>
                             <div className="ai-notes-reader-actions">
-                              {!note.saved && !note.generating && !note.error && (
-                                <button
-                                  type="button"
-                                  className="ai-notes-reader-btn ai-notes-reader-save"
-                                  onClick={() => handleSaveNote(note.id)}
-                                >
-                                  <i className="fa-solid fa-floppy-disk"></i> Save
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                className="ai-notes-reader-btn ai-notes-reader-download"
+                                onClick={() => handleDownloadNoteMd(note.id)}
+                                disabled={note.generating || !!note.error || !note.body}
+                                title="Download this note as a Markdown file"
+                              >
+                                <i className="fa-solid fa-file-arrow-down"></i> Save .md
+                              </button>
                               <button
                                 type="button"
                                 className="ai-notes-reader-btn ai-notes-reader-delete"
@@ -747,65 +747,97 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 </div>
               </div>
             ) : activePanel === "pdf" ? (
-              <div className="ai-welcome-box">
-                <div className="ai-sparkle-icon">
-                  <i className="fa-solid fa-sparkles"></i>
-                </div>
-                <h3>PDF Chat</h3>
-                <p>Upload a PDF and ask questions about it.</p>
+              <div className="ai-pdf-page">
+                <input
+                  ref={pdfInputRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  onChange={handlePdfUpload}
+                  style={{ display: "none" }}
+                />
 
-                {activeTitle && (
-                  <div className="ai-active-tab-card">
-                    <i className="fa-solid fa-compass"></i>
-                    <div>
-                      <span>Current Page:</span>
-                      <strong>{activeTitle}</strong>
-                    </div>
-                  </div>
-                )}
-
-                <div className="ai-pdf-card">
-                  <input
-                    ref={pdfInputRef}
-                    type="file"
-                    accept="application/pdf,.pdf"
-                    onChange={handlePdfUpload}
-                    style={{ display: "none" }}
-                  />
+                {!pdfFileName ? (
+                  /* ── Empty state: prominent upload drop zone ─────────────── */
                   <button
                     type="button"
-                    className="ai-pdf-upload-btn"
+                    className="ai-pdf-dropzone"
                     onClick={() => pdfInputRef.current?.click()}
                   >
-                    {pdfFileName ? "Change PDF" : "Upload PDF"}
-                  </button>
-
-                  {pdfFileName && (
-                    <div className="ai-pdf-meta">
-                      <strong>{pdfFileName}</strong>
-                      {pdfStatus ? ` — ${pdfStatus}` : ""}
+                    <div className="ai-pdf-dropzone-icon">
+                      <i className="fa-regular fa-file-pdf"></i>
                     </div>
-                  )}
+                    <h3>Upload a PDF</h3>
+                    <p>Drop a PDF here or click to choose one, then ask questions about it.</p>
+                    <span className="ai-pdf-dropzone-hint">PDF · up to a few MB</span>
+                  </button>
+                ) : (
+                  /* ── Loaded state: file card + actions + suggestions ─────── */
+                  <div className="ai-pdf-loaded">
+                    <div className="ai-pdf-file-card">
+                      <div className="ai-pdf-file-icon">
+                        <i className="fa-regular fa-file-pdf"></i>
+                      </div>
+                      <div className="ai-pdf-file-info">
+                        <strong title={pdfFileName}>{pdfFileName}</strong>
+                        <span className={`ai-pdf-file-status ${pdfStatus ? "is-busy" : "is-ready"}`}>
+                          {pdfStatus ? (
+                            <><i className="fa-solid fa-spinner fa-spin"></i> {pdfStatus}</>
+                          ) : (
+                            <><i className="fa-solid fa-circle-check"></i> Ready — ask away</>
+                          )}
+                        </span>
+                      </div>
+                      <div className="ai-pdf-file-actions">
+                        <button
+                          type="button"
+                          className="ai-pdf-chip ai-pdf-chip-ghost"
+                          onClick={() => pdfInputRef.current?.click()}
+                          title="Choose a different PDF"
+                        >
+                          <i className="fa-solid fa-arrow-rotate-right"></i> Change
+                        </button>
+                        <button
+                          type="button"
+                          className="ai-pdf-chip ai-pdf-chip-danger"
+                          onClick={handleClearPdf}
+                          title="Remove this PDF"
+                        >
+                          <i className="fa-solid fa-trash"></i> Remove
+                        </button>
+                      </div>
+                    </div>
 
-                  {pdfFileName && (
-                    <div className="ai-suggestions">
+                    <div className="ai-pdf-suggestions">
+                      <span className="ai-pdf-suggestions-label">Try asking</span>
                       <button
                         type="button"
-                        className="ai-suggestion-chip"
+                        className="ai-pdf-chip ai-pdf-chip-solid"
                         onClick={() => handleSendMessage(`Summarize ${pdfFileName}`)}
                       >
-                        Summarize this PDF
+                        <i className="fa-regular fa-file-lines"></i> Summarize this PDF
                       </button>
                       <button
                         type="button"
-                        className="ai-suggestion-chip"
-                        onClick={handleClearPdf}
+                        className="ai-pdf-chip ai-pdf-chip-solid"
+                        onClick={() => handleSendMessage(`What are the key points of ${pdfFileName}?`)}
                       >
-                        Remove PDF
+                        <i className="fa-solid fa-list-check"></i> Key points
+                      </button>
+                      <button
+                        type="button"
+                        className="ai-pdf-chip ai-pdf-chip-solid"
+                        onClick={() => handleSendMessage(`Give me a brief overview of ${pdfFileName}`)}
+                      >
+                        <i className="fa-solid fa-circle-info"></i> Quick overview
                       </button>
                     </div>
-                  )}
-                </div>
+
+                    <p className="ai-pdf-hint">
+                      <i className="fa-regular fa-lightbulb"></i>
+                      Your questions about the PDF go in the chat box below.
+                    </p>
+                  </div>
+                )}
               </div>
             ) : messages.length === 0 ? (
               <div className="ai-welcome-box">
@@ -917,22 +949,11 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
             )}
           </div>
 
-          <div
-            className="ai-input-area"
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "10px",
-              padding: "10px 12px",
-              borderRadius: "16px",
-              backgroundColor: "#ffffff",
-              border: "1px solid rgba(15, 23, 42, 0.14)",
-              boxShadow: "0 4px 14px rgba(15, 23, 42, 0.05)",
-              flexShrink: 0,
-            }}
-          >
+          {activePanel !== "notes" && (
+          <div className="ai-input-area">
             <input
               type="text"
+              className="ai-input-field"
               placeholder={
                 activeUrl
                   ? "Ask a question..."
@@ -948,71 +969,16 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                   void handleSendMessage();
                 }
               }}
-              style={{
-                width: "100%",
-                border: "none",
-                outline: "none",
-                background: "transparent",
-                fontSize: "13px",
-                padding: "2px 0",
-              }}
             />
 
-            <div
-              className="ai-input-actions"
-              style={{
-                display: "flex",
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "8px",
-                width: "100%",
-              }}
-            >
-              <div
-                className="ai-tools-left"
-                style={{
-                  display: "flex",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: "8px",
-                }}
-              >
-                <span
-                  className="ai-model-pill"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    padding: "4px 9px",
-                    borderRadius: "8px",
-                    backgroundColor: "rgba(124, 92, 252, 0.12)",
-                    color: "#7c5cfc",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {contextBadgeLabel}
-                </span>
+            <div className="ai-input-actions">
+              <div className="ai-tools-left">
+                <span className="ai-model-pill">{contextBadgeLabel}</span>
                 <button
                   type="button"
                   className={`ai-bottom-web-search-btn ${chatMode === "web" ? "active" : ""}`}
                   onClick={() => setChatMode((prev) => (prev === "web" ? "ai" : "web"))}
                   title="Toggle Web search"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "5px",
-                    padding: "4px 10px",
-                    borderRadius: "8px",
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                    border: chatMode === "web" ? "1px solid #7c5cfc" : "1px solid rgba(15, 23, 42, 0.12)",
-                    backgroundColor: chatMode === "web" ? "#7c5cfc" : "#f8fafc",
-                    color: chatMode === "web" ? "#ffffff" : "#475569",
-                  }}
                 >
                   <i className="fa-solid fa-globe"></i> Web search
                 </button>
@@ -1023,23 +989,12 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 title="Send message"
                 onClick={() => void handleSendMessage()}
                 disabled={!input.trim() || isTyping}
-                style={{
-                  display: "grid",
-                  placeItems: "center",
-                  width: "30px",
-                  height: "30px",
-                  borderRadius: "50%",
-                  border: "none",
-                  flexShrink: 0,
-                  cursor: input.trim() && !isTyping ? "pointer" : "default",
-                  backgroundColor: input.trim() ? "#7c5cfc" : "#e2e8f0",
-                  color: input.trim() ? "#ffffff" : "#94a3b8",
-                }}
               >
                 <i className="fa-solid fa-arrow-up"></i>
               </button>
             </div>
           </div>
+          )}
         </div>
       </aside>
     </>
