@@ -44,7 +44,7 @@ def _load_generator():
             sys.path.insert(0, p)
     try:
         from dotenv import load_dotenv  # noqa: PLC0415
-        load_dotenv()
+        load_dotenv(os.path.join(sd, "ai_chat", ".env"))
     except Exception:  # noqa: BLE001
         pass
     from notes_generator import generate_notes  # type: ignore # noqa: PLC0415
