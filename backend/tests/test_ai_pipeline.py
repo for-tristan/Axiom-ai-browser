@@ -256,9 +256,11 @@ class TestTask1Contract:
             }
         ]
 
-        # Patch the module-level llm instance that answer_generator
-        # created at import time (not the class — the instance already exists).
-        with patch("answer_generator.llm") as mock_llm:
+        # Patch the module-level LLM instance. answer_generator now lazily
+        # creates the client via _get_llm() (BUG-03 fix), which returns the
+        # module global _llm when set; patching _llm makes _get_llm return
+        # our mock instead of constructing a real LLMClient.
+        with patch("answer_generator._llm") as mock_llm:
             mock_llm.chat.return_value = "The capital of France is Paris [1]."
 
             from answer_generator import answer_with_citations
@@ -311,8 +313,9 @@ class TestFullPipeline:
             with patch("extraction_bridge.fetch_urls", new_callable=AsyncMock) as mock_fetch:
                 mock_fetch.return_value = [_make_fetch_result("https://en.wikipedia.org/wiki/Paris")]
 
-                # Step 3: mock Task 1's LLM (patch the module-level instance).
-                with patch("answer_generator.llm") as mock_llm:
+                # Step 3: mock Task 1's LLM (patch the module-level _llm
+                # global; _get_llm returns it when set).
+                with patch("answer_generator._llm") as mock_llm:
                     mock_llm.chat.return_value = (
                         "The capital of France is Paris [1]. "
                         "It is also the most populous city in the country."
