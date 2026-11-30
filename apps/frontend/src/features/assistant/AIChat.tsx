@@ -1,7 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { renderMarkdown } from "./markdown";
-import { useChatHistory } from "./useChatHistory";
 import "./AIChat.css";
 
 interface ChatMessage {
@@ -11,8 +10,6 @@ interface ChatMessage {
   time: string;
   citations?: { number: number; title: string; url: string }[];
   complete?: boolean;
-  /** True after this assistant answer was saved as a note. */
-  saved?: boolean;
 }
 
 interface AIChatProps {
@@ -209,7 +206,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     setIsTyping(true);
 
     let pageContent: string | null = null;
-    // isPageMode was declared above (used by the persistMessage call).
+    const isPageMode = !!(activeUrl && getPageContent);
 
     if (isPageMode) {
       try {
@@ -270,15 +267,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         );
         if (isComplete) {
           clearInterval(typeInterval);
-          // Persist the completed assistant answer to the conversation.
-          void history.persistMessage({
-            role: "assistant",
-            content: fullText,
-            mode: isPageMode ? "page" : chatMode,
-            page_url: activeUrl || undefined,
-            page_title: activeTitle || undefined,
-            citations: data.citations || undefined,
-          });
         }
       }, 16);
     } catch (err) {
@@ -297,42 +285,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       setMessages((prev) => [...prev, botMsg]);
     } finally {
       setIsTyping(false);
-    }
-  };
-
-  /** Open a saved conversation and load its messages into the chat view. */
-  const handleOpenConversation = async (id: string) => {
-    const detail = await history.openConversation(id);
-    if (!detail) return;
-    setMessages(
-      detail.messages.map((m) => ({
-        id: m.id,
-        role: m.role,
-        text: m.content,
-        time: new Date(m.created_at * 1000).toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        citations: m.citations ?? undefined,
-        complete: true,
-        saved: true,
-      })),
-    );
-    setShowHistory(false);
-  };
-
-  /** Save an assistant answer as a note; flip the message's saved flag. */
-  const handleSaveAsNote = async (msgId: string, text: string) => {
-    const noteId = await history.saveAsNote({
-      title: text.split("\n")[0].slice(0, 80) || "Saved answer",
-      body: text,
-      source_url: activeUrl,
-      source_title: activeTitle,
-    });
-    if (noteId) {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msgId ? { ...m, saved: true } : m)),
-      );
     }
   };
 
@@ -398,26 +350,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
             </div>
 
             <div className="ai-header-controls">
-              <button
-                className="ai-ctrl-btn"
-                title="New chat"
-                type="button"
-                onClick={() => {
-                  setMessages([]);
-                  history.startNewChat();
-                  setShowHistory(false);
-                }}
-              >
-                <i className="fa-solid fa-pen-to-square"></i>
-              </button>
-              <button
-                className={`ai-ctrl-btn ${showHistory ? "active" : ""}`}
-                title="Chat history"
-                type="button"
-                onClick={() => setShowHistory((s) => !s)}
-              >
-                <i className="fa-solid fa-clock-rotate-left"></i>
-              </button>
               {messages.length > 0 && (
                 <button
                   className="ai-ctrl-btn"
@@ -647,21 +579,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                           ))}
                         </div>
                       )}
-                      <div className="ai-message-footer">
-                        <span className="ai-message-time">{m.time}</span>
-                        {m.role === "assistant" && m.complete && m.text && (
-                          <button
-                            className={`ai-msg-action ${m.saved ? "saved" : ""}`}
-                            title={m.saved ? "Saved as note" : "Save as note"}
-                            type="button"
-                            disabled={m.saved}
-                            onClick={() => void handleSaveAsNote(m.id, m.text)}
-                          >
-                            <i className={m.saved ? "fa-solid fa-bookmark" : "fa-regular fa-bookmark"}></i>
-                            <span>{m.saved ? "Saved" : "Save"}</span>
-                          </button>
-                        )}
-                      </div>
+                      <span className="ai-message-time">{m.time}</span>
                     </div>
                   </div>
                 ))}
