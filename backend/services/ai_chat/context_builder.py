@@ -12,12 +12,17 @@ def build_context(pages):
     parts = []
     # start=1 عشان الترقيم يبدأ من 1 مش من 0، ويطابق [1] في الـ System Prompt
     for i, page in enumerate(pages, start=1):
-        # strip() بتشيل المسافات الزيادة، والـ [:MAX] بتقص الصفحة الطويلة
-        content = page["content"].strip()[:MAX_CHARS_PER_PAGE]
+        # BUG-07 fix: use .get() with `or ""` so a missing/None 'content'
+        # field doesn't raise AttributeError on .strip(). Currently the
+        # pipeline guarantees a string, but this defends against future
+        # callers passing partial dicts.
+        content = (page.get("content") or "").strip()[:MAX_CHARS_PER_PAGE]
+        title = page.get("title") or ""
+        url = page.get("url") or ""
         # بنحط الـ title والـ url مع المحتوى عشان نعرضهم في الـ citations بعدين
         parts.append(
-            f"[{i}] Title: {page['title']}\n"
-            f"URL: {page['url']}\n"
+            f"[{i}] Title: {title}\n"
+            f"URL: {url}\n"
             f"Content: {content}"
         )
     # سطر فاضي بين كل مصدر والتاني عشان الموديل يفرق بينهم
