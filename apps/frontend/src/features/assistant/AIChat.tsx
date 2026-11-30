@@ -60,6 +60,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
   // the user asks the AI to take notes of the page they're on.
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [notesLoading, setNotesLoading] = useState(false);
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
 
   const [pdfFileName, setPdfFileName] = useState("");
   const [pdfText, setPdfText] = useState("");
@@ -145,6 +146,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         },
         ...prev,
       ]);
+      setSelectedNoteId(placeholderId);
       return;
     }
 
@@ -163,6 +165,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       },
       ...prev,
     ]);
+    setSelectedNoteId(tempId);
 
     try {
       const res = await fetch(`${API_URL}/notes/generate`, {
@@ -182,6 +185,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       }
 
       const data: { notes: string; title: string; saved_note_id?: string } = await res.json();
+      const finalId = data.saved_note_id || tempId;
       setNotes((prev) =>
         prev.map((n) =>
           n.id === tempId
@@ -193,11 +197,12 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 saved: !!data.saved_note_id,
                 // adopt the real server id once persisted so a later
                 // delete hits the backend row, not just the local card
-                id: data.saved_note_id || n.id,
+                id: finalId,
               }
             : n,
         ),
       );
+      setSelectedNoteId(finalId);
     } catch (err) {
       const msg =
         err instanceof TypeError && err.message.includes("fetch")
@@ -231,6 +236,8 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       setNotes((prev) =>
         prev.map((n) => (n.id === id ? { ...n, saved: true, id: saved.id } : n)),
       );
+      // keep the now-saved note selected (its id changed)
+      if (selectedNoteId === id) setSelectedNoteId(saved.id);
     } catch (err) {
       setNotes((prev) =>
         prev.map((n) =>
@@ -254,6 +261,12 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       }
     }
     setNotes((prev) => prev.filter((n) => n.id !== id));
+    // if the deleted note was selected, move selection to the next remaining
+    setSelectedNoteId((cur) => {
+      if (cur !== id) return cur;
+      const remaining = notes.filter((n) => n.id !== id);
+      return remaining.length ? remaining[0].id : null;
+    });
   };
 
   const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -581,112 +594,156 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 and only fall back to the chat welcome / message list
                 when the user is on the Chat tab. */}
             {activePanel === "notes" ? (
-              <div className="ai-welcome-box">
-                <div className="ai-sparkle-icon">
-                  <i className="fa-solid fa-sparkles"></i>
-                </div>
-                <h3>AI Notes</h3>
-                <p>Let the AI take notes of the page you’re on.</p>
-
-                {activeTitle && (
-                  <div className="ai-active-tab-card">
+              <div className="ai-notes-page">
+                {/* ── Toolbar: page context + generate actions ───────── */}
+                <div className="ai-notes-toolbar">
+                  <div className="ai-notes-toolbar-context">
                     <i className="fa-solid fa-compass"></i>
-                    <div>
-                      <span>Current Page:</span>
-                      <strong>{activeTitle}</strong>
-                    </div>
-                  </div>
-                )}
-
-                <div className="ai-notes-box">
-                  <div className="ai-notes-header">
-                    <span>AI Notes ({notes.length})</span>
-                    <button type="button" onClick={() => setActivePanel("chat")}>
-                      Close
-                    </button>
-                  </div>
-
-                  <div className="ai-notes-page-context">
                     {activeUrl ? (
-                      <>
-                        <strong>Page:</strong>{" "}
-                        <span title={activeUrl}>{activeTitle || activeUrl}</span>
-                      </>
+                      <div className="ai-notes-toolbar-page">
+                        <span className="ai-notes-toolbar-label">Current page</span>
+                        <strong title={activeUrl}>{activeTitle || activeUrl}</strong>
+                      </div>
                     ) : (
-                      <span className="ai-notes-no-page">
+                      <span className="ai-notes-toolbar-nopage">
                         Open a web page, then let the AI take notes of it.
                       </span>
                     )}
                   </div>
-
-                  <div className="ai-notes-form ai-notes-actions">
+                  <div className="ai-notes-toolbar-actions">
                     <button
                       type="button"
+                      className="ai-notes-gen-btn"
                       onClick={() => handleGenerateNotes({ save: false })}
                       disabled={!activeUrl || isTyping}
                       title={activeUrl ? "Generate notes from the current page" : "Open a page first"}
                     >
-                      Take notes of this page
+                      <i className="fa-solid fa-wand-magic-sparkles"></i> Take notes
                     </button>
                     <button
                       type="button"
+                      className="ai-notes-gen-btn ai-notes-gen-save"
                       onClick={() => handleGenerateNotes({ save: true })}
                       disabled={!activeUrl || isTyping}
                       title={activeUrl ? "Generate notes and save them" : "Open a page first"}
                     >
-                      Generate &amp; Save
+                      <i className="fa-solid fa-bookmark"></i> Generate &amp; Save
                     </button>
                   </div>
+                </div>
 
-                  <ul className="ai-notes-list">
-                    {notesLoading && notes.length === 0 ? (
-                      <li className="ai-notes-empty">Loading saved notes…</li>
-                    ) : notes.length === 0 ? (
-                      <li className="ai-notes-empty">
-                        No notes yet. Click “Take notes of this page” to let the AI summarize the page you’re on.
-                      </li>
+                {/* ── Two-pane body: list rail + reading pane ─────────── */}
+                <div className="ai-notes-split">
+                  <aside className="ai-notes-rail">
+                    <div className="ai-notes-rail-head">
+                      <span>Notes ({notes.length})</span>
+                      {notesLoading && <i className="fa-solid fa-spinner fa-spin"></i>}
+                    </div>
+                    {notes.length === 0 ? (
+                      <div className="ai-notes-rail-empty">
+                        {notesLoading ? "Loading saved notes…" : "No notes yet."}
+                      </div>
                     ) : (
-                      notes.map((note) => (
-                        <li key={note.id} className="ai-notes-item">
-                          <div className="ai-notes-item-body">
-                            <strong>{note.title}</strong>
-                            {note.sourceUrl && (
-                              <small className="ai-notes-source">
-                                {" "}— {note.sourceTitle || note.sourceUrl}
-                              </small>
-                            )}
-                            {note.generating ? (
-                              <p className="ai-notes-generating">
-                                <i className="fa-solid fa-spinner fa-spin"></i> Generating notes…
-                              </p>
-                            ) : note.error ? (
-                              <p className="ai-notes-error">{note.error}</p>
-                            ) : (
-                              <div
-                                className="ai-notes-markdown"
-                                dangerouslySetInnerHTML={{ __html: renderMarkdown(note.body) }}
-                              />
-                            )}
-                            <small>{note.createdAt}{note.saved ? " · saved" : " · not saved"}</small>
+                      <ul className="ai-notes-rail-list">
+                        {notes.map((note) => (
+                          <li
+                            key={note.id}
+                            className={`ai-notes-rail-item ${selectedNoteId === note.id ? "active" : ""}`}
+                          >
+                            <button
+                              type="button"
+                              className="ai-notes-rail-card"
+                              onClick={() => setSelectedNoteId(note.id)}
+                            >
+                              <span className="ai-notes-rail-title">
+                                {note.generating && <i className="fa-solid fa-spinner fa-spin"></i>}
+                                {note.error && <i className="fa-solid fa-circle-exclamation"></i>}
+                                {" "}{note.title}
+                              </span>
+                              {note.sourceTitle && (
+                                <span className="ai-notes-rail-source">{note.sourceTitle}</span>
+                              )}
+                              <span className="ai-notes-rail-meta">
+                                {note.createdAt}
+                                {!note.saved && !note.error && " · unsaved"}
+                                {note.saved && " · saved"}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </aside>
+
+                  <section className="ai-notes-reader">
+                    {(() => {
+                      const note = notes.find((n) => n.id === selectedNoteId);
+                      if (!note) {
+                        return (
+                          <div className="ai-notes-reader-empty">
+                            <i className="fa-solid fa-feather-pointed"></i>
+                            <h3>AI Notes</h3>
+                            <p>Take notes of the page you’re on, or pick a saved note from the left.</p>
                           </div>
-                          <div className="ai-notes-item-actions">
-                            {!note.saved && !note.generating && !note.error && (
+                        );
+                      }
+                      return (
+                        <article className="ai-notes-reader-article">
+                          <header className="ai-notes-reader-head">
+                            <h2>{note.title}</h2>
+                            <div className="ai-notes-reader-sub">
+                              {note.sourceUrl && (
+                                <a
+                                  className="ai-notes-reader-source"
+                                  href={note.sourceUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title={note.sourceUrl}
+                                >
+                                  <i className="fa-solid fa-link"></i> {note.sourceTitle || note.sourceUrl}
+                                </a>
+                              )}
+                              <span className="ai-notes-reader-time">{note.createdAt}</span>
+                              <span className={`ai-notes-reader-state ${note.saved ? "is-saved" : "is-unsaved"}`}>
+                                {note.saved ? "saved" : "not saved"}
+                              </span>
+                            </div>
+                            <div className="ai-notes-reader-actions">
+                              {!note.saved && !note.generating && !note.error && (
+                                <button
+                                  type="button"
+                                  className="ai-notes-reader-btn ai-notes-reader-save"
+                                  onClick={() => handleSaveNote(note.id)}
+                                >
+                                  <i className="fa-solid fa-floppy-disk"></i> Save
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                className="ai-notes-save-btn"
-                                onClick={() => handleSaveNote(note.id)}
+                                className="ai-notes-reader-btn ai-notes-reader-delete"
+                                onClick={() => handleDeleteNote(note.id)}
                               >
-                                Save
+                                <i className="fa-solid fa-trash"></i> Delete
                               </button>
-                            )}
-                            <button type="button" onClick={() => handleDeleteNote(note.id)}>
-                              Delete
-                            </button>
-                          </div>
-                        </li>
-                      ))
-                    )}
-                  </ul>
+                            </div>
+                          </header>
+
+                          {note.generating ? (
+                            <div className="ai-notes-reader-loading">
+                              <i className="fa-solid fa-spinner fa-spin"></i>
+                              <p>Generating notes…</p>
+                            </div>
+                          ) : note.error ? (
+                            <div className="ai-notes-reader-error">{note.error}</div>
+                          ) : (
+                            <div className="ai-notes-reader-body">
+                              {renderMarkdown(note.body)}
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })()}
+                  </section>
                 </div>
               </div>
             ) : activePanel === "pdf" ? (
