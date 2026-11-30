@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { renderMarkdown } from "./markdown";
+import { useChatHistory } from "./useChatHistory";
 import "./AIChat.css";
 
 interface ChatMessage {
@@ -11,6 +12,8 @@ interface ChatMessage {
   citations?: { number: number; title: string; url: string }[];
   /** True when the typing animation is complete. */
   complete?: boolean;
+  /** True after this assistant answer was saved as a note. */
+  saved?: boolean;
 }
 
 interface AIChatProps {
@@ -40,6 +43,12 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
   const [sidebarWidth, setSidebarWidth] = useState(360);
   const [chatMode, setChatMode] = useState<"web" | "ai">("ai");
   const isResizing = useRef(false);
+
+  // ChatGPT-style saved conversation history (persisted to the backend).
+  const history = useChatHistory(isOpen);
+  // When true, the sidebar shows the saved-conversations list instead of
+  // the active chat / welcome view.
+  const [showHistory, setShowHistory] = useState(false);
 
   // 3D tracking of mouse cursor on the robot head and eyes
   useEffect(() => {
@@ -139,12 +148,24 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     setInput("");
     setIsTyping(true);
 
+    // Persist the user's message to the saved conversation. This is
+    // best-effort: a failed persist does not block the chat. The first
+    // persisted message lazily creates the conversation server-side.
+    const isPageMode = !!(activeUrl && getPageContent);
+    void history.persistMessage({
+      role: "user",
+      content: text,
+      mode: isPageMode ? "page" : chatMode,
+      page_url: activeUrl || undefined,
+      page_title: activeTitle || undefined,
+    });
+
     // Determine the mode:
     // - If on a page (activeUrl) → page chat (automatic, ignores toggle)
     // - If not on a page + AI mode → direct LLM chat (no search)
     // - If not on a page + Web mode → web search
     let pageContent: string | null = null;
-    const isPageMode = !!(activeUrl && getPageContent);
+    // isPageMode was declared above (used by the persistMessage call).
 
     if (isPageMode) {
       try {
@@ -203,6 +224,15 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         );
         if (isComplete) {
           clearInterval(typeInterval);
+          // Persist the completed assistant answer to the conversation.
+          void history.persistMessage({
+            role: "assistant",
+            content: fullText,
+            mode: isPageMode ? "page" : chatMode,
+            page_url: activeUrl || undefined,
+            page_title: activeTitle || undefined,
+            citations: data.citations || undefined,
+          });
         }
       }, 16); // ~60fps
     } catch (err) {
@@ -221,6 +251,42 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       setMessages((prev) => [...prev, botMsg]);
     } finally {
       setIsTyping(false);
+    }
+  };
+
+  /** Open a saved conversation and load its messages into the chat view. */
+  const handleOpenConversation = async (id: string) => {
+    const detail = await history.openConversation(id);
+    if (!detail) return;
+    setMessages(
+      detail.messages.map((m) => ({
+        id: m.id,
+        role: m.role,
+        text: m.content,
+        time: new Date(m.created_at * 1000).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        citations: m.citations ?? undefined,
+        complete: true,
+        saved: true,
+      })),
+    );
+    setShowHistory(false);
+  };
+
+  /** Save an assistant answer as a note; flip the message's saved flag. */
+  const handleSaveAsNote = async (msgId: string, text: string) => {
+    const noteId = await history.saveAsNote({
+      title: text.split("\n")[0].slice(0, 80) || "Saved answer",
+      body: text,
+      source_url: activeUrl,
+      source_title: activeTitle,
+    });
+    if (noteId) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, saved: true } : m)),
+      );
     }
   };
 
@@ -297,6 +363,26 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
             </div>
 
             <div className="ai-header-controls">
+              <button
+                className="ai-ctrl-btn"
+                title="New chat"
+                type="button"
+                onClick={() => {
+                  setMessages([]);
+                  history.startNewChat();
+                  setShowHistory(false);
+                }}
+              >
+                <i className="fa-solid fa-pen-to-square"></i>
+              </button>
+              <button
+                className={`ai-ctrl-btn ${showHistory ? "active" : ""}`}
+                title="Chat history"
+                type="button"
+                onClick={() => setShowHistory((s) => !s)}
+              >
+                <i className="fa-solid fa-clock-rotate-left"></i>
+              </button>
               {messages.length > 0 && (
                 <button
                   className="ai-ctrl-btn"
@@ -320,7 +406,61 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
 
           {/* Content Body */}
           <div className="ai-content-body">
-            {messages.length === 0 ? (
+            {showHistory ? (
+              <div className="ai-history-panel">
+                <div className="ai-history-header">
+                  <span>Chat history</span>
+                  <button
+                    className="ai-ctrl-btn ai-history-close"
+                    title="Back to chat"
+                    type="button"
+                    onClick={() => setShowHistory(false)}
+                  >
+                    <i className="fa-solid fa-arrow-left"></i>
+                  </button>
+                </div>
+                {history.loading && <div className="ai-history-empty">Loading…</div>}
+                {!history.loading && history.conversations.length === 0 && (
+                  <div className="ai-history-empty">
+                    No saved chats yet. Your conversations will appear here.
+                  </div>
+                )}
+                <ul className="ai-history-list">
+                  {history.conversations.map((c) => (
+                    <li
+                      key={c.id}
+                      className={`ai-history-item ${
+                        c.id === history.activeConversationId ? "active" : ""
+                      }`}
+                    >
+                      <button
+                        className="ai-history-item-main"
+                        type="button"
+                        onClick={() => void handleOpenConversation(c.id)}
+                        title={c.title}
+                      >
+                        <i className="fa-regular fa-comment"></i>
+                        <span className="ai-history-item-title">{c.title}</span>
+                        <span className="ai-history-item-time">
+                          {new Date(c.updated_at * 1000).toLocaleDateString([], {
+                            month: "short",
+                            day: "numeric",
+                          })}
+                        </span>
+                      </button>
+                      <button
+                        className="ai-history-item-del"
+                        title="Delete chat"
+                        type="button"
+                        onClick={() => void history.deleteConversation(c.id)}
+                      >
+                        <i className="fa-regular fa-trash-can"></i>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : messages.length === 0 ? (
               <div className="ai-welcome-box">
                 <div className="ai-sparkle-icon">
                   <i className="fa-solid fa-wand-magic-sparkles"></i>
@@ -429,7 +569,21 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                           ))}
                         </div>
                       )}
-                      <span className="ai-message-time">{m.time}</span>
+                      <div className="ai-message-footer">
+                        <span className="ai-message-time">{m.time}</span>
+                        {m.role === "assistant" && m.complete && m.text && (
+                          <button
+                            className={`ai-msg-action ${m.saved ? "saved" : ""}`}
+                            title={m.saved ? "Saved as note" : "Save as note"}
+                            type="button"
+                            disabled={m.saved}
+                            onClick={() => void handleSaveAsNote(m.id, m.text)}
+                          >
+                            <i className={m.saved ? "fa-solid fa-bookmark" : "fa-regular fa-bookmark"}></i>
+                            <span>{m.saved ? "Saved" : "Save"}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}

@@ -830,6 +830,50 @@
   opacity: 0.8;
 }
 
+/* GFM tables — scroll horizontally on overflow instead of breaking layout */
+.ai-message-text table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 8px 0;
+  display: block;
+  overflow-x: auto;
+  font-size: 12.5px;
+}
+
+.ai-message-text th,
+.ai-message-text td {
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.ai-message-text th {
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.ai-message-text tr:nth-child(even) td {
+  background: rgba(0, 0, 0, 0.025);
+}
+
+/* Strikethrough (~~text~~) */
+.ai-message-text del {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+/* GFM task list checkboxes — render as clean, non-clickable boxes */
+.ai-message-text input[type="checkbox"] {
+  margin-right: 6px;
+  pointer-events: none;
+}
+
+.ai-message-text li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -18px;
+}
+
 .ai-message-text a {
   color: var(--accent-purple, #7c5cfc);
   text-decoration: underline;
@@ -897,4 +941,162 @@
 .ai-mode-btn:not(.active):hover {
   background: rgba(0, 0, 0, 0.04);
   color: var(--text-main, #2d3748);
+}
+
+/* ── Chat history panel (ChatGPT-style saved conversations) ─────────── */
+.ai-history-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.ai-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 4px 10px 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main, #2d3748);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  margin-bottom: 6px;
+}
+
+.ai-history-close {
+  font-size: 12px;
+  width: 28px;
+  height: 28px;
+}
+
+.ai-history-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-muted, #718096);
+  line-height: 1.5;
+}
+
+.ai-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.ai-history-item {
+  display: flex;
+  align-items: stretch;
+  border-radius: 8px;
+  margin: 2px 0;
+  transition: background 0.12s ease;
+}
+
+.ai-history-item:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.ai-history-item.active {
+  background: rgba(124, 92, 252, 0.12);
+}
+
+.ai-history-item-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  padding: 8px 6px 8px 10px;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.ai-history-item-main > i {
+  color: var(--accent-purple, #7c5cfc);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.ai-history-item-title {
+  flex: 1;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-main, #2d3748);
+}
+
+.ai-history-item-time {
+  font-size: 11px;
+  color: var(--text-muted, #a0aec0);
+  flex-shrink: 0;
+}
+
+.ai-history-item-del {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0 8px;
+  color: var(--text-muted, #a0aec0);
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.ai-history-item:hover .ai-history-item-del {
+  opacity: 1;
+}
+
+.ai-history-item-del:hover {
+  color: #e53e3e;
+}
+
+/* ── Message footer (timestamp + save-as-note action) ─────────────── */
+.ai-message-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ai-msg-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--text-muted, #718096);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.ai-msg-action:hover {
+  background: rgba(124, 92, 252, 0.1);
+  color: var(--accent-purple, #7c5cfc);
+}
+
+.ai-msg-action.saved {
+  color: var(--accent-purple, #7c5cfc);
+  cursor: default;
+  opacity: 0.85;
+}
+
+.ai-msg-action:disabled {
+  cursor: default;
+}
+
+/* ── Header control button active state ───────────────────────────── */
+.ai-ctrl-btn.active {
+  background: rgba(124, 92, 252, 0.15);
+  color: var(--accent-purple, #7c5cfc);
 }
