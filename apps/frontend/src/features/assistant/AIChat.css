@@ -322,14 +322,15 @@
   padding-right: 2px;
 }
 
-/* Top Tabs: Chat | Notes | PDF (wider spacing, clean text without boxes) */
+/* Top Tabs: Chat | Notes | PDF (evenly distributed across full width) */
 .ai-mode-toggle {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 36px;
-  padding: 6px 12px 10px;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+  padding: 6px 8px 10px;
   margin-bottom: 4px;
   background: transparent;
   border: none;
@@ -343,13 +344,12 @@
 
 .ai-mode-toggle .ai-mode-btn,
 .ai-mode-toggle .ai-notes-toggle-btn {
-  flex: 0 0 auto;
-  width: auto;
+  flex: 1 1 0;
   min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 2px 6px;
+  padding: 4px 6px 6px;
   background: transparent !important;
   border: none !important;
   border-bottom: 2px solid transparent !important;
