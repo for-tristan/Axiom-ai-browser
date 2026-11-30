@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from "react";
 import { renderMarkdown } from "./markdown";
 import "./AIChat.css";
@@ -112,6 +113,14 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       pdfInputRef.current.value = "";
     }
   };
+
+  const contextBadgeLabel = pdfFileName
+    ? "PDF chat"
+    : activePanel === "pdf"
+      ? "PDF chat"
+      : activeUrl
+        ? "Page chat"
+        : "AI chat";
 
   useEffect(() => {
     if (isOpen) return;
@@ -277,7 +286,8 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     } finally {
       setIsTyping(false);
     }
-  }; 
+  };
+
   return (
     <>
       {!isOpen && (
@@ -666,7 +676,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                     whiteSpace: "nowrap",
                   }}
                 >
-                  Auto
+                  {contextBadgeLabel}
                 </span>
                 <button
                   type="button"
