@@ -224,13 +224,20 @@ def chat(req: ChatRequest):
     try:
         result = search_for_answer(req.question, max_results=5, fetch_content=True)
     except Exception as exc:
-        # search_for_answer itself crashed
+        # BUG-06 fix: log the traceback instead of leaking internal Python
+        # details to the user.
+        import logging
+        import traceback
+        logging.getLogger(__name__).error(
+            "search_for_answer raised for question=%r: %s\n%s",
+            req.question, exc, traceback.format_exc(),
+        )
         return ChatResponse(
-            answer=f"I couldn't complete the search (error: {exc}). Please try rephrasing your question.",
+            answer="I couldn't complete the search at this time. Please try rephrasing your question.",
             citations=[],
             sources=[],
             mode="web_search",
-            debug=" | ".join(debug_parts) + f" | search crashed: {exc}",
+            debug=" | ".join(debug_parts) + f" | search crashed: {type(exc).__name__}",
         )
 
     # result might be None or not a dict — handle ALL cases safely
