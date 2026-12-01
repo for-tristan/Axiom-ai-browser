@@ -59,6 +59,14 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
   // open/close.
   const [isDragging, setIsDragging] = useState(false);
   const resizeHandleRef = useRef<HTMLDivElement>(null);
+  // The sidebar element itself. During a drag-resize we write the new width
+  // straight to this element's style (bypassing React state) and only commit
+  // to setSidebarWidth on pointerup. Re-rendering AIChat on every pointermove
+  // (60+ Hz) was thrashing React and making the open <webview> stutter and
+  // lag behind the cursor — direct DOM writes + rAF throttling fix that.
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const pendingWidthRef = useRef<number>(0);
 
   const [activePanel, setActivePanel] = useState<"chat" | "notes" | "pdf">("chat");
   // AI Notes: generated from the current page via POST /notes/generate,
@@ -351,12 +359,33 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
   // cursor smoothly the whole way.
   const onPointerMove = (e: PointerEvent) => {
     if (!isResizing.current) return;
-    const newWidth = window.innerWidth - e.clientX;
-    setSidebarWidth(Math.max(280, Math.min(600, newWidth)));
+    const newWidth = Math.max(280, Math.min(600, window.innerWidth - e.clientX));
+    // Store the latest target width and schedule a single rAF to apply it.
+    // Coalescing all pointermove events in a frame into one DOM write keeps
+    // the resize smooth and stops the open webview from stuttering.
+    pendingWidthRef.current = newWidth;
+    if (rafIdRef.current == null) {
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        if (!isResizing.current) return;
+        if (sidebarRef.current) {
+          sidebarRef.current.style.width = `${pendingWidthRef.current}px`;
+        }
+      });
+    }
   };
   const onPointerUp = (e: PointerEvent) => {
     isResizing.current = false;
+    // Cancel any pending rAF frame so we don't apply a stale width after release.
+    if (rafIdRef.current != null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
     setIsDragging(false);
+    // Commit the final width to React state once, so it persists after the
+    // drag and survives re-renders (the inline style we wrote during the drag
+    // would otherwise be overwritten by the next render using the old state).
+    setSidebarWidth(pendingWidthRef.current);
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
     const handle = resizeHandleRef.current;
@@ -419,6 +448,12 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     }
 
     try {
+      // Safety net: cap the /chat request so a hung backend (e.g. the LLM or
+      // web search never returning) can't leave the spinner spinning forever.
+      // 120s is generous — page chat and web search can legitimately take a
+      // while, but anything past this is treated as a timeout error.
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 120000);
       const response = await fetch(`${API_URL}/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -429,7 +464,9 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
           page_content: pageContent,
           mode: isPageMode ? "page" : chatMode,
         }),
+        signal: controller.signal,
       });
+      clearTimeout(timeoutId);
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
@@ -464,10 +501,14 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         }
       }, 16);
     } catch (err) {
-      const errMsg =
-        err instanceof TypeError && err.message.includes("fetch")
-          ? "Cannot connect to the AI backend. Make sure it's running:\n\n    cd backend/api\n    uvicorn main:app --port 8000"
-          : `Error: ${err instanceof Error ? err.message : String(err)}`;
+      let errMsg: string;
+      if (err instanceof DOMException && err.name === "AbortError") {
+        errMsg = "The request timed out (the AI took too long to respond). Please try again.";
+      } else if (err instanceof TypeError && err.message.includes("fetch")) {
+        errMsg = "Cannot connect to the AI backend. Make sure it's running:\n\n    cd backend/api\n    uvicorn main:app --port 8000";
+      } else {
+        errMsg = `Error: ${err instanceof Error ? err.message : String(err)}`;
+      }
 
       const botMsg: ChatMessage = {
         id: `bot-err-${Date.now()}`,
@@ -521,6 +562,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       )}
 
       <aside
+        ref={sidebarRef}
         className={`ai-sidebar ${isOpen ? "" : "closed"} ${isDragging ? "dragging" : ""}`}
         aria-hidden={!isOpen}
         style={isOpen ? { width: `${sidebarWidth}px` } : undefined}

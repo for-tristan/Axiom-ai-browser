@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, session, shell, dialog, net } = require('electron')
+const { app, BrowserWindow, Menu, ipcMain, session, shell, dialog, net, nativeTheme } = require('electron')
 const path = require('path')
 
 const DEV_URL = 'http://localhost:5173'
@@ -75,24 +75,30 @@ function installMenu() {
 }
 
 function createWindow() {
+  // Initial chrome colors follow the OS dark-mode preference so there's no
+  // white flash on cold start for dark-mode users (the renderer defaults to
+  // "system" mode and will push the exact colors once loaded). Tab bar:
+  // grayish white (light) / grayish black (dark) — no gradients.
+  const systemDark = nativeTheme.shouldUseDarkColors
+  const initialTabBar = systemDark ? '#1f2024' : '#d3d6db'
+  const initialBg = systemDark ? '#15171a' : '#edeff3'
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 900,
     minHeight: 600,
     show: false,
-    backgroundColor: '#dce4f7',
+    backgroundColor: initialBg,
     autoHideMenuBar: true,
     title: 'Axiom',
     titleBarStyle: 'hidden',
     // titleBarOverlay draws the native minimize/maximize/close buttons on
     // Windows. The height matches the tab strip (40px) so the controls align
-    // with the tabs instead of floating above them. The renderer pushes the
-    // active site's strip color through the `theme-changed` IPC so the
-    // controls blend into the strip on dark sites (e.g. YouTube dark mode).
+    // with the tabs. The renderer pushes the light/dark tab bar color
+    // through the `theme-changed` IPC so the controls match the strip.
     titleBarOverlay: {
-      color: '#e4e9f7',
-      symbolColor: '#4a5568',
+      color: initialTabBar,
+      symbolColor: systemDark ? '#cbd5e1' : '#4a5568',
       height: 40,
     },
     webPreferences: {
@@ -342,7 +348,7 @@ ipcMain.on('theme-changed', (_e, payload) => {
   const isDark = typeof payload === 'boolean' ? payload : payload?.isDark
   const tabBarColor = typeof payload === 'object' && payload?.tabBarColor
     ? payload.tabBarColor
-    : (isDark ? '#0e121a' : '#dce4f7')
+    : (isDark ? '#1f2024' : '#d3d6db')
 
   try {
     const w = getTargetWindow()

@@ -4,32 +4,27 @@
    dark-theme.css. */
 
 :root {
-  --bg-gradient: linear-gradient(180deg, #dce4f7 0%, #e2e8f8 40%, #e0d7f3 70%, #d8cdf0 100%);
-  --border: rgba(255, 255, 255, 0.6);
+  /* Plain light mode — solid surface colors, no gradients or color shifts.
+     --bg is the browser-window background; --tab-bar-bg is the tab strip /
+     nav bar / native window-controls color (set at runtime by useTheme). */
+  --bg: #edeff3;
+  --border: rgba(15, 23, 42, 0.08);
   --text-main: #2d3748;
   --text-muted: #718096;
   --accent-purple: #7c5cfc;
   --accent-light: #ece7fe;
   --radius: 16px;
-  /* Theme-dynamic colors — --tab-bar-bg and --accent-glow are set at
-     runtime by useTheme() via documentElement.style.setProperty.
-     The surface variables are derived from --tab-bar-bg via color-mix
-     so they automatically pick up the active theme's tint: each
-     surface is a blend of the theme color and white, giving the
-     address bar, active tab, and search bar a subtle theme-colored
-     tint instead of flat gray/white. */
-  --tab-bar-bg: #dce4f7;
-  --accent-glow: #7c5cfc;
+  --tab-bar-bg: #d3d6db;
+  /* Surface tokens — derived from --tab-bar-bg so the address bar, active
+     tab and search bar get a subtle tint of the strip color. These are
+     plain neutrals now (no per-theme color). */
   --surface: color-mix(in srgb, var(--tab-bar-bg) 35%, rgba(255, 255, 255, 0.6));
   --surface-hover: color-mix(in srgb, var(--tab-bar-bg) 25%, rgba(255, 255, 255, 0.8));
   --surface-active: color-mix(in srgb, var(--tab-bar-bg) 15%, rgba(255, 255, 255, 0.96));
   --surface-color: color-mix(in srgb, var(--tab-bar-bg) 40%, rgba(255, 255, 255, 0.45));
 
-  /* Default top-chrome palette, used before a site reports its own color.
-     The strip keeps the theme color while the toolbar and the active tab
-     share one light tint so they weld together with no separating line.
-     The address pill is a touch deeper so it still reads as an input.
-     A site's colors override all of these inline on .browser-window. */
+  /* Top-chrome palette. The strip keeps the neutral tab-bar color while the
+     toolbar and the active tab share one light tint so they weld together. */
   --chrome-bg: color-mix(in srgb, var(--tab-bar-bg) 16%, #ffffff);
   --chrome-strip: var(--tab-bar-bg);
   --chrome-surface: color-mix(in srgb, var(--tab-bar-bg) 34%, #ffffff);
@@ -38,9 +33,7 @@
   --chrome-fg: var(--text-main);
   --chrome-muted: var(--text-muted);
 
-  /* Assistant panel defaults. Until a site reports its own palette these
-     follow the user's app theme; siteTheme.ts overrides them on
-     .browser-window so the chat can flip dark/light with the active page. */
+  /* Assistant panel defaults — follow the light/dark mode (no site color). */
   --ai-bg: rgba(255, 255, 255, 0.9);
   --ai-surface: #ffffff;
   --ai-subtle: rgba(15, 23, 42, 0.03);
@@ -49,6 +42,36 @@
   --ai-fg: var(--text-main);
   --ai-muted: var(--text-muted);
   --ai-shadow: 0 10px 35px rgba(0, 0, 0, 0.06);
+}
+
+/* ── Dark mode ──────────────────────────────────────────────────────────
+   Applied to <html> as .theme-dark by useTheme(). Grayish-black surfaces
+   (not pure black) so the tab strip still reads as a surface. No gradients. */
+html.theme-dark {
+  --bg: #15171a;
+  --border: rgba(255, 255, 255, 0.08);
+  --text-main: #e6e8ec;
+  --text-muted: #9aa3b2;
+  --tab-bar-bg: #1f2024;
+  --surface: color-mix(in srgb, var(--tab-bar-bg) 45%, rgba(255, 255, 255, 0.04));
+  --surface-hover: color-mix(in srgb, var(--tab-bar-bg) 30%, rgba(255, 255, 255, 0.06));
+  --surface-active: color-mix(in srgb, var(--tab-bar-bg) 60%, rgba(255, 255, 255, 0.03));
+  --surface-color: color-mix(in srgb, var(--tab-bar-bg) 50%, rgba(255, 255, 255, 0.04));
+  --chrome-bg: color-mix(in srgb, var(--tab-bar-bg) 50%, #2a2c31);
+  --chrome-strip: var(--tab-bar-bg);
+  --chrome-surface: color-mix(in srgb, var(--tab-bar-bg) 40%, #2a2c31);
+  --chrome-hover: color-mix(in srgb, var(--tab-bar-bg) 30%, #3a3d44);
+  --chrome-border: rgba(255, 255, 255, 0.08);
+  --chrome-fg: var(--text-main);
+  --chrome-muted: var(--text-muted);
+  --ai-bg: rgba(26, 28, 32, 0.9);
+  --ai-surface: #1e2024;
+  --ai-subtle: rgba(255, 255, 255, 0.05);
+  --ai-hover: rgba(255, 255, 255, 0.08);
+  --ai-border: rgba(255, 255, 255, 0.1);
+  --ai-fg: var(--text-main);
+  --ai-muted: var(--text-muted);
+  --ai-shadow: 0 10px 35px rgba(0, 0, 0, 0.5);
 }
 
 *, *::before, *::after {
@@ -72,9 +95,7 @@ html, body, #root {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: var(--bg-gradient);
-  background-size: 100% 100%;
-  background-attachment: fixed;
+  background: var(--bg);
   position: relative;
 }
 

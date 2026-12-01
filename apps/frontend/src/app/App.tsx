@@ -16,13 +16,8 @@ import { useBookmarks } from "../hooks/useBookmarks";
 import { useDownloads } from "../hooks/useDownloads";
 import { useSearchEngine, buildSearchUrl } from "../hooks/useSearchEngine";
 import {
-  chromeStripColor,
-  parseSiteThemeMessage,
-  siteThemeStyle,
-  SITE_THEME_SCRIPT,
-} from "../features/siteTheme/siteTheme";
-import type { SiteTheme } from "../features/siteTheme/siteTheme";
-import { parseShortcutMessage, WEBVIEW_SHORTCUTS_SCRIPT } from "../features/webviewShortcuts";
+  parseShortcutMessage, WEBVIEW_SHORTCUTS_SCRIPT,
+} from "../features/webviewShortcuts";
 import "./App.css";
 
 const AI_OPEN_KEY = "axiom-ai-open";
@@ -100,14 +95,12 @@ function App() {
   const { tabs, setTabs, activeTab, addTab, closeTab, selectTab, reopenClosedTab, updateTab, activeTabId, closeOthers, closeTabsToRight, duplicateTab } = useTabs();
   const { shortcuts, addShortcut, removeShortcut } = useShortcuts();
   const {
-    availableThemes,
+    themeMode,
+    setThemeMode,
+    isDark,
+    tabBarColor,
     bgImage,
     bgIsDark,
-    bgColor,
-    activeTheme,
-    tabBarColor,
-    previewBackground,
-    chooseColor,
     setCustomBg,
     resetBackground,
   } = useTheme();
@@ -149,12 +142,10 @@ function App() {
   const [canGoForward, setCanGoForward] = useState(false);
   const [aiOpen, setAiOpen] = useState(() => localStorage.getItem(AI_OPEN_KEY) !== "0");
 
-  // Per-tab site colors. The active webview reports its page background via
-  // a console message (see siteTheme.ts); we keep the value for every tab so
-  // switching tabs restores the right chrome color instantly.
-  const [siteThemes, setSiteThemes] = useState<Record<number, SiteTheme>>({});
+  // Per-tab site colors are no longer tracked: the tab bar / AI chat follow
+  // only the light/dark mode, so site-adaptive chrome (the old
+  // SITE_THEME_SCRIPT sampler) was removed entirely.
   const activeTabIdRef = useRef(activeTabId);
-  const activeSiteTheme = siteThemes[activeTabId] ?? null;
 
   // New Modals state
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -190,14 +181,15 @@ function App() {
   }, [activeTabId]);
 
   // Tell Electron the effective chrome color so the native window controls
-  // (minimize/maximize/close) always match the tab strip — including the
-  // site-adaptive color.
+  // (minimize/maximize/close) match the tab strip. The tab bar color now
+  // depends ONLY on the light/dark mode (system theme) — it no longer
+  // follows the active web page's color.
   useEffect(() => {
     window.electronAPI?.send?.("theme-changed", {
-      isDark: activeSiteTheme?.isDark ?? false,
-      tabBarColor: activeSiteTheme ? chromeStripColor(activeSiteTheme) : tabBarColor,
+      isDark,
+      tabBarColor,
     });
-  }, [activeSiteTheme, tabBarColor]);
+  }, [isDark, tabBarColor]);
 
   // Keep the address bar in sync with the active tab. Without this,
   // closing a tab leaves the old URL in the address bar because the
@@ -312,29 +304,24 @@ function App() {
       element.addEventListener("will-navigate", allowWebNavigation);
       element.addEventListener("will-redirect", allowWebNavigation);
 
-      // ── Site-adaptive chrome ────────────────────────────────────────
-      // A full navigation commits: forget the old page's color until the new
-      // document reports its own (dom-ready below).
-      element.addEventListener("did-navigate", () => {
-        setSiteThemes((prev) => {
-          if (!(id in prev)) return prev;
-          const next = { ...prev };
-          delete next[id];
-          return next;
-        });
-      });
+      // ── Site-adaptive chrome (removed) ──────────────────────────────────
+      // The tab bar / window controls / AI chat follow ONLY the user's
+      // light/dark mode, never the active page's color, so the site-color
+      // sampler is no longer injected.
 
-      // The document is ready: inject the color sampler and the shortcut forwarder.
+      // The document is ready: inject the shortcut forwarder and hide the
+      // page's scrollbars. The site-color sampler (SITE_THEME_SCRIPT) is
+      // intentionally NOT injected anymore — color shifts are removed.
       element.addEventListener("dom-ready", () => {
-        element.executeJavaScript(SITE_THEME_SCRIPT).catch(() => {});
         element.executeJavaScript(WEBVIEW_SHORTCUTS_SCRIPT).catch(() => {});
         // Hide the page's scrollbars so loaded sites render without the
         // browser scrollbar gutter (matches the app's chrome-less feel).
         element.insertCSS(HIDE_SCROLLBAR_CSS).catch(() => {});
       });
 
-      // The injected scripts report through console.log. We filter by
-      // prefix so normal page logs are ignored.
+      // The injected shortcut script reports through console.log. We filter
+      // by prefix so normal page logs are ignored. (Site-theme messages are
+      // no longer produced since the sampler isn't injected.)
       element.addEventListener("console-message", ((event: ConsoleMessageEvent) => {
         if (!event.message) return;
         // A tab shortcut pressed inside the page: replay it on the window
@@ -344,9 +331,6 @@ function App() {
           window.dispatchEvent(new KeyboardEvent("keydown", { ...shortcut, ctrlKey: true, bubbles: true, cancelable: true }));
           return;
         }
-        const theme = parseSiteThemeMessage(event.message);
-        if (!theme) return;
-        setSiteThemes((prev) => ({ ...prev, [id]: theme }));
       }) as EventListener);
     };
   }
@@ -442,14 +426,11 @@ function App() {
 
   return (
     <div
-      className={`browser-window ${bgImage ? "has-bg" : ""} ${bgImage && bgIsDark ? "bg-dark" : ""} ${activeSiteTheme ? "site-themed" : ""}`}
+      className={`browser-window ${bgImage ? "has-bg" : ""} ${bgImage && bgIsDark ? "bg-dark" : ""} ${isDark ? "theme-dark" : ""}`}
       style={{
         ...(bgImage
           ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" }
-          : activeTheme
-            ? { backgroundImage: activeTheme.gradient }
-            : {}),
-        ...(activeSiteTheme ? siteThemeStyle(activeSiteTheme) : {}),
+          : {}),
       }}
     >
       <TabBar
@@ -616,7 +597,20 @@ function App() {
               })()
             `;
             try {
-              const result = await webview.executeJavaScript(script);
+              // Skip if the page is still loading — executeJavaScript on a
+              // mid-navigation webview can hang indefinitely, which would block
+              // the /chat request and leave the spinner spinning forever.
+              if (webview.isLoading && webview.isLoading()) return "";
+
+              // Race the extraction against a 5s timeout. If the webview's
+              // page has crashed, is unresponsive, or executeJavaScript never
+              // settles, we give up and let the /chat request proceed with
+              // pageContent=null (the backend can fetch the page itself).
+              // This is what fixed the "infinite loading, no API call" bug.
+              const result = await Promise.race([
+                webview.executeJavaScript(script),
+                new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+              ]);
               return typeof result === "string" ? result : "";
             } catch {
               return "";
@@ -650,15 +644,14 @@ function App() {
           />
         )}
 
-        {/* Settings & Themes Studio Modal */}
+        {/* Settings Modal */}
         <SettingsModal
           isOpen={isSettingsOpen}
           onClose={() => setIsSettingsOpen(false)}
-          availableThemes={availableThemes}
-          bgColor={bgColor}
+          themeMode={themeMode}
+          onThemeModeChange={setThemeMode}
+          isDark={isDark}
           bgImage={bgImage}
-          previewBackground={previewBackground}
-          onColorChoose={chooseColor}
           onBgChange={handleBackgroundChange}
           onResetTheme={resetBackground}
           historyCount={historyEntries.length}
