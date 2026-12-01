@@ -19,6 +19,11 @@ export interface IElectronAPI {
   invoke: (channel: string, data?: unknown) => Promise<unknown>;
   /** Toggle DevTools (F12 / Ctrl+Shift+I). */
   toggleDevTools: () => void;
+  /**
+   * Live search autocomplete (Google). Returns [] when offline.
+   * `url` is set only on rows Google marks as a site to open directly.
+   */
+  getSearchSuggestions: (query: string) => Promise<Array<{ text: string; url?: string }>>;
   /** Subscribe to download progress updates. Returns an unsubscribe fn. */
   onDownloadUpdate: (callback: (update: DownloadUpdate) => void) => () => void;
   /** Open a downloaded file in the OS default app. */

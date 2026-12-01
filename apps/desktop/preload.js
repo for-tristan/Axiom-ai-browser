@@ -18,6 +18,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── DevTools ───────────────────────────────────────────────────────
   toggleDevTools: () => ipcRenderer.send('toggle-devtools'),
 
+  // ── Address bar autocomplete ───────────────────────────────────────
+  getSearchSuggestions: (query) => ipcRenderer.invoke('search-suggestions', query),
+
   // ── Downloads ──────────────────────────────────────────────────────
   onDownloadUpdate: (callback) => {
     const subscription = (_event, payload) => callback(payload);

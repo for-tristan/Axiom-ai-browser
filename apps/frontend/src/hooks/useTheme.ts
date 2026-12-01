@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ColorTheme } from "../types/browser";
 
 const BG_KEY = "axiom-bg";
 const COLOR_KEY = "axiom-bg-color";
+const BG_DARK_KEY = "axiom-bg-dark";
 
 export const LIGHT_THEMES: ColorTheme[] = [
   { id: "", name: "Default Light", gradient: "linear-gradient(180deg, #dce4f7 0%, #e2e8f8 40%, #e0d7f3 70%, #d8cdf0 100%)", tabBarColor: "#dce4f7", accentColor: "#7c5cfc" },
@@ -20,9 +21,45 @@ export const LIGHT_THEMES: ColorTheme[] = [
 export const DARK_THEMES = LIGHT_THEMES;
 export const COLOR_THEMES = LIGHT_THEMES;
 
+/**
+ * Sample a user wallpaper so the home-screen text can pick a readable color
+ * instead of drawing a card behind the greeting. Downscaling to 32x32 keeps
+ * this cheap even for very large photos.
+ */
+function scanWallpaperBrightness(dataUrl: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = 32;
+        canvas.height = 32;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(false);
+        ctx.drawImage(img, 0, 0, 32, 32);
+        const { data } = ctx.getImageData(0, 0, 32, 32);
+        let luminance = 0;
+        let pixels = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] < 8) continue;
+          luminance += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+          pixels += 1;
+        }
+        resolve(pixels > 0 && luminance / pixels < 128);
+      } catch {
+        resolve(false);
+      }
+    };
+    img.onerror = () => resolve(false);
+    img.src = dataUrl;
+  });
+}
+
 export function useTheme() {
   const [bgImage, setBgImage] = useState<string>(() => localStorage.getItem(BG_KEY) ?? "");
   const [bgColor, setBgColor] = useState<string>(() => localStorage.getItem(COLOR_KEY) ?? "");
+  const [bgIsDark, setBgIsDark] = useState(() => localStorage.getItem(BG_DARK_KEY) === "1");
+  const bgScanRef = useRef(0);
 
   const activeTheme = LIGHT_THEMES.find((t) => t.id === bgColor) ?? null;
   const resolvedTheme = activeTheme ?? LIGHT_THEMES[0];
@@ -53,43 +90,53 @@ export function useTheme() {
     root.style.setProperty("--accent-light", hexToRgba(accentColor, 0.15));
   }, [tabBarColor, accentColor]);
 
-  // Notify Electron whenever the tab bar color changes so the native
-  // window controls overlay matches. isDark is always false now.
-  useEffect(() => {
-    window.electronAPI?.send?.("theme-changed", { isDark: false, tabBarColor });
-  }, [tabBarColor]);
-
+  // The effective chrome color (app theme OR the active site's color) is
+  // pushed to Electron by App.tsx, which owns both values.
   const defaultGradient = LIGHT_THEMES[0].gradient;
   const previewBackground = bgImage
     ? `url(${bgImage})`
     : LIGHT_THEMES.find((t) => t.id === bgColor)?.gradient ?? defaultGradient;
 
   const chooseColor = (id: string) => {
+    bgScanRef.current += 1; // ignore a wallpaper scan still in flight
     setBgImage("");
     setBgColor(id);
+    setBgIsDark(false);
     localStorage.removeItem(BG_KEY);
+    localStorage.removeItem(BG_DARK_KEY);
     if (id) localStorage.setItem(COLOR_KEY, id);
     else localStorage.removeItem(COLOR_KEY);
   };
 
   const setCustomBg = (dataUrl: string) => {
+    const scanId = ++bgScanRef.current;
     setBgImage(dataUrl);
     setBgColor("");
     localStorage.removeItem(COLOR_KEY);
     localStorage.setItem(BG_KEY, dataUrl);
+    scanWallpaperBrightness(dataUrl).then((dark) => {
+      if (scanId !== bgScanRef.current) return;
+      setBgIsDark(dark);
+      if (dark) localStorage.setItem(BG_DARK_KEY, "1");
+      else localStorage.removeItem(BG_DARK_KEY);
+    });
   };
 
   const resetBackground = () => {
+    bgScanRef.current += 1;
     setBgImage("");
     setBgColor("");
+    setBgIsDark(false);
     localStorage.removeItem(BG_KEY);
     localStorage.removeItem(COLOR_KEY);
+    localStorage.removeItem(BG_DARK_KEY);
   };
 
   return {
     isDark: false,
     availableThemes: LIGHT_THEMES,
     bgImage,
+    bgIsDark,
     bgColor,
     activeTheme,
     tabBarColor,

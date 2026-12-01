@@ -24,6 +24,31 @@
   --surface-hover: color-mix(in srgb, var(--tab-bar-bg) 25%, rgba(255, 255, 255, 0.8));
   --surface-active: color-mix(in srgb, var(--tab-bar-bg) 15%, rgba(255, 255, 255, 0.96));
   --surface-color: color-mix(in srgb, var(--tab-bar-bg) 40%, rgba(255, 255, 255, 0.45));
+
+  /* Default top-chrome palette, used before a site reports its own color.
+     The strip keeps the theme color while the toolbar and the active tab
+     share one light tint so they weld together with no separating line.
+     The address pill is a touch deeper so it still reads as an input.
+     A site's colors override all of these inline on .browser-window. */
+  --chrome-bg: color-mix(in srgb, var(--tab-bar-bg) 16%, #ffffff);
+  --chrome-strip: var(--tab-bar-bg);
+  --chrome-surface: color-mix(in srgb, var(--tab-bar-bg) 34%, #ffffff);
+  --chrome-hover: color-mix(in srgb, var(--tab-bar-bg) 52%, #ffffff);
+  --chrome-border: rgba(45, 55, 72, 0.12);
+  --chrome-fg: var(--text-main);
+  --chrome-muted: var(--text-muted);
+
+  /* Assistant panel defaults. Until a site reports its own palette these
+     follow the user's app theme; siteTheme.ts overrides them on
+     .browser-window so the chat can flip dark/light with the active page. */
+  --ai-bg: rgba(255, 255, 255, 0.9);
+  --ai-surface: #ffffff;
+  --ai-subtle: rgba(15, 23, 42, 0.03);
+  --ai-hover: rgba(15, 23, 42, 0.06);
+  --ai-border: rgba(15, 23, 42, 0.1);
+  --ai-fg: var(--text-main);
+  --ai-muted: var(--text-muted);
+  --ai-shadow: 0 10px 35px rgba(0, 0, 0, 0.06);
 }
 
 *, *::before, *::after {
@@ -38,7 +63,8 @@ html, body, #root {
   overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   color: var(--text-main);
-  backdrop-filter: (14px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .browser-window {
@@ -52,19 +78,27 @@ html, body, #root {
   position: relative;
 }
 
-/* Custom background support: when the user sets a wallpaper, give the
-   greeting card its own readable surface so text stays legible over
-   arbitrary images. */
-.browser-window.has-bg .greeting-section {
-  padding: 14px 28px;
-  background: rgba(255, 255, 255, 0.55);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-radius: var(--radius);
+/* Custom wallpapers: no greeting card. useTheme() samples the image and
+   adds .bg-dark for dark photos, so the text picks a readable color plus a
+   soft halo instead of sitting inside a visible box. */
+.browser-window.has-bg .greeting-section h1 {
+  color: #1a202c;
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.95), 0 1px 2px rgba(255, 255, 255, 0.75);
+}
+
+.browser-window.has-bg.bg-dark .greeting-section h1 {
+  color: #ffffff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 .browser-window.has-bg .shortcut-item {
-  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.8);
+  color: #1a202c;
+  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.9);
+}
+
+.browser-window.has-bg.bg-dark .shortcut-item {
+  color: #f7fafc;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
 }
 
 /* Gold star for the bookmarked toolbar button. */
