@@ -331,6 +331,9 @@
 /* Top Tabs: Chat | Notes | PDF (evenly distributed across full width) */
 .ai-mode-toggle {
   flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -338,7 +341,9 @@
   gap: 8px;
   padding: 6px 8px 10px;
   margin-bottom: 4px;
-  background: transparent;
+  background: var(--ai-bg, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: none;
   border-radius: 0;
   box-shadow: none;
@@ -560,9 +565,34 @@
   color: #ffffff;
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: 13px;
+  line-height: 1;
   flex-shrink: 0;
   margin-top: 2px;
+}
+
+/* The avatar holds a sparkle glyph inside an <h3>; reset the heading's
+   default font-size/margin so the glyph is truly centered in the circle. */
+.ai-bot-avatar-sm h3 {
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  font-weight: 400;
+  line-height: 1;
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* In dark mode the avatar background is white (var(--accent-purple) = #fff),
+   so a white glyph would be invisible. Flip the glyph to dark grey and nudge
+   it up a hair so the ✦ sits optically centered. */
+html.theme-dark .ai-bot-avatar-sm {
+  color: #2a2c31;
+  background: #ffffff;
+}
+html.theme-dark .ai-bot-avatar-sm h3 {
+  transform: translateY(-1px);
 }
 
 .ai-message-bubble {
@@ -1001,10 +1031,12 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ai-notes-rail-source {
-  font-size: 10.5px; opacity: 0.6;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  opacity: 0.75;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.ai-notes-rail-meta { font-size: 10px; opacity: 0.5; }
+.ai-notes-rail-meta { font-size: 10px; color: var(--text-muted); opacity: 0.65; }
 
 /* ── Right pane: reading area ───────────────────────────────────────── */
 .ai-notes-reader {
@@ -1379,3 +1411,23 @@
 .ai-send-btn.can-send:active { transform: translateY(1px); }
 .ai-send-btn:disabled { cursor: not-allowed; }
 .theme-dark .ai-send-btn { background: rgba(255, 255, 255, 0.1); color: #64748b; }
+
+/* ── Hide scrollbars in the AI chat, notes and PDF panels ───────────────
+   The user wants the panels to scroll but with no visible scrollbar. We
+   keep overflow scrolling on the content areas (chat list, notes rail,
+   notes reader, and the shared content body that the PDF view uses) and
+   strip the scrollbar in both Chromium (::-webkit-scrollbar) and Firefox
+   (scrollbar-width: none). Scrolling still works via wheel/trackpad/touch. */
+.ai-content-body,
+.ai-notes-rail-list,
+.ai-notes-reader {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE/Edge legacy */
+}
+.ai-content-body::-webkit-scrollbar,
+.ai-notes-rail-list::-webkit-scrollbar,
+.ai-notes-reader::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}

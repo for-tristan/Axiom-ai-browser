@@ -929,7 +929,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 {isTyping && (
                   <div className="ai-message-row assistant">
                     <div className="ai-bot-avatar-sm">
-                      <i className="fa-solid fa-robot"></i>
+                      <h3 className="fa-solid">✦</h3>
                     </div>
                     <div className="ai-message-bubble ai-typing-bubble">
                       <span className="typing-dot"></span>

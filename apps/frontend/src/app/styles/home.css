@@ -73,7 +73,6 @@
   background: var(--surface-active);
   border: 1px solid var(--border);
   border-radius: 27px;
-  box-shadow: 0 10px 25px -5px rgba(112, 127, 163, 0.15);
   backdrop-filter: blur(10px);
   transition: box-shadow 0.25s ease, border-color 0.25s ease, transform 0.2s ease;
   animation: ax-fade-up 0.45s ease;
@@ -81,7 +80,6 @@
 
 .search-bar:focus-within {
   border-color: var(--accent-purple);
-  box-shadow: 0 12px 30px -5px color-mix(in srgb, var(--accent-purple) 30%, transparent);
 }
 
 .search-bar input {
@@ -236,7 +234,14 @@
 .icon-google { color: #4285f4; }
 .icon-notion { color: #000000; }
 .notion-letter { font-weight: bold; font-family: sans-serif; font-size: 18px; }
-.icon-add, .icon-more { color: #a0aec0; background: rgba(255, 255, 255, 0.4); }
+.icon-add, .icon-more {
+  color: var(--text-muted);
+  background: transparent;
+}
+.shortcut-item:hover .icon-add,
+.shortcut-item:hover .icon-more {
+  background: var(--surface-active);
+}
 
 /* Shortcut "Add" modal */
 .shortcut-modal-backdrop {
