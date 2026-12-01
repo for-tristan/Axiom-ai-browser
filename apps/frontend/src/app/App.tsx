@@ -440,7 +440,7 @@ function App() {
                 <h1>{greeting} <span className="sparkle-symbol">✦</span></h1>
               </div>
               <form className="search-bar" onSubmit={(e) => { e.preventDefault(); navigateTo(query); }}>
-                <i className="fa-solid fa-wand-magic-sparkles sparkle-icon"></i>
+                <h2 className="sparkle-symbol-search">✦</h2>
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask anything or search the web..." />
                 <button type="submit" className="icon-button submit-btn"><i className="fa-solid fa-arrow-right"></i></button>
               </form>

@@ -43,7 +43,15 @@
   color: var(--accent-purple);
   font-size: 30px;
   display: inline-block;
-  animation: ax-sparkle 2.4s ease-in-out infinite;
+}
+
+.sparkle-symbol-search {
+  color: var(--accent-purple);
+  font-size: 20px;
+  display: inline-block;
+    margin-bottom: 3px;
+
+  
 }
 
 .greeting-section p {

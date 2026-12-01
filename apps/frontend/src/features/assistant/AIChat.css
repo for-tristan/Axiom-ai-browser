@@ -928,6 +928,8 @@
   border: 1px solid rgba(15, 23, 42, 0.06);
   overflow: hidden;
 }
+
+
 .theme-dark .ai-notes-rail {
   background: rgba(255, 255, 255, 0.04);
   border-color: rgba(255, 255, 255, 0.08);
@@ -949,6 +951,14 @@
   font-size: 12px;
   opacity: 0.5;
   text-align: center;
+   flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 0;
+  
 }
 .ai-notes-rail-list {
   flex: 1 1 auto;
@@ -960,6 +970,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+
 }
 .ai-notes-rail-item { width: 100%; }
 .ai-notes-rail-card {

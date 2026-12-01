@@ -539,7 +539,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
               <div className="ai-title-meta">
                 <div className="ai-title"></div>
                 <div className="ai-subtitle">
-                  {activeUrl ? "Page context active" : pdfFileName ? pdfFileName : ""}
+                  {activeUrl ? "" : pdfFileName ? pdfFileName : ""}
                 </div>
               </div>
             </div>
@@ -635,10 +635,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 {/* ── Two-pane body: list rail + reading pane ─────────── */}
                 <div className="ai-notes-split">
                   <aside className="ai-notes-rail">
-                    <div className="ai-notes-rail-head">
-                      <span>Notes ({notes.length})</span>
-                      {notesLoading && <i className="fa-solid fa-spinner fa-spin"></i>}
-                    </div>
+                    
                     {notes.length === 0 ? (
                       <div className="ai-notes-rail-empty">
                         {notesLoading ? "Loading saved notes…" : "No notes yet."}
@@ -841,7 +838,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
               </div>
             ) : messages.length === 0 ? (
               <div className="ai-welcome-box ai-welcome-center">
-                <i className="fa-solid fa-wand-magic-sparkles ai-welcome-sparkle" aria-hidden="true"></i>
+                <h1 className="sparkle-symbol">✦</h1>
                 <h3>How can I help you today?</h3>
                 <p>Ask a question, get information, write, summarize, or work with your PDFs and notes.</p>
 
@@ -858,7 +855,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                   <div key={m.id} className={`ai-message-row ${m.role}`}>
                     {m.role === "assistant" && (
                       <div className="ai-bot-avatar-sm">
-                        <i className="fa-solid fa-robot"></i>
+                        <h3 className="fa-solid">✦</h3>
                       </div>
                     )}
                     <div className="ai-message-bubble">

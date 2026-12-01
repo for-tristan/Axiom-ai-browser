@@ -111,7 +111,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           aria-pressed={aiOpen}
           onClick={() => setAiOpen((open) => !open)}
         >
-          <i className="fa-solid fa-wand-magic-sparkles"></i> Ask AI
+          <i className="fa-solid">✦</i> Ask AI
         </button>
       </form>
 
