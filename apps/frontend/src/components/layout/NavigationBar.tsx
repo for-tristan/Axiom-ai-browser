@@ -22,7 +22,6 @@ interface NavigationBarProps {
   onOpenBookmarks: () => void;
   onOpenHistory: () => void;
   onOpenDownloads: () => void;
-  onNewIncognitoTab?: () => void;
   downloadsActiveCount?: number;
 }
 
@@ -46,7 +45,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onOpenBookmarks,
   onOpenHistory,
   onOpenDownloads,
-  onNewIncognitoTab,
   downloadsActiveCount = 0,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -240,22 +238,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
               </button>
 
               <div className="more-menu-divider" />
-
-              <button
-                type="button"
-                className="more-menu-item"
-                role="menuitem"
-                onClick={() =>
-                  selectMenuItem(() => {
-                    if (onNewIncognitoTab) {
-                      onNewIncognitoTab();
-                    }
-                  })
-                }
-              >
-                <i className="fa-solid fa-user-secret" aria-hidden="true"></i>
-                <span>New incognito tab</span>
-              </button>
 
               <button
                 type="button"

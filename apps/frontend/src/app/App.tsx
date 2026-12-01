@@ -113,10 +113,8 @@ function App() {
 
   const {
     bookmarks,
-    isBookmarked,
     addBookmark,
     removeBookmark,
-    toggleBookmark,
   } = useBookmarks();
 
   const { engineId: searchEngineId, setEngineId: setSearchEngineId } = useSearchEngine();
@@ -133,6 +131,7 @@ function App() {
 
   const [query, setQuery] = useState("");
   const [addressQuery, setAddressQuery] = useState(() => activeTab?.url ?? "");
+  const [manualStarred, setManualStarred] = useState(false);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
   const webviewRefs = useRef(new Map<number, ElectronWebviewElement>());
 
@@ -196,7 +195,18 @@ function App() {
     const url = activeTab?.url;
     if (!url || url === "about:blank" || url.startsWith("axiom://")) return;
     const title = activeTab?.title || hostnameOf(url);
-    toggleBookmark(title, url, activeTab?.favicon);
+
+    const nextState = !manualStarred;
+    setManualStarred(nextState);
+
+    if (nextState) {
+      addBookmark(title, url, activeTab?.favicon);
+    } else {
+      const existing = bookmarks.find((b) => b.url === url);
+      if (existing) {
+        removeBookmark(existing.id);
+      }
+    }
   }
 
   function handleAddShortcut(e: FormEvent) {
@@ -513,7 +523,7 @@ function App() {
         canGoForward={canGoForward}
         addressQuery={addressQuery}
         aiOpen={aiOpen}
-        isCurrentBookmarked={isBookmarked(activeTab?.url)}
+        isCurrentBookmarked={manualStarred}
         addressInputRef={addressInputRef}
         onBack={() => webviewRefs.current.get(activeTabId)?.goBack()}
         onForward={() => webviewRefs.current.get(activeTabId)?.goForward()}
@@ -527,10 +537,6 @@ function App() {
         onOpenBookmarks={() => openInternalPage("bookmarks")}
         onOpenHistory={() => openInternalPage("history")}
         onOpenDownloads={() => openInternalPage("downloads")}
-        onNewIncognitoTab={() => {
-          addTab("", "New Tab");
-          setAddressQuery("");
-        }}
         downloadsActiveCount={downloadsActiveCount}
       />
 
@@ -599,7 +605,7 @@ function App() {
               entries={historyEntries}
               onOpen={(url: string) => navigateTo(url)}
               onRemove={removeHistoryEntries}
-              onOpenSettings={() => openInternalPage("settings")}
+              onClearAll={clearHistory}
             />
           )}
 
@@ -734,4 +740,3 @@ function App() {
 }
 
 export default App;
-

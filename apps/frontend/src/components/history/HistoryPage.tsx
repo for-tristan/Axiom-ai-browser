@@ -6,7 +6,7 @@ interface HistoryPageProps {
   entries: HistoryEntry[];
   onOpen: (url: string) => void;
   onRemove: (ids: string[]) => void;
-  onOpenSettings: () => void;
+  onClearAll?: () => void;
 }
 
 function dayLabel(timestamp: number) {
@@ -33,7 +33,7 @@ export function HistoryPage({
   entries,
   onOpen,
   onRemove,
-  onOpenSettings,
+  onClearAll,
 }: HistoryPageProps) {
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -61,7 +61,18 @@ export function HistoryPage({
   }
 
   function removeSelected() {
+    if (selectedIds.length === 0) return;
     onRemove(selectedIds);
+    setSelectedIds([]);
+  }
+
+  function handleClearBrowsingData() {
+    if (entries.length === 0) return;
+    if (onClearAll) {
+      onClearAll();
+    } else {
+      onRemove(entries.map((entry) => entry.id));
+    }
     setSelectedIds([]);
   }
 
@@ -81,8 +92,9 @@ export function HistoryPage({
             <button
               type="button"
               className="history-clear-link"
-              onClick={onOpenSettings}
-              title="Settings & Clear Data"
+              onClick={handleClearBrowsingData}
+              disabled={entries.length === 0}
+              title="Clear browsing data"
             >
               <i className="fa-solid fa-trash-can" aria-hidden="true"></i> Clear browsing data
             </button>

@@ -1,12 +1,20 @@
 .history-full-page {
+  flex: 1;
+  min-height: 0;
   width: 100%;
   height: 100%;
   overflow-y: auto;
   display: flex;
-  background: transparent;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.theme-dark .history-full-page {
+  background: rgba(15, 20, 32, 0.78);
 }
 
 .history-page {
+  flex: 1 0 auto;
   width: 100%;
   min-height: 100%;
   background: rgba(255, 255, 255, 0.72);
@@ -19,6 +27,7 @@
   color: var(--text-main);
   display: flex;
   flex-direction: column;
+  align-items: center;
 }
 
 .theme-dark .history-page {
@@ -27,6 +36,7 @@
 }
 
 .history-header {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -79,8 +89,13 @@
   border-color: rgba(248, 113, 113, 0.3);
 }
 
-.history-clear-link:hover {
+.history-clear-link:hover:not(:disabled) {
   background: rgba(239, 68, 68, 0.16);
+}
+
+.history-clear-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .history-search {
@@ -88,7 +103,7 @@
   align-items: center;
   gap: 10px;
   margin: 18px 0 12px;
-  max-width: 920px;
+  width: 100%;
   padding: 10px 14px;
   border-radius: 12px;
   background: rgba(241, 245, 249, 0.9);
@@ -124,7 +139,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  max-width: 920px;
+  width: 100%;
   padding: 10px 14px;
   margin-bottom: 12px;
   border-radius: 12px;
@@ -173,10 +188,15 @@
 }
 
 .history-groups {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 22px;
-  max-width: 920px;
+  width: 100%;
+}
+
+.history-group {
+  width: 100%;
 }
 
 .history-group-title {
@@ -190,6 +210,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  width: 100%;
 }
 
 .history-entry {
@@ -198,6 +219,7 @@
   gap: 12px;
   padding: 9px 12px;
   border-radius: 11px;
+  width: 100%;
   transition: background 0.14s ease;
 }
 
@@ -293,12 +315,16 @@
 }
 
 .history-empty {
+  flex: 1;
+  width: 100%;
+  min-height: 280px;
   text-align: center;
-  padding: 64px 20px;
+  padding: 48px 20px;
   color: var(--text-muted);
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 6px;
 }
 
