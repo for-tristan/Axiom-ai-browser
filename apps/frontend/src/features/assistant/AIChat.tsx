@@ -8,7 +8,7 @@ interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   time: string;
-  citations?: { number: number; title: string; url: string }[];
+  citations?: { number: number; title: string; url: string; page?: number }[];
   complete?: boolean;
 }
 
@@ -77,8 +77,11 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
 
   const [pdfFileName, setPdfFileName] = useState("");
-  const [pdfText, setPdfText] = useState("");
+  // The backend doc_id returned by POST /pdf/upload. While a PDF is attached,
+  // questions go to /pdf/{pdfDocId}/ask instead of /chat. Empty string = none.
+  const [pdfDocId, setPdfDocId] = useState("");
   const [pdfStatus, setPdfStatus] = useState("");
+  const [pdfUploading, setPdfUploading] = useState(false);
 
   // Load saved notes from the backend when the Notes panel opens, so the
   // user sees what the AI has already taken notes of (GET /notes).
@@ -275,28 +278,59 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     const file = e.target.files?.[0];
     if (!file) return;
 
+    // Reset any previously attached PDF, then show the new one uploading.
+    setPdfDocId("");
     setPdfFileName(file.name);
-    setPdfStatus("Reading file...");
+    setPdfStatus("Uploading and indexing…");
+    setPdfUploading(true);
 
     try {
-      const rawText = await file.text();
-      const cleaned = rawText
-        .replace(/[^\x20-\x7E\u0600-\u06FF\s]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
+      // Send the real file to the backend, which reads it page-by-page with
+      // PyMuPDF, indexes the chunks in the retrieval store, and records the
+      // upload in history. We get back a doc_id that every later question is
+      // asked against via POST /pdf/{doc_id}/ask.
+      const form = new FormData();
+      form.append("file", file, file.name);
 
-      setPdfText(cleaned ? cleaned.slice(0, 12000) : "");
-      setPdfStatus(cleaned ? "PDF attached and ready" : "PDF attached");
-    } catch {
-      setPdfText("");
-      setPdfStatus("Could not read file text locally");
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 120000);
+      const response = await fetch(`${API_URL}/pdf/upload`, {
+        method: "POST",
+        body: form,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.detail || `Upload failed (${response.status})`);
+      }
+
+      const data = await response.json();
+      setPdfDocId(data.doc_id);
+      setPdfStatus(`Indexed ${data.page_count} pages · ready to ask`);
+    } catch (err) {
+      let msg: string;
+      if (err instanceof DOMException && err.name === "AbortError") {
+        msg = "Upload timed out. Please try a smaller PDF.";
+      } else if (err instanceof TypeError && err.message.includes("fetch")) {
+        msg = "Cannot connect to the AI backend. Make sure it's running.";
+      } else {
+        msg = err instanceof Error ? err.message : String(err);
+      }
+      setPdfStatus(`Upload failed: ${msg}`);
+      setPdfFileName("");
+      setPdfDocId("");
+    } finally {
+      setPdfUploading(false);
     }
   };
 
   const handleClearPdf = () => {
     setPdfFileName("");
-    setPdfText("");
+    setPdfDocId("");
     setPdfStatus("");
+    setPdfUploading(false);
     if (pdfInputRef.current) {
       pdfInputRef.current.value = "";
     }
@@ -414,7 +448,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend ?? input).trim();
-    if (!text || isTyping) return;
+    if (!text || isTyping || pdfUploading) return;
 
     const userMsg: ChatMessage = {
       id: `usr-${Date.now()}`,
@@ -442,30 +476,39 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       }
     }
 
-    if (pdfText) {
-      const pdfBlock = `\n\n[PDF: ${pdfFileName || "document.pdf"}]\n${pdfText}`;
-      pageContent = pageContent ? `${pageContent}${pdfBlock}` : pdfBlock;
-    }
+    // If a PDF is attached, the question goes to the PDF Chat endpoint,
+    // which answers ONLY from the indexed PDF and cites page numbers. We
+    // bypass /chat entirely (no page_content, no web search) so the answer
+    // is grounded in the document the user uploaded.
+    const isPdfMode = !!pdfDocId;
 
     try {
-      // Safety net: cap the /chat request so a hung backend (e.g. the LLM or
-      // web search never returning) can't leave the spinner spinning forever.
-      // 120s is generous — page chat and web search can legitimately take a
-      // while, but anything past this is treated as a timeout error.
+      // Safety net: cap the request so a hung backend (e.g. the LLM never
+      // returning) can't leave the spinner spinning forever. 120s is
+      // generous — page chat and web search can legitimately take a while,
+      // but anything past this is treated as a timeout error.
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 120000);
-      const response = await fetch(`${API_URL}/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          question: text,
-          page_url: activeUrl || null,
-          page_title: activeTitle || (pdfFileName ? `PDF: ${pdfFileName}` : null),
-          page_content: pageContent,
-          mode: isPageMode ? "page" : chatMode,
-        }),
-        signal: controller.signal,
-      });
+
+      const response = isPdfMode
+        ? await fetch(`${API_URL}/pdf/${pdfDocId}/ask`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question: text, k: 5 }),
+            signal: controller.signal,
+          })
+        : await fetch(`${API_URL}/chat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              question: text,
+              page_url: activeUrl || null,
+              page_title: activeTitle || (pdfFileName ? `PDF: ${pdfFileName}` : null),
+              page_content: pageContent,
+              mode: isPageMode ? "page" : chatMode,
+            }),
+            signal: controller.signal,
+          });
       clearTimeout(timeoutId);
 
       if (!response.ok) {
@@ -476,12 +519,22 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       const data = await response.json();
 
       const fullText = data.answer || "I couldn't find an answer to that.";
+      // PDF citations carry a `page` (no url); /chat citations carry a url.
+      // Normalize both into the ChatMessage citation shape.
+      const citations = (data.citations || []).map(
+        (c: { number: number; title: string; url?: string; page?: number }) => ({
+          number: c.number,
+          title: c.title,
+          url: c.url ?? "",
+          page: c.page,
+        }),
+      );
       const botMsg: ChatMessage = {
         id: `bot-${Date.now()}`,
         role: "assistant",
         text: fullText,
         time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        citations: data.citations || [],
+        citations,
       };
 
       setMessages((prev) => [...prev, { ...botMsg, text: "", complete: false }]);
@@ -807,7 +860,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                     </div>
                     <h3>Upload a PDF</h3>
                     <p>Drop a PDF here or click to choose one, then ask questions about it.</p>
-                    <span className="ai-pdf-dropzone-hint">PDF · up to a 50 MB</span>
+                    <span className="ai-pdf-dropzone-hint">PDF · up to 25 MB</span>
                   </button>
                 ) : (
                   /* ── Loaded state: file card + actions + suggestions ─────── */
@@ -818,11 +871,13 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                       </div>
                       <div className="ai-pdf-file-info">
                         <strong title={pdfFileName}>{pdfFileName}</strong>
-                        <span className={`ai-pdf-file-status ${pdfStatus ? "is-busy" : "is-ready"}`}>
-                          {pdfStatus ? (
-                            <><i className="fa-solid fa-spinner fa-spin"></i> {pdfStatus}</>
+                        <span className={`ai-pdf-file-status ${pdfUploading ? "is-busy" : pdfDocId ? "is-ready" : "is-busy"}`}>
+                          {pdfUploading ? (
+                            <><i className="fa-solid fa-spinner fa-spin"></i> {pdfStatus || "Uploading…"}</>
+                          ) : pdfDocId ? (
+                            <><i className="fa-solid fa-circle-check"></i> {pdfStatus || "Ready — ask away"}</>
                           ) : (
-                            <><i className="fa-solid fa-circle-check"></i> Ready — ask away</>
+                            <><i className="fa-solid fa-triangle-exclamation"></i> {pdfStatus || "Upload failed"}</>
                           )}
                         </span>
                       </div>
@@ -852,6 +907,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                         type="button"
                         className="ai-pdf-chip ai-pdf-chip-solid"
                         onClick={() => handleSendMessage(`Summarize ${pdfFileName}`)}
+                        disabled={pdfUploading || !pdfDocId}
                       >
                         <i className="fa-regular fa-file-lines"></i> Summarize this PDF
                       </button>
@@ -859,6 +915,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                         type="button"
                         className="ai-pdf-chip ai-pdf-chip-solid"
                         onClick={() => handleSendMessage(`What are the key points of ${pdfFileName}?`)}
+                        disabled={pdfUploading || !pdfDocId}
                       >
                         <i className="fa-solid fa-list-check"></i> Key points
                       </button>
@@ -866,6 +923,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                         type="button"
                         className="ai-pdf-chip ai-pdf-chip-solid"
                         onClick={() => handleSendMessage(`Give me a brief overview of ${pdfFileName}`)}
+                        disabled={pdfUploading || !pdfDocId}
                       >
                         <i className="fa-solid fa-circle-info"></i> Quick overview
                       </button>
@@ -907,18 +965,29 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                       {m.citations && m.citations.length > 0 && (
                         <div className="ai-citations">
                           <div className="ai-citations-label">Sources:</div>
-                          {m.citations.map((c) => (
-                            <a
-                              key={c.number}
-                              href={c.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="ai-citation-link"
-                              title={c.url}
-                            >
-                              <span className="ai-citation-num">[{c.number}]</span> {c.title}
-                            </a>
-                          ))}
+                          {m.citations.map((c) =>
+                            c.page != null && !c.url ? (
+                              // PDF citation: no link, shows the page number
+                              <span
+                                key={c.number}
+                                className="ai-citation-link"
+                                title={`${c.title} · page ${c.page}`}
+                              >
+                                <span className="ai-citation-num">[{c.number}]</span> {c.title} · p. {c.page}
+                              </span>
+                            ) : (
+                              <a
+                                key={c.number}
+                                href={c.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="ai-citation-link"
+                                title={c.url}
+                              >
+                                <span className="ai-citation-num">[{c.number}]</span> {c.title}
+                              </a>
+                            ),
+                          )}
                         </div>
                       )}
                       <span className="ai-message-time">{m.time}</span>
@@ -982,7 +1051,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 type="button"
                 title="Send message"
                 onClick={() => void handleSendMessage()}
-                disabled={!input.trim() || isTyping}
+                disabled={!input.trim() || isTyping || pdfUploading}
               >
                 <i className="fa-solid fa-arrow-up"></i>
               </button>
