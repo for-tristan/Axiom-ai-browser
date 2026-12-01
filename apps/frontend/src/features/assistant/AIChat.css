@@ -408,6 +408,32 @@
   border-color: rgba(255, 255, 255, 0.08);
 }
 
+/* Centered empty-state: the welcome box grows to fill the content area and
+   centers its content vertically + horizontally. */
+.ai-welcome-box.ai-welcome-center {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 0;
+}
+
+/* Theme-dynamic sparkle above the greeting — no box, just a sized glyph
+   in the active accent color so it picks up light/dark + custom themes. */
+.ai-welcome-sparkle {
+  font-size: 30px;
+  line-height: 1;
+  color: var(--accent-purple);
+  margin-bottom: 6px;
+  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--accent-purple) 35%, transparent));
+}
+.theme-dark .ai-welcome-sparkle {
+  color: var(--accent-purple);
+  filter: drop-shadow(0 2px 8px color-mix(in srgb, var(--accent-purple) 45%, transparent));
+}
+
 .ai-sparkle-icon {
   width: 36px;
   height: 36px;
@@ -1008,24 +1034,26 @@
   border-bottom: 1px solid rgba(15, 23, 42, 0.08);
 }
 .theme-dark .ai-notes-reader-head { border-color: rgba(255, 255, 255, 0.08); }
-.ai-notes-reader-head h2 { font-size: 16px; font-weight: 700; margin: 0; color: var(--text-main, #0f172a); line-height: 1.3; }
+.ai-notes-reader-head h2 { font-size: 16px; font-weight: 700; margin: 0; color: var(--text-main, #0f172a); line-height: 1.3; word-break: break-word; overflow-wrap: anywhere; }
 .theme-dark .ai-notes-reader-head h2 { color: #f1f5f9; }
 .ai-notes-reader-sub {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   font-size: 11px;
   opacity: 0.7;
 }
 .ai-notes-reader-source {
   display: inline-flex; align-items: center; gap: 4px;
   color: var(--accent-purple); text-decoration: none;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ai-notes-reader-source:hover { text-decoration: underline; }
-.ai-notes-reader-time { opacity: 0.7; }
-.ai-notes-reader-state { padding: 1px 7px; border-radius: 8px; font-size: 10px; font-weight: 600; }
+.ai-notes-reader-time { opacity: 0.7; flex-shrink: 0; }
+.ai-notes-reader-state { padding: 1px 7px; border-radius: 8px; font-size: 10px; font-weight: 600; flex-shrink: 0; }
 .ai-notes-reader-state.is-saved { background: rgba(22, 163, 74, 0.12); color: #15803d; }
 .ai-notes-reader-state.is-unsaved { background: rgba(234, 179, 8, 0.14); color: #a16207; }
 .ai-notes-reader-actions { display: flex; gap: 8px; }
@@ -1086,6 +1114,10 @@
   flex-direction: column;
   gap: 12px;
   padding: 4px 2px 0 0;
+  /* The PDF page never scrolls internally: it lives inside the scrollable
+     content-body, and clamping overflow here stops the momentary scrollbar
+     flash that appears when the empty dropzone swaps to the loaded card. */
+  overflow: hidden;
 }
 
 /* Empty state: large drop / click zone */

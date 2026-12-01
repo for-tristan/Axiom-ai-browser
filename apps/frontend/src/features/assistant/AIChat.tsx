@@ -751,7 +751,9 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                   type="file"
                   accept="application/pdf,.pdf"
                   onChange={handlePdfUpload}
-                  style={{ display: "none" }}
+                  aria-hidden="true"
+                  tabIndex={-1}
+                  style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, border: 0, opacity: 0, pointerEvents: "none" }}
                 />
 
                 {!pdfFileName ? (
@@ -838,18 +840,16 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 )}
               </div>
             ) : messages.length === 0 ? (
-              <div className="ai-welcome-box">
-                
+              <div className="ai-welcome-box ai-welcome-center">
+                <i className="fa-solid fa-wand-magic-sparkles ai-welcome-sparkle" aria-hidden="true"></i>
                 <h3>How can I help you today?</h3>
                 <p>Ask a question, get information, write, summarize, or work with your PDFs and notes.</p>
 
-                
+
                 <div className="ai-suggestions">
-                 
-                 
-                      
-                       
-                
+
+
+
                 </div>
               </div>
             ) : (
