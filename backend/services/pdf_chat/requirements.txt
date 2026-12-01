@@ -1,0 +1,6 @@
+# PDF Chat dependencies
+# Install from the repo root:
+#   pip install -r backend/services/pdf_chat/requirements.txt
+
+pymupdf>=1.24.0          # read PDF text page by page
+python-multipart>=0.0.9  # lets FastAPI accept file uploads (POST /pdf/upload)

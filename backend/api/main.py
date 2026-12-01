@@ -30,6 +30,7 @@ from routes_conversations import router as conversations_router
 from routes_notes import router as notes_router
 from routes_history import router as history_router
 from routes_ai_notes import router as ai_notes_router
+from routes_pdf_chat import router as pdf_chat_router
 
 app = FastAPI(
     title="Axiom Backend API",
@@ -99,3 +100,4 @@ app.include_router(conversations_router)
 app.include_router(notes_router)
 app.include_router(history_router)
 app.include_router(ai_notes_router)
+app.include_router(pdf_chat_router)
