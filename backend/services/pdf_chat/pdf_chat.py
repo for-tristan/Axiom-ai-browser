@@ -14,6 +14,34 @@ import sys
 
 MAX_CONTEXT_CHARS_PER_CHUNK = 1500
 
+_PYTHON_MULTIPART_HINT = (
+    "install both with:  pip install pymupdf python-multipart  "
+    "(or: pip install -r backend/requirements.txt)"
+)
+
+
+def _import_pymupdf():
+    """Import pymupdf (PyMuPDF) with an actionable error if it's missing.
+
+    Without this, a missing pymupdf surfaces as a bare ``ModuleNotFoundError``
+    that FastAPI turns into a 500, with no hint that the user just needs to
+    ``pip install pymupdf``. PyMuPDF publishes its module as ``pymupdf``
+    (modern) and, on older wheels, ``fitz`` — try both.
+    """
+    try:
+        import pymupdf  # type: ignore  # noqa: PLC0415
+        return pymupdf
+    except ModuleNotFoundError as exc:  # noqa: PERF203
+        try:
+            import fitz as pymupdf  # type: ignore  # noqa: PLC0415
+            return pymupdf
+        except ModuleNotFoundError:
+            raise RuntimeError(
+                "PDF Chat needs the 'pymupdf' package (PyMuPDF) to read PDFs, "
+                "and FastAPI needs 'python-multipart' to accept file uploads. "
+                f"{_PYTHON_MULTIPART_HINT}"
+            ) from exc
+
 SYSTEM_PROMPT_PDF = """You are the PDF Chat assistant of Axiom, an AI-powered web browser.
 
 You will receive excerpts from one PDF document, each labeled [1], [2], etc. Each label shows the PDF page it came from.
@@ -29,7 +57,7 @@ Rules:
 
 def extract_pages(pdf_bytes: bytes) -> list[dict]:
     """Return [{"page": n, "text": str}] for every page that has text (n starts at 1)."""
-    import pymupdf  # type: ignore  # noqa: PLC0415
+    pymupdf = _import_pymupdf()
 
     if not pdf_bytes:
         raise ValueError("The file is empty.")
@@ -51,7 +79,7 @@ def extract_pages(pdf_bytes: bytes) -> list[dict]:
 
 
 def page_count(pdf_bytes: bytes) -> int:
-    import pymupdf  # type: ignore  # noqa: PLC0415
+    pymupdf = _import_pymupdf()
 
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:

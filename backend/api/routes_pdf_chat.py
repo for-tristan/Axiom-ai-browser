@@ -81,6 +81,12 @@ async def upload_pdf(file: UploadFile = File(...)):
     try:
         pages = pc.extract_pages(data)
         total_pages = pc.page_count(data)
+    except RuntimeError as exc:
+        # Raised by pdf_chat when pymupdf is missing — surface the install
+        # hint so the user knows exactly what to install, instead of a
+        # bare 500. Status 500 because it's a server setup problem, not bad
+        # input.
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not pages:
