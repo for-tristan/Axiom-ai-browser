@@ -26,7 +26,7 @@
 }
 
 .theme-dark .ai-mascot-fab {
-  background: radial-gradient(circle at 35% 30%, #252e42 0%, #182030 65%, #0f1420 100%);
+  background: radial-gradient(circle at 35% 30%, #34373d 0%, #232629 65%, #181a1d 100%);
   border-color: rgba(255, 255, 255, 0.15);
   box-shadow: 0 6px 24px -6px rgba(0, 0, 0, 0.6),
               0 0 12px var(--accent-glow),
@@ -227,7 +227,7 @@
 }
 
 .theme-dark .ai-sidebar {
-  background: rgba(18, 23, 34, 0.92);
+  background: rgba(20, 22, 25, 0.92);
   border-left-color: rgba(255, 255, 255, 0.1);
   box-shadow: -10px 0 35px rgba(0, 0, 0, 0.5);
 }
@@ -393,8 +393,8 @@
 .theme-dark .ai-mode-toggle .ai-mode-btn.active,
 .theme-dark .ai-mode-toggle .ai-notes-toggle-btn.active {
   background: transparent !important;
-  color: #a78bfa !important;
-  border-bottom-color: #a78bfa !important;
+  color: #ffffff !important;
+  border-bottom-color: #ffffff !important;
 }
 
 .ai-welcome-box {
@@ -404,7 +404,7 @@
 }
 
 .theme-dark .ai-welcome-box {
-  background: rgba(25, 32, 48, 0.65);
+  background: rgba(28, 30, 33, 0.65);
   border-color: rgba(255, 255, 255, 0.08);
 }
 
@@ -520,7 +520,7 @@
 }
 
 .theme-dark .ai-suggestion-chip {
-  background: #1c2334;
+  background: #26292e;
   border-color: rgba(255, 255, 255, 0.08);
   color: #e2e8f0;
 }
@@ -589,7 +589,7 @@
 }
 
 .theme-dark .ai-message-row.assistant .ai-message-bubble {
-  background: #1c2436;
+  background: #262a30;
   border-color: rgba(255, 255, 255, 0.08);
   color: #f1f5f9;
 }
@@ -642,7 +642,7 @@
 }
 
 .theme-dark .ai-sidebar-inner .ai-input-area {
-  background: #192030;
+  background: #222529;
   border-color: rgba(255, 255, 255, 0.12);
 }
 
@@ -862,7 +862,7 @@
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 .theme-dark .ai-notes-toolbar {
-  background: rgba(25, 32, 48, 0.6);
+  background: rgba(28, 30, 33, 0.6);
   border-color: rgba(255, 255, 255, 0.08);
 }
 
@@ -1018,7 +1018,7 @@
   padding: 14px 16px;
 }
 .theme-dark .ai-notes-reader {
-  background: rgba(25, 32, 48, 0.6);
+  background: rgba(28, 30, 33, 0.6);
   border-color: rgba(255, 255, 255, 0.08);
 }
 
@@ -1157,11 +1157,11 @@
 }
 .ai-pdf-dropzone:active { transform: translateY(1px); }
 .theme-dark .ai-pdf-dropzone {
-  background: color-mix(in srgb, var(--accent-purple) 8%, rgba(25, 32, 48, 0.5));
+  background: color-mix(in srgb, var(--accent-purple) 8%, rgba(28, 30, 33, 0.5));
   border-color: color-mix(in srgb, var(--accent-purple) 40%, rgba(255, 255, 255, 0.18));
 }
 .theme-dark .ai-pdf-dropzone:hover {
-  background: color-mix(in srgb, var(--accent-purple) 14%, rgba(25, 32, 48, 0.6));
+  background: color-mix(in srgb, var(--accent-purple) 14%, rgba(28, 30, 33, 0.6));
 }
 .ai-pdf-dropzone-icon {
   width: 56px; height: 56px;
@@ -1190,7 +1190,7 @@
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 .theme-dark .ai-pdf-file-card {
-  background: rgba(25, 32, 48, 0.6);
+  background: rgba(28, 30, 33, 0.6);
   border-color: rgba(255, 255, 255, 0.08);
 }
 .ai-pdf-file-icon {
@@ -1224,7 +1224,7 @@
   border: 1px solid rgba(15, 23, 42, 0.06);
 }
 .theme-dark .ai-pdf-suggestions {
-  background: color-mix(in srgb, var(--accent-purple) 8%, rgba(25, 32, 48, 0.45));
+  background: color-mix(in srgb, var(--accent-purple) 8%, rgba(28, 30, 33, 0.45));
   border-color: rgba(255, 255, 255, 0.08);
 }
 .ai-pdf-suggestions-label {
@@ -1288,7 +1288,7 @@
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
 }
 .theme-dark .ai-input-area {
-  background: rgba(22, 28, 42, 0.85);
+  background: rgba(24, 26, 29, 0.85);
   border-color: rgba(255, 255, 255, 0.1);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
 }

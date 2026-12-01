@@ -34,7 +34,7 @@
 .greeting-section h1 {
   font-size: 40px;
   font-weight: 600;
-  color: #1a202c;
+  color: var(--text-main);
   margin-bottom: 6px;
   letter-spacing: -0.5px;
 }
@@ -55,7 +55,7 @@
 }
 
 .greeting-section p {
-  color: #718096;
+  color: var(--text-muted);
   font-size: 15px;
 }
 
@@ -71,7 +71,7 @@
   height: 54px;
   padding: 0 6px 0 18px;
   background: var(--surface-active);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--border);
   border-radius: 27px;
   box-shadow: 0 10px 25px -5px rgba(112, 127, 163, 0.15);
   backdrop-filter: blur(10px);
@@ -94,7 +94,8 @@
 }
 
 .search-bar input::placeholder {
-  color: #a0aec0;
+  color: var(--text-muted);
+  opacity: 0.8;
 }
 
 .sparkle-icon {
@@ -111,12 +112,12 @@
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: #718096;
+  color: var(--text-muted);
   cursor: pointer;
   transition: background 0.15s ease, transform 0.15s ease;
 }
 
-.icon-button:hover { background: rgba(0, 0, 0, 0.05); transform: scale(1.06); }
+.icon-button:hover { background: var(--ai-hover); transform: scale(1.06); }
 .icon-button:active { transform: scale(0.94); }
 
 .icon-button.submit-btn {
@@ -151,7 +152,7 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  color: #4a5568;
+  color: var(--text-muted);
   font-size: 12px;
   text-decoration: none;
   cursor: pointer;
@@ -177,8 +178,8 @@
   justify-content: center;
   width: 54px;
   height: 54px;
-  background: rgba(255, 255, 255, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.8);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 18px;
   font-size: 20px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
@@ -188,7 +189,7 @@
 }
 
 .shortcut-item:hover .shortcut-icon {
-  background: #ffffff;
+  background: var(--surface-active);
   transform: translateY(-2px);
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.08);
 }
@@ -218,9 +219,9 @@
   justify-content: center;
   width: 20px;
   height: 20px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  border: 1px solid var(--border);
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--surface-active);
   color: var(--text-muted);
   font-size: 9px;
   cursor: pointer;

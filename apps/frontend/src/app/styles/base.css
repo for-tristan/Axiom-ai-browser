@@ -46,12 +46,14 @@
 
 /* ── Dark mode ──────────────────────────────────────────────────────────
    Applied to <html> as .theme-dark by useTheme(). Grayish-black surfaces
-   (not pure black) so the tab strip still reads as a surface. No gradients. */
+   (not pure black) so the tab strip still reads as a surface. No gradients.
+   The accent (sparkles, focus rings, glows, icons) becomes white instead of
+   purple in dark mode — purple is kept for light mode only. */
 html.theme-dark {
   --bg: #15171a;
   --border: rgba(255, 255, 255, 0.08);
   --text-main: #e6e8ec;
-  --text-muted: #9aa3b2;
+  --text-muted: #9a9ea6;
   --tab-bar-bg: #1f2024;
   --surface: color-mix(in srgb, var(--tab-bar-bg) 45%, rgba(255, 255, 255, 0.04));
   --surface-hover: color-mix(in srgb, var(--tab-bar-bg) 30%, rgba(255, 255, 255, 0.06));
@@ -64,7 +66,14 @@ html.theme-dark {
   --chrome-border: rgba(255, 255, 255, 0.08);
   --chrome-fg: var(--text-main);
   --chrome-muted: var(--text-muted);
-  --ai-bg: rgba(26, 28, 32, 0.9);
+  /* Accent is white in dark mode (was purple). Filled accent buttons get a
+     separate light-surface treatment via .theme-dark overrides so their text
+     stays legible (see the filled-button overrides at the bottom of this
+     file). */
+  --accent-purple: #ffffff;
+  --accent-light: rgba(255, 255, 255, 0.12);
+  --accent-glow: rgba(255, 255, 255, 0.45);
+  --ai-bg: rgba(20, 22, 25, 0.9);
   --ai-surface: #1e2024;
   --ai-subtle: rgba(255, 255, 255, 0.05);
   --ai-hover: rgba(255, 255, 255, 0.08);
@@ -140,4 +149,53 @@ html, body, #root {
 .tool-btn:focus-visible {
   outline: 2px solid var(--accent-purple);
   outline-offset: 2px;
+}
+
+/* ── Dark mode: filled accent buttons ──────────────────────────────────
+   In dark mode --accent-purple becomes white (sparkles/focus/glow stay
+   white). But the filled purple buttons (submit, send, active toggle, add-
+   tab badge, retry, modal-save) carry white text, so a white background
+   would make them white-on-white. Here they flip to a light surface with
+   dark text so they read as a clear "negative" button in dark mode. The
+   non-filled accent usages (sparkles, focus rings, glows, icons) keep using
+   var(--accent-purple) directly and become white as intended. */
+html.theme-dark .icon-button.submit-btn,
+html.theme-dark .modal-save,
+html.theme-dark .address-ai-btn.active,
+html.theme-dark .error-retry-btn,
+html.theme-dark .ai-send-btn.can-send,
+html.theme-dark .ai-notes-gen-save,
+html.theme-dark .ai-mode-toggle .ai-mode-btn.active,
+html.theme-dark .ai-mode-toggle .ai-notes-toggle-btn.active,
+html.theme-dark .ai-sidebar-inner .ai-bottom-web-search-btn.active,
+html.theme-dark .ai-suggestion-chip:not(.ghost),
+html.theme-dark .ai-pdf-chip-solid {
+  background: #e8eaee;
+  color: #1a1a1a;
+  border-color: #e8eaee;
+}
+
+html.theme-dark .icon-button.submit-btn:hover,
+html.theme-dark .modal-save:hover,
+html.theme-dark .error-retry-btn:hover,
+html.theme-dark .ai-send-btn.can-send:hover,
+html.theme-dark .ai-notes-gen-save:hover:not(:disabled),
+html.theme-dark .ai-pdf-chip-solid:hover {
+  background: #ffffff;
+  color: #1a1a1a;
+}
+
+/* The user's own chat bubble: keep it visually distinct from the assistant
+   bubble by using a slightly lighter neutral (not the bright accent). */
+html.theme-dark .ai-message-row.user .ai-message-bubble {
+  background: #3a3d44;
+  color: #f1f5f9;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* The new-tab "+" badge and other small accent fills: light pill, dark text. */
+html.theme-dark .add-tab-badge,
+html.theme-dark .tab-count-badge {
+  background: #e8eaee;
+  color: #1a1a1a;
 }
