@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from "react";
 import { renderMarkdown } from "./markdown";
 import "./AIChat.css";
@@ -7,9 +8,7 @@ interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   time: string;
-  /** Citations returned by the AI (for assistant messages). */
   citations?: { number: number; title: string; url: string }[];
-  /** True when the typing animation is complete. */
   complete?: boolean;
 }
 
@@ -19,12 +18,15 @@ interface AIChatProps {
   onOpen: () => void;
   activeUrl?: string;
   activeTitle?: string;
-  /** Function to extract text content from the current webview.
-   *  Returns a Promise<string> of the page's visible text. */
   getPageContent?: () => Promise<string>;
 }
 
-/** The backend API URL. Change the port if your backend runs elsewhere. */
+type NoteItem = {
+  id: string;
+  text: string;
+  createdAt: string;
+};
+
 const API_URL = "http://localhost:8000";
 
 export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPageContent }: AIChatProps) {
@@ -33,6 +35,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
   const eyeLeftRef = useRef<HTMLSpanElement>(null);
   const eyeRightRef = useRef<HTMLSpanElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
 
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -41,7 +44,84 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
   const [chatMode, setChatMode] = useState<"web" | "ai">("ai");
   const isResizing = useRef(false);
 
-  // 3D tracking of mouse cursor on the robot head and eyes
+  const [activePanel, setActivePanel] = useState<"chat" | "notes" | "pdf">("chat");
+  const [noteInput, setNoteInput] = useState("");
+  const [notes, setNotes] = useState<NoteItem[]>(() => {
+    try {
+      const saved = localStorage.getItem("axiom_ai_notes");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [pdfFileName, setPdfFileName] = useState("");
+  const [pdfText, setPdfText] = useState("");
+  const [pdfStatus, setPdfStatus] = useState("");
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("axiom_ai_notes", JSON.stringify(notes));
+    } catch {
+      // ignore storage errors
+    }
+  }, [notes]);
+
+  const handleAddNote = () => {
+    const trimmed = noteInput.trim();
+    if (!trimmed) return;
+    const newNote: NoteItem = {
+      id: `${Date.now()}`,
+      text: trimmed,
+      createdAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+    setNotes((prev) => [newNote, ...prev]);
+    setNoteInput("");
+  };
+
+  const handleDeleteNote = (id: string) => {
+    setNotes((prev) => prev.filter((note) => note.id !== id));
+  };
+
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setPdfFileName(file.name);
+    setPdfStatus("Reading file...");
+
+    try {
+      const rawText = await file.text();
+      const cleaned = rawText
+        .replace(/[^\x20-\x7E\u0600-\u06FF\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      setPdfText(cleaned ? cleaned.slice(0, 12000) : "");
+      setPdfStatus(cleaned ? "PDF attached and ready" : "PDF attached");
+    } catch {
+      setPdfText("");
+      setPdfStatus("Could not read file text locally");
+    }
+  };
+
+  const handleClearPdf = () => {
+    setPdfFileName("");
+    setPdfText("");
+    setPdfStatus("");
+    if (pdfInputRef.current) {
+      pdfInputRef.current.value = "";
+    }
+  };
+
+  const contextBadgeLabel = pdfFileName
+    ? "PDF chat"
+    : activePanel === "pdf"
+      ? "PDF chat"
+      : activeUrl
+        ? "Page chat"
+        : "AI chat";
+
   useEffect(() => {
     if (isOpen) return;
 
@@ -82,16 +162,11 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
-  // Resize handler: when the user drags the resize handle, adjust the
-  // sidebar width. The handle is on the LEFT edge of the sidebar, so
-  // dragging left = wider, dragging right = narrower.
   useEffect(() => {
     if (!isOpen) return;
     const onMouseMove = (e: MouseEvent) => {
       if (!isResizing.current) return;
-      // Width = distance from mouse to the right edge of the window
       const newWidth = window.innerWidth - e.clientX;
-      // Clamp between 280px and 600px
       setSidebarWidth(Math.max(280, Math.min(600, newWidth)));
     };
     const onMouseUp = () => {
@@ -114,16 +189,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
     document.body.style.userSelect = "none";
   };
 
-  /**
-   * Send a message to the backend AI API and display the response.
-   *
-   * The backend at http://localhost:8000/chat handles two modes:
-   * 1. Page chat: if the user is on a page, extract its content from the
-   *    webview and send it to the backend. The AI answers based on the
-   *    page's actual content (what the user sees).
-   * 2. Web search: if no page is open, the AI searches the web (Wikipedia)
-   *    and answers with citations.
-   */
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend ?? input).trim();
     if (!text || isTyping) return;
@@ -137,12 +202,9 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
 
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
+    setActivePanel("chat");
     setIsTyping(true);
 
-    // Determine the mode:
-    // - If on a page (activeUrl) → page chat (automatic, ignores toggle)
-    // - If not on a page + AI mode → direct LLM chat (no search)
-    // - If not on a page + Web mode → web search
     let pageContent: string | null = null;
     const isPageMode = !!(activeUrl && getPageContent);
 
@@ -157,6 +219,11 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
       }
     }
 
+    if (pdfText) {
+      const pdfBlock = `\n\n[PDF: ${pdfFileName || "document.pdf"}]\n${pdfText}`;
+      pageContent = pageContent ? `${pageContent}${pdfBlock}` : pdfBlock;
+    }
+
     try {
       const response = await fetch(`${API_URL}/chat`, {
         method: "POST",
@@ -164,7 +231,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         body: JSON.stringify({
           question: text,
           page_url: activeUrl || null,
-          page_title: activeTitle || null,
+          page_title: activeTitle || (pdfFileName ? `PDF: ${pdfFileName}` : null),
           page_content: pageContent,
           mode: isPageMode ? "page" : chatMode,
         }),
@@ -186,12 +253,9 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         citations: data.citations || [],
       };
 
-      // Add the message with empty text first, then animate it in
-      // character by character for a typing effect.
       setMessages((prev) => [...prev, { ...botMsg, text: "", complete: false }]);
       setIsTyping(false);
 
-      // Type out the answer gradually
       const charsPerFrame = Math.max(1, Math.ceil(fullText.length / 150));
       let charIndex = 0;
       const typeInterval = setInterval(() => {
@@ -204,7 +268,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         if (isComplete) {
           clearInterval(typeInterval);
         }
-      }, 16); // ~60fps
+      }, 16);
     } catch (err) {
       const errMsg =
         err instanceof TypeError && err.message.includes("fetch")
@@ -226,7 +290,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
 
   return (
     <>
-      {/* Floating Robot Mascot Button */}
       {!isOpen && (
         <button
           ref={fabRef}
@@ -236,24 +299,18 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
           aria-label="Open Axiom AI Copilot"
           title="Open Axiom AI Copilot"
         >
-          {/* Robot mascot figure */}
           <div className="ai-mascot-figure">
-            {/* Antenna with beacon glow */}
             <div className="ai-bot-antenna">
               <span className="antenna-stem"></span>
               <span className="antenna-beacon"></span>
             </div>
 
-            {/* Robot Head */}
             <div className="ai-bot-head" ref={headRef}>
-              {/* Side ear pods */}
               <span className="bot-ear bot-ear-left"></span>
               <span className="bot-ear bot-ear-right"></span>
 
-              {/* Visor Screen */}
               <div className="bot-visor">
                 <div className="visor-reflection"></div>
-                {/* Expressive glowing eyes */}
                 <div className="bot-eyes-wrapper">
                   <span className="bot-eye bot-eye-left" ref={eyeLeftRef}>
                     <i className="eye-pupil"></i>
@@ -262,7 +319,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                     <i className="eye-pupil"></i>
                   </span>
                 </div>
-                {/* Cute smile LED */}
                 <div className="bot-mouth"></div>
               </div>
             </div>
@@ -270,13 +326,11 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         </button>
       )}
 
-      {/* AI Sidebar Panel */}
       <aside
         className={`ai-sidebar ${isOpen ? "" : "closed"}`}
         aria-hidden={!isOpen}
         style={isOpen ? { width: `${sidebarWidth}px` } : undefined}
       >
-        {/* Resize handle — drag to adjust sidebar width */}
         {isOpen && (
           <div
             className="ai-sidebar-resize-handle"
@@ -285,13 +339,12 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
           />
         )}
         <div className="ai-sidebar-inner">
-          {/* Header */}
           <div className="ai-header">
             <div className="ai-title-wrap">
               <div className="ai-title-meta">
-                <div className="ai-title">Axiom AI Copilot</div>
+                <div className="ai-title">AI Assistant</div>
                 <div className="ai-subtitle">
-                  {activeUrl ? "Page context active" : ""}
+                  {activeUrl ? "Page context active" : pdfFileName ? pdfFileName : ""}
                 </div>
               </div>
             </div>
@@ -318,14 +371,43 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
             </div>
           </div>
 
-          {/* Content Body */}
           <div className="ai-content-body">
+            {!activeUrl && (
+              <div className="ai-mode-toggle" role="tablist" aria-label="Assistant sections">
+                <button
+                  className={`ai-mode-btn ${activePanel === "chat" ? "active" : ""}`}
+                  onClick={() => {
+                    setActivePanel("chat");
+                    setChatMode("ai");
+                  }}
+                  type="button"
+                >
+                  Chat
+                </button>
+                <button
+                  className={`ai-mode-btn ai-notes-toggle-btn ${activePanel === "notes" ? "active" : ""}`}
+                  onClick={() => setActivePanel((prev) => (prev === "notes" ? "chat" : "notes"))}
+                  type="button"
+                >
+                  Notes
+                </button>
+                <button
+                  className={`ai-mode-btn ${activePanel === "pdf" ? "active" : ""}`}
+                  onClick={() => setActivePanel((prev) => (prev === "pdf" ? "chat" : "pdf"))}
+                  type="button"
+                >
+                  PDF
+                </button>
+              </div>
+            )}
+
             {messages.length === 0 ? (
               <div className="ai-welcome-box">
                 <div className="ai-sparkle-icon">
-                  <i className="fa-solid fa-wand-magic-sparkles"></i>
+                  <i className="fa-solid fa-sparkles"></i>
                 </div>
-                <h3>How can I help you?</h3>
+                <h3>How can I help you today?</h3>
+                <p>Ask a question, get information, write, summarize, or work with your PDFs and notes.</p>
 
                 {activeTitle && (
                   <div className="ai-active-tab-card">
@@ -337,61 +419,135 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                   </div>
                 )}
 
-                {/* Mode toggle — only show when NOT on a page.
-                    Page mode is automatic when a page is open. */}
-                {!activeUrl && (
-                  <div className="ai-mode-toggle">
+                {activePanel === "notes" ? (
+                  <div className="ai-notes-box">
+                    <div className="ai-notes-header">
+                      <span>Notes ({notes.length})</span>
+                      <button type="button" onClick={() => setActivePanel("chat")}>
+                        Close
+                      </button>
+                    </div>
+
+                    <div className="ai-notes-form">
+                      <input
+                        type="text"
+                        value={noteInput}
+                        onChange={(e) => setNoteInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddNote();
+                          }
+                        }}
+                        placeholder="Write a note..."
+                      />
+                      <button type="button" onClick={handleAddNote}>
+                        Save
+                      </button>
+                    </div>
+
+                    <ul className="ai-notes-list">
+                      {notes.length === 0 ? (
+                        <li className="ai-notes-empty">No notes saved yet.</li>
+                      ) : (
+                        notes.map((note) => (
+                          <li key={note.id} className="ai-notes-item">
+                            <div>
+                              <p>{note.text}</p>
+                              <small>{note.createdAt}</small>
+                            </div>
+                            <button type="button" onClick={() => handleDeleteNote(note.id)}>
+                              Delete
+                            </button>
+                          </li>
+                        ))
+                      )}
+                    </ul>
+                  </div>
+                ) : activePanel === "pdf" ? (
+                  <div className="ai-pdf-card">
+                    <input
+                      ref={pdfInputRef}
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      onChange={handlePdfUpload}
+                      style={{ display: "none" }}
+                    />
                     <button
-                      className={`ai-mode-btn ${chatMode === "ai" ? "active" : ""}`}
-                      onClick={() => setChatMode("ai")}
                       type="button"
+                      className="ai-pdf-upload-btn"
+                      onClick={() => pdfInputRef.current?.click()}
                     >
-                      <i className="fa-solid fa-robot"></i> AI Chat
+                      {pdfFileName ? "Change PDF" : "Upload PDF"}
                     </button>
-                    <button
-                      className={`ai-mode-btn ${chatMode === "web" ? "active" : ""}`}
-                      onClick={() => setChatMode("web")}
-                      type="button"
-                    >
-                      <i className="fa-solid fa-globe"></i> Web Search
-                    </button>
+
+                    {pdfFileName && (
+                      <div className="ai-pdf-meta">
+                        <strong>{pdfFileName}</strong>
+                        {pdfStatus ? ` — ${pdfStatus}` : ""}
+                      </div>
+                    )}
+
+                    {pdfFileName && (
+                      <div className="ai-suggestions">
+                        <button
+                          type="button"
+                          className="ai-suggestion-chip"
+                          onClick={() => handleSendMessage(`Summarize ${pdfFileName}`)}
+                        >
+                          Summarize this PDF
+                        </button>
+                        <button
+                          type="button"
+                          className="ai-suggestion-chip"
+                          onClick={handleClearPdf}
+                        >
+                          Remove PDF
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="ai-suggestions">
+                    {activeUrl && (
+                      <button
+                        type="button"
+                        className="ai-suggestion-chip"
+                        onClick={() => handleSendMessage("Summarize this page")}
+                      >
+                        <i className="fa-regular fa-file-lines"></i> Summarize this page
+                      </button>
+                    )}
+                    {!activeUrl && (
+                      <>
+                        <button
+                          type="button"
+                          className="ai-suggestion-chip"
+                          onClick={() => handleSendMessage("Help me write something")}
+                        >
+                          <i className="fa-solid fa-pen"></i> Help me write something
+                        </button>
+                        <button
+                          type="button"
+                          className="ai-suggestion-chip"
+                          onClick={() => handleSendMessage("Explain this topic")}
+                        >
+                          <i className="fa-regular fa-lightbulb"></i> Explain this topic
+                        </button>
+                        <button
+                          type="button"
+                          className="ai-suggestion-chip"
+                          onClick={() => {
+                            setChatMode("web");
+                            void handleSendMessage("Find information online");
+                          }}
+                        >
+                          <i className="fa-solid fa-magnifying-glass"></i> Find information online
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
-
-                <div className="ai-suggestions">
-                  {activeUrl && (
-                    <button
-                      className="ai-suggestion-chip"
-                      onClick={() => handleSendMessage("Summarize this page for me")}
-                    >
-                      <i className="fa-regular fa-file-lines"></i> Summarize this page
-                    </button>
-                  )}
-                  {activeUrl && (
-                    <button
-                      className="ai-suggestion-chip"
-                      onClick={() => handleSendMessage("Explain the key concepts on this page")}
-                    >
-                      <i className="fa-regular fa-lightbulb"></i> Explain this page
-                    </button>
-                  )}
-                  {!activeUrl && chatMode === "ai" && (
-                    <button
-                      className="ai-suggestion-chip"
-                      onClick={() => handleSendMessage("Hello! What can you do?")}
-                    >
-                      <i className="fa-regular fa-comment"></i> Start a conversation
-                    </button>
-                  )}
-                  {!activeUrl && chatMode === "web" && (
-                    <button
-                      className="ai-suggestion-chip"
-                      onClick={() => handleSendMessage("What is the capital of France?")}
-                    >
-                      <i className="fa-solid fa-magnifying-glass"></i> Try a web search
-                    </button>
-                  )}
-                </div>
               </div>
             ) : (
               <div className="ai-messages-list">
@@ -404,13 +560,8 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                     )}
                     <div className="ai-message-bubble">
                       <div className={`ai-message-text ${m.complete ? "complete" : ""}`}>
-                        {m.role === "assistant" ? (
-                          renderMarkdown(m.text)
-                        ) : (
-                          m.text
-                        )}
+                        {m.role === "assistant" ? renderMarkdown(m.text) : m.text}
                       </div>
-                      {/* Show citations for assistant messages that have them */}
                       {m.citations && m.citations.length > 0 && (
                         <div className="ai-citations">
                           <div className="ai-citations-label">Sources:</div>
@@ -423,8 +574,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                               className="ai-citation-link"
                               title={c.url}
                             >
-                              <span className="ai-citation-num">[{c.number}]</span>{" "}
-                              {c.title}
+                              <span className="ai-citation-num">[{c.number}]</span> {c.title}
                             </a>
                           ))}
                         </div>
@@ -451,16 +601,28 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
             )}
           </div>
 
-          {/* Input Area */}
-          <div className="ai-input-area">
+          <div
+            className="ai-input-area"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "10px",
+              padding: "10px 12px",
+              borderRadius: "16px",
+              backgroundColor: "#ffffff",
+              border: "1px solid rgba(15, 23, 42, 0.14)",
+              boxShadow: "0 4px 14px rgba(15, 23, 42, 0.05)",
+              flexShrink: 0,
+            }}
+          >
             <input
               type="text"
               placeholder={
                 activeUrl
-                  ? "Ask about this page..."
-                  : chatMode === "ai"
-                    ? "Ask me anything..."
-                    : "Search the web..."
+                  ? "Ask a question..."
+                  : chatMode === "web"
+                    ? "Search the web..."
+                    : "Ask a question..."
               }
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -470,12 +632,74 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                   void handleSendMessage();
                 }
               }}
+              style={{
+                width: "100%",
+                border: "none",
+                outline: "none",
+                background: "transparent",
+                fontSize: "13px",
+                padding: "2px 0",
+              }}
             />
-            <div className="ai-input-actions">
-              <div className="ai-tools-left">
-                <span className="ai-model-pill">
-                  {activeUrl ? "Page" : chatMode === "ai" ? "AI Chat" : "Web Search"}
+
+            <div
+              className="ai-input-actions"
+              style={{
+                display: "flex",
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                width: "100%",
+              }}
+            >
+              <div
+                className="ai-tools-left"
+                style={{
+                  display: "flex",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
+                <span
+                  className="ai-model-pill"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    padding: "4px 9px",
+                    borderRadius: "8px",
+                    backgroundColor: "rgba(124, 92, 252, 0.12)",
+                    color: "#7c5cfc",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {contextBadgeLabel}
                 </span>
+                <button
+                  type="button"
+                  className={`ai-bottom-web-search-btn ${chatMode === "web" ? "active" : ""}`}
+                  onClick={() => setChatMode((prev) => (prev === "web" ? "ai" : "web"))}
+                  title="Toggle Web search"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "4px 10px",
+                    borderRadius: "8px",
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    border: chatMode === "web" ? "1px solid #7c5cfc" : "1px solid rgba(15, 23, 42, 0.12)",
+                    backgroundColor: chatMode === "web" ? "#7c5cfc" : "#f8fafc",
+                    color: chatMode === "web" ? "#ffffff" : "#475569",
+                  }}
+                >
+                  <i className="fa-solid fa-globe"></i> Web search
+                </button>
               </div>
               <button
                 className={`ai-send-btn ${input.trim() ? "can-send" : ""}`}
@@ -483,6 +707,18 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 title="Send message"
                 onClick={() => void handleSendMessage()}
                 disabled={!input.trim() || isTyping}
+                style={{
+                  display: "grid",
+                  placeItems: "center",
+                  width: "30px",
+                  height: "30px",
+                  borderRadius: "50%",
+                  border: "none",
+                  flexShrink: 0,
+                  cursor: input.trim() && !isTyping ? "pointer" : "default",
+                  backgroundColor: input.trim() ? "#7c5cfc" : "#e2e8f0",
+                  color: input.trim() ? "#ffffff" : "#94a3b8",
+                }}
               >
                 <i className="fa-solid fa-arrow-up"></i>
               </button>
