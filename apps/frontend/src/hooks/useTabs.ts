@@ -1,8 +1,15 @@
-import { useState, useRef } from 'react';
-import type { Tab, StoredTab } from '../types/browser';
+import { useState, useRef } from "react";
+import type { InternalPageId, Tab, StoredTab } from "../types/browser";
 
 const MAX_CLOSED_TABS = 10;
 const INITIAL_TABS: Tab[] = [{ id: 1, title: "New Tab", active: true, url: "" }];
+
+const INTERNAL_PAGE_META: Record<InternalPageId, { title: string; url: string }> = {
+  settings: { title: "Settings", url: "axiom://settings" },
+  history: { title: "History", url: "axiom://history" },
+  bookmarks: { title: "Bookmarks", url: "axiom://bookmarks" },
+  downloads: { title: "Downloads", url: "axiom://downloads" },
+};
 
 export function useTabs() {
   const [tabs, setTabs] = useState<Tab[]>(INITIAL_TABS);
@@ -10,19 +17,31 @@ export function useTabs() {
   const nextTabIdRef = useRef(2);
   const closedTabsRef = useRef<StoredTab[]>([]);
 
-  const activeTab = tabs.find(t => t.active);
+  const activeTab = tabs.find((t) => t.active);
 
   function addTab(url = "", title?: string) {
     const newId = nextTabIdRef.current++;
     activeTabIdRef.current = newId;
+    const internalMatch = url.match(/^axiom:\/\/(settings|history|bookmarks|downloads)$/i);
+    const internalPage = internalMatch
+      ? (internalMatch[1].toLowerCase() as InternalPageId)
+      : undefined;
+
     setTabs((currentTabs) => [
       ...currentTabs.map((tab) => ({ ...tab, active: false })),
       {
         id: newId,
-        title: title ?? (url ? hostnameOf(url) : "New Tab"),
+        title:
+          title ??
+          (internalPage
+            ? INTERNAL_PAGE_META[internalPage].title
+            : url
+              ? hostnameOf(url)
+              : "New Tab"),
         active: true,
         url,
-        initialUrl: url || undefined,
+        initialUrl: internalPage ? undefined : url || undefined,
+        internalPage,
       },
     ]);
   }
@@ -32,12 +51,12 @@ export function useTabs() {
     const closedIndex = tabs.findIndex((tab) => tab.id === id);
     if (closedIndex < 0) return;
     const closingTab = tabs[closedIndex];
-    // Don't re-close a tab that's already animating out.
     if (closingTab.closing) return;
 
-    if (closingTab.initialUrl) {
+    const restorableUrl = closingTab.url || closingTab.initialUrl;
+    if (restorableUrl && !restorableUrl.startsWith("axiom://")) {
       closedTabsRef.current.push({
-        url: closingTab.url || closingTab.initialUrl,
+        url: restorableUrl,
         title: closingTab.title,
       });
       if (closedTabsRef.current.length > MAX_CLOSED_TABS) {
@@ -54,20 +73,17 @@ export function useTabs() {
       activeTabIdRef.current = nextActiveTab.id;
     }
 
-    // Phase 1: mark the tab as closing so it plays the exit animation.
-    // Switch the active tab immediately if needed so the UI updates
-    // without waiting for the animation to finish.
-    setTabs(tabs.map((tab) => {
-      if (tab.id === id) return { ...tab, closing: true, active: false };
-      if (closedTabWasActive) return { ...tab, active: tab.id === activeTabIdRef.current };
-      return tab;
-    }));
+    setTabs(
+      tabs.map((tab) => {
+        if (tab.id === id) return { ...tab, closing: true, active: false };
+        if (closedTabWasActive) return { ...tab, active: tab.id === activeTabIdRef.current };
+        return tab;
+      })
+    );
 
-    // Phase 2: after the exit animation, remove the tab from state.
     window.setTimeout(() => {
       setTabs((current) => {
         const filtered = current.filter((tab) => tab.id !== id);
-        // If we just removed the last tab, add a fresh New Tab.
         if (filtered.length === 0) {
           const newId = nextTabIdRef.current++;
           activeTabIdRef.current = newId;
@@ -80,9 +96,7 @@ export function useTabs() {
 
   function selectTab(id: number) {
     activeTabIdRef.current = id;
-    setTabs((currentTabs) =>
-      currentTabs.map((tab) => ({ ...tab, active: tab.id === id })),
-    );
+    setTabs((currentTabs) => currentTabs.map((tab) => ({ ...tab, active: tab.id === id })));
   }
 
   function reopenClosedTab() {
@@ -91,7 +105,7 @@ export function useTabs() {
   }
 
   function updateTab(id: number, updates: Partial<Tab>) {
-    setTabs(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
+    setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
   }
 
   return {
@@ -103,7 +117,7 @@ export function useTabs() {
     selectTab,
     reopenClosedTab,
     updateTab,
-    activeTabId: activeTab?.id ?? tabs[0].id
+    activeTabId: activeTab?.id ?? tabs[0].id,
   };
 }
 

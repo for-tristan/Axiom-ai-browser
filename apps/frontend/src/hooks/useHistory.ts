@@ -53,10 +53,11 @@ export function useHistory() {
   }, [entries]);
 
   const addEntry = (title: string, url: string, favicon?: string) => {
-    if (!url || url === "about:blank" || url.startsWith("data:")) return;
+    if (!url || url === "about:blank" || url.startsWith("data:") || url.startsWith("axiom://")) {
+      return;
+    }
 
     setEntries((prev) => {
-      // Avoid duplicate consecutive entry within 10 seconds for same URL
       if (prev.length > 0 && prev[0].url === url && Date.now() - prev[0].visitedAt < 10000) {
         if (title && prev[0].title !== title) {
           const updated = [...prev];
@@ -74,10 +75,10 @@ export function useHistory() {
         favicon,
       };
 
-      return [newEntry, ...prev.filter((e) => e.url !== url || Date.now() - e.visitedAt > 1000 * 60 * 60 * 24)].slice(
-        0,
-        MAX_HISTORY
-      );
+      return [
+        newEntry,
+        ...prev.filter((e) => e.url !== url || Date.now() - e.visitedAt > 1000 * 60 * 60 * 24),
+      ].slice(0, MAX_HISTORY);
     });
   };
 

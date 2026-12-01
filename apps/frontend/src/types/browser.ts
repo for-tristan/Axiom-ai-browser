@@ -1,3 +1,5 @@
+export type InternalPageId = "settings" | "history" | "bookmarks" | "downloads";
+
 export interface Shortcut {
   id: string;
   name: string;
@@ -13,6 +15,7 @@ export interface Tab {
   active: boolean;
   url: string;
   initialUrl?: string;
+  internalPage?: InternalPageId;
   favicon?: string;
   loading?: boolean;
   error?: string;
@@ -30,11 +33,11 @@ export interface ColorTheme {
   name: string;
   gradient: string;
   /** Solid color used for the tab bar and the native window controls
-   *  overlay so they match the selected theme. This is the top color
-   *  of the theme's gradient. */
+  -  overlay so they match the selected theme. This is the top color
+  -  of the theme's gradient. */
   tabBarColor: string;
   /** Vibrant accent color used for the AI mascot glow, focus rings,
-   *  and highlights. Changes with each theme so the mascot picks up
-   *  the theme's personality (e.g. Ocean → blue, Mint → green). */
+  -  and highlights. Changes with each theme so the mascot picks up
+  -  the theme's personality (e.g. Ocean → blue, Mint → green). */
   accentColor: string;
 }

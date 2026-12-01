@@ -5,8 +5,8 @@ import { TabBar } from "../components/layout/TabBar";
 import { NavigationBar } from "../components/layout/NavigationBar";
 import { ShortcutsGrid } from "../components/search/ShortcutsGrid";
 import { HistoryPage } from "../components/history/HistoryPage";
-import { BookmarksModal } from "../components/bookmarks/BookmarksModal";
-import { SettingsModal } from "../components/settings/SettingsModal";
+import { BookmarksPage } from "../components/bookmarks/BookmarksPage";
+import { SettingsPage } from "../components/settings/SettingsPage";
 import { DownloadsPanel } from "../components/downloads/DownloadsPanel";
 import { useTabs } from "../hooks/useTabs";
 import { useShortcuts } from "../hooks/useShortcuts";
@@ -15,9 +15,17 @@ import { useHistory } from "../hooks/useHistory";
 import { useBookmarks } from "../hooks/useBookmarks";
 import { useDownloads } from "../hooks/useDownloads";
 import { useSearchEngine, buildSearchUrl } from "../hooks/useSearchEngine";
+import type { InternalPageId } from "../types/browser";
 import "./App.css";
 
 const AI_OPEN_KEY = "axiom-ai-open";
+
+const INTERNAL_PAGE_META: Record<InternalPageId, { title: string; url: string }> = {
+  settings: { title: "Settings", url: "axiom://settings" },
+  history: { title: "History", url: "axiom://history" },
+  bookmarks: { title: "Bookmarks", url: "axiom://bookmarks" },
+  downloads: { title: "Downloads", url: "axiom://downloads" },
+};
 
 function normalizeUrl(input: string): string | null {
   const value = input.trim();
@@ -75,15 +83,23 @@ type LoadFailureEvent = Event & {
 type NavigationEvent = Event & { url: string };
 
 function App() {
-  const { tabs, setTabs, activeTab, addTab, closeTab, selectTab, reopenClosedTab, updateTab, activeTabId } = useTabs();
+  const {
+    tabs,
+    setTabs,
+    activeTab,
+    addTab,
+    closeTab,
+    selectTab,
+    reopenClosedTab,
+    updateTab,
+    activeTabId,
+  } = useTabs();
   const { shortcuts, addShortcut, removeShortcut } = useShortcuts();
   const {
-    availableThemes,
+    isDark,
+    toggleDarkMode,
     bgImage,
-    bgColor,
-    activeTheme,
     previewBackground,
-    chooseColor,
     setCustomBg,
     resetBackground,
   } = useTheme();
@@ -116,20 +132,13 @@ function App() {
   } = useDownloads();
 
   const [query, setQuery] = useState("");
-  const [addressQuery, setAddressQuery] = useState("");
-  const addressInputRef = useRef<HTMLInputElement>(null);
-  
+  const [addressQuery, setAddressQuery] = useState(() => activeTab?.url ?? "");
+  const addressInputRef = useRef<HTMLInputElement | null>(null);
   const webviewRefs = useRef(new Map<number, ElectronWebviewElement>());
-  
+
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
   const [aiOpen, setAiOpen] = useState(() => localStorage.getItem(AI_OPEN_KEY) !== "0");
-
-  // New Modals state
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isBookmarksOpen, setIsBookmarksOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isDownloadsOpen, setIsDownloadsOpen] = useState(false);
 
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -138,9 +147,6 @@ function App() {
   const [draggedTabId, setDraggedTabId] = useState<number | null>(null);
   const [dragOverTabId, setDragOverTabId] = useState<number | null>(null);
 
-  // Time-based greeting — recomputed when the component re-renders.
-  // 5–11: Good morning, 12–16: Good afternoon, 17–4: Good evening.
-  // Cheap to compute so no need for a timer/state.
   const greeting = useMemo(() => {
     const h = new Date().getHours();
     if (h >= 5 && h < 12) return "Good morning";
@@ -152,40 +158,54 @@ function App() {
     localStorage.setItem(AI_OPEN_KEY, aiOpen ? "1" : "0");
   }, [aiOpen]);
 
-  // Keep the address bar in sync with the active tab. Without this,
-  // closing a tab leaves the old URL in the address bar because the
-  // onSelectTab handler (which updates addressQuery) doesn't fire on
-  // close — closeTab switches the active tab internally.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setAddressQuery(activeTab?.url ?? "");
-  }, [activeTabId, activeTab?.url]);
-
-  useEffect(() => {
-    if (!aiOpen || isHistoryOpen || isBookmarksOpen || isSettingsOpen || isDownloadsOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") setAiOpen(false); };
+    if (!aiOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAiOpen(false);
+    };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [aiOpen, isHistoryOpen, isBookmarksOpen, isSettingsOpen, isDownloadsOpen]);
+  }, [aiOpen]);
 
-  // Global escape key to close open modals
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (isHistoryOpen) setIsHistoryOpen(false);
-        else if (isBookmarksOpen) setIsBookmarksOpen(false);
-        else if (isSettingsOpen) setIsSettingsOpen(false);
-        else if (isDownloadsOpen) setIsDownloadsOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isHistoryOpen, isBookmarksOpen, isSettingsOpen, isDownloadsOpen]);
+  function openInternalPage(page: InternalPageId) {
+    const meta = INTERNAL_PAGE_META[page];
+    if (!activeTab) {
+      addTab(meta.url, meta.title);
+      setAddressQuery(meta.url);
+      return;
+    }
+
+    const isBlankOrInternal = !activeTab.initialUrl || Boolean(activeTab.internalPage);
+    if (isBlankOrInternal) {
+      updateTab(activeTab.id, {
+        title: meta.title,
+        url: meta.url,
+        internalPage: page,
+        initialUrl: undefined,
+        error: undefined,
+        loading: false,
+      });
+      setAddressQuery(meta.url);
+    } else {
+      addTab(meta.url, meta.title);
+      setAddressQuery(meta.url);
+    }
+  }
+
+  function handleToggleCurrentBookmark() {
+    const url = activeTab?.url;
+    if (!url || url === "about:blank" || url.startsWith("axiom://")) return;
+    const title = activeTab?.title || hostnameOf(url);
+    toggleBookmark(title, url, activeTab?.favicon);
+  }
 
   function handleAddShortcut(e: FormEvent) {
     e.preventDefault();
     const url = normalizeUrl(newUrl);
-    if (!url) { setAddError("Enter a valid website address, like example.com"); return; }
+    if (!url) {
+      setAddError("Enter a valid website address, like example.com");
+      return;
+    }
     const name = newName.trim() || hostnameOf(url);
     addShortcut(name, url);
     setAddOpen(false);
@@ -205,6 +225,9 @@ function App() {
   function getSearchUrl(text: string): string {
     const value = text.trim();
     if (!value) return "";
+    if (/^axiom:\/\/(settings|history|bookmarks|downloads)$/i.test(value)) {
+      return value.toLowerCase();
+    }
     const isUrl = /^(https?:\/\/)?(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#]\S*)?$/i.test(value);
     if (isUrl) {
       if (/^https?:\/\//i.test(value)) return value;
@@ -224,13 +247,21 @@ function App() {
       if (element.dataset.axiomBound === "1") return;
       element.dataset.axiomBound = "1";
 
-      element.addEventListener("did-start-loading", () => updateTab(id, { loading: true, error: undefined }));
-      element.addEventListener("did-stop-loading", () => updateTab(id, { loading: false }));
+      element.addEventListener("did-start-loading", () =>
+        updateTab(id, { loading: true, error: undefined })
+      );
+      element.addEventListener("did-stop-loading", () =>
+        updateTab(id, { loading: false })
+      );
       element.addEventListener("page-favicon-updated", (event) => {
         const { favicons } = event as FaviconEvent;
         if (favicons?.[0]) {
           updateTab(id, { favicon: favicons[0] });
-          addHistoryEntry(element.getTitle() || fallbackTitle, element.getURL() || initialUrl, favicons[0]);
+          addHistoryEntry(
+            element.getTitle() || fallbackTitle,
+            element.getURL() || initialUrl,
+            favicons[0]
+          );
         }
       });
 
@@ -241,7 +272,7 @@ function App() {
           setCanGoBack(element.canGoBack());
           setCanGoForward(element.canGoForward());
         }
-        updateTab(id, { url, error: undefined });
+        updateTab(id, { url, internalPage: undefined, error: undefined });
         addHistoryEntry(element.getTitle() || fallbackTitle, url);
       };
 
@@ -258,7 +289,7 @@ function App() {
         if (!e.isMainFrame || e.errorCode === -3) return;
         updateTab(id, { error: describeLoadError(e.errorDescription) });
       });
-      
+
       const allowWebNavigation = (event: Event) => {
         if (!/^https?:\/\//i.test((event as NavigationEvent).url)) event.preventDefault();
       };
@@ -268,23 +299,32 @@ function App() {
   }
 
   function navigateTo(text: string) {
-    const url = getSearchUrl(text);
-    if (!url || !activeTab) return;
+    const resolved = getSearchUrl(text);
+    if (!resolved || !activeTab) return;
+
+    const internalMatch = resolved.match(/^axiom:\/\/(settings|history|bookmarks|downloads)$/i);
+    if (internalMatch) {
+      openInternalPage(internalMatch[1].toLowerCase() as InternalPageId);
+      setQuery("");
+      return;
+    }
 
     const activeId = activeTab.id;
     const currentWebview = webviewRefs.current.get(activeId);
-    const title = hostnameOf(url);
-    
+    const title = hostnameOf(resolved);
+
     updateTab(activeId, {
       title: activeTab.initialUrl ? activeTab.title : title,
-      url,
-      initialUrl: activeTab.initialUrl ?? url,
+      url: resolved,
+      initialUrl: activeTab.initialUrl ?? resolved,
+      internalPage: undefined,
       error: undefined,
     });
+    setAddressQuery(resolved);
 
-    addHistoryEntry(title, url);
+    addHistoryEntry(title, resolved);
 
-    if (currentWebview) currentWebview.loadURL(url).catch(console.error);
+    if (currentWebview) currentWebview.loadURL(resolved).catch(console.error);
     setQuery("");
   }
 
@@ -292,23 +332,23 @@ function App() {
     const currentIndex = tabs.findIndex((tab) => tab.active);
     if (currentIndex < 0) return;
     const nextIndex = (currentIndex + delta + tabs.length) % tabs.length;
-    selectTab(tabs[nextIndex].id);
+    const nextTab = tabs[nextIndex];
+    selectTab(nextTab.id);
+    setAddressQuery(nextTab.url ?? "");
   }
 
-  // Keep a ref to the latest keyboard-action handlers so the global
-  // keydown listener can be registered once (on mount) yet always act on
-  // up-to-date state. Re-registering on every tab/activeTab change is
-  // wasteful and was triggering a react-hooks/exhaustive-deps warning.
   const shortcutsRef = useRef({
     reopenClosedTab,
     addTab,
     closeTab,
     selectTab,
     stepTab,
+    openInternalPage,
     tabs,
     activeTab,
     activeTabId,
   });
+
   useEffect(() => {
     shortcutsRef.current = {
       reopenClosedTab,
@@ -316,6 +356,7 @@ function App() {
       closeTab,
       selectTab,
       stepTab,
+      openInternalPage,
       tabs,
       activeTab,
       activeTabId,
@@ -328,59 +369,138 @@ function App() {
       const key = event.key.toLowerCase();
       const s = shortcutsRef.current;
 
-      if (mod && event.shiftKey && key === "t") { event.preventDefault(); s.reopenClosedTab(); return; }
-      if (mod && !event.shiftKey && key === "t") { event.preventDefault(); s.addTab(); return; }
-      if (mod && key === "w") { event.preventDefault(); if (s.activeTab && s.tabs.length > 1) s.closeTab(s.activeTab.id); return; }
-      if (mod && key === "l") { event.preventDefault(); addressInputRef.current?.focus(); addressInputRef.current?.select(); return; }
-      if (mod && key === "h") { event.preventDefault(); setIsHistoryOpen(h => !h); return; }
-      if (mod && key === "b") { event.preventDefault(); setIsBookmarksOpen(b => !b); return; }
-      if (mod && key === "j") { event.preventDefault(); setIsDownloadsOpen(d => !d); return; }
-      if (mod && key === ",") { event.preventDefault(); setIsSettingsOpen(s2 => !s2); return; }
-      if ((mod && key === "r") || event.key === "F5") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.reload(); return; }
-      if (mod && event.key === "Tab") { event.preventDefault(); s.stepTab(event.shiftKey ? -1 : 1); return; }
+      if (mod && event.shiftKey && key === "t") {
+        event.preventDefault();
+        s.reopenClosedTab();
+        return;
+      }
+      if (mod && !event.shiftKey && key === "t") {
+        event.preventDefault();
+        s.addTab();
+        setAddressQuery("");
+        return;
+      }
+      if (mod && key === "w") {
+        event.preventDefault();
+        if (s.activeTab && s.tabs.length > 1) s.closeTab(s.activeTab.id);
+        return;
+      }
+      if (mod && key === "l") {
+        event.preventDefault();
+        addressInputRef.current?.focus();
+        addressInputRef.current?.select();
+        return;
+      }
+      if (mod && key === "h") {
+        event.preventDefault();
+        s.openInternalPage("history");
+        return;
+      }
+      if (mod && key === "b") {
+        event.preventDefault();
+        s.openInternalPage("bookmarks");
+        return;
+      }
+      if (mod && key === "j") {
+        event.preventDefault();
+        s.openInternalPage("downloads");
+        return;
+      }
+      if (mod && key === ",") {
+        event.preventDefault();
+        s.openInternalPage("settings");
+        return;
+      }
+      if ((mod && key === "r") || event.key === "F5") {
+        event.preventDefault();
+        webviewRefs.current.get(s.activeTabId)?.reload();
+        return;
+      }
+      if (mod && event.key === "Tab") {
+        event.preventDefault();
+        s.stepTab(event.shiftKey ? -1 : 1);
+        return;
+      }
       if (mod && /^[1-9]$/.test(event.key)) {
         event.preventDefault();
         const index = event.key === "9" ? s.tabs.length - 1 : Number(event.key) - 1;
-        if (s.tabs[index]) s.selectTab(s.tabs[index].id);
+        if (s.tabs[index]) {
+          s.selectTab(s.tabs[index].id);
+          setAddressQuery(s.tabs[index].url ?? "");
+        }
         return;
       }
-      if (event.altKey && event.key === "ArrowLeft") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.goBack(); return; }
-      if (event.altKey && event.key === "ArrowRight") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.goForward(); return; }
-      if (event.key === "Escape" && s.activeTab?.loading) webviewRefs.current.get(s.activeTabId)?.stop();
+      if (event.altKey && event.key === "ArrowLeft") {
+        event.preventDefault();
+        webviewRefs.current.get(s.activeTabId)?.goBack();
+        return;
+      }
+      if (event.altKey && event.key === "ArrowRight") {
+        event.preventDefault();
+        webviewRefs.current.get(s.activeTabId)?.goForward();
+        return;
+      }
+      if (event.key === "Escape" && s.activeTab?.loading) {
+        webviewRefs.current.get(s.activeTabId)?.stop();
+      }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const showWebview = Boolean(activeTab?.initialUrl && !activeTab?.internalPage);
+
   return (
     <div
       className={`browser-window ${bgImage ? "has-bg" : ""}`}
-      style={bgImage ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" } : activeTheme ? { backgroundImage: activeTheme.gradient } : undefined}
+      style={
+        bgImage
+          ? {
+              backgroundImage: `url(${bgImage})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }
+          : undefined
+      }
     >
       <TabBar
         tabs={tabs}
         activeTabId={activeTabId}
         draggedTabId={draggedTabId}
         dragOverTabId={dragOverTabId}
-        onSelectTab={(id) => { selectTab(id); setAddressQuery(tabs.find(t => t.id === id)?.url ?? ""); }}
-        onCloseTab={(e, id) => { e.stopPropagation(); closeTab(id); }}
-        onAddTab={() => addTab()}
-        onTabDragStart={(e, id) => { setDraggedTabId(id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(id)); }}
+        onSelectTab={(id) => {
+          selectTab(id);
+          setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
+        }}
+        onCloseTab={(e, id) => {
+          e.stopPropagation();
+          closeTab(id);
+        }}
+        onAddTab={() => {
+          addTab();
+          setAddressQuery("");
+        }}
+        onTabDragStart={(e, id) => {
+          setDraggedTabId(id);
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", String(id));
+        }}
         onTabDrop={(e, targetId) => {
           e.preventDefault();
           const sourceId = Number(e.dataTransfer.getData("text/plain"));
           if (sourceId && sourceId !== targetId) {
-            setTabs(prev => {
-              const sourceIndex = prev.findIndex(t => t.id === sourceId);
-              const targetIndex = prev.findIndex(t => t.id === targetId);
+            setTabs((prev) => {
+              const sourceIndex = prev.findIndex((t) => t.id === sourceId);
+              const targetIndex = prev.findIndex((t) => t.id === targetId);
               const newTabs = [...prev];
               const [moved] = newTabs.splice(sourceIndex, 1);
               newTabs.splice(targetIndex, 0, moved);
               return newTabs;
             });
           }
-          setDraggedTabId(null); setDragOverTabId(null);
+          setDraggedTabId(null);
+          setDragOverTabId(null);
         }}
         setDragOverTabId={setDragOverTabId}
         setDraggedTabId={setDraggedTabId}
@@ -402,10 +522,15 @@ function App() {
         onAddressSearch={() => navigateTo(addressQuery)}
         setAddressQuery={setAddressQuery}
         setAiOpen={setAiOpen}
-        onOpenBookmarks={() => setIsBookmarksOpen(true)}
-        onOpenHistory={() => setIsHistoryOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenDownloads={() => setIsDownloadsOpen(true)}
+        onToggleBookmark={handleToggleCurrentBookmark}
+        onOpenInternalPage={openInternalPage}
+        onOpenBookmarks={() => openInternalPage("bookmarks")}
+        onOpenHistory={() => openInternalPage("history")}
+        onOpenDownloads={() => openInternalPage("downloads")}
+        onNewIncognitoTab={() => {
+          addTab("", "New Tab");
+          setAddressQuery("");
+        }}
         downloadsActiveCount={downloadsActiveCount}
       />
 
@@ -413,61 +538,152 @@ function App() {
 
       <div className="browser-body">
         <div className="browser-content">
-          <section className={`webview-host ${activeTab?.initialUrl ? "visible" : ""}`}>
-            {tabs.filter(t => t.initialUrl).map(tab => (
-              <webview
-                key={tab.id}
-                ref={getWebviewRef(tab.id, tab.initialUrl!)}
-                src={tab.initialUrl}
-                webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"
-                className={`browser-webview ${tab.id === activeTabId && !tab.error ? "active" : ""}`}
-              />
-            ))}
-            {activeTab?.error && (
+          <section className={`webview-host ${showWebview ? "visible" : ""}`}>
+            {tabs
+              .filter((t) => t.initialUrl && !t.internalPage)
+              .map((tab) => (
+                <webview
+                  key={tab.id}
+                  ref={getWebviewRef(tab.id, tab.initialUrl!)}
+                  src={tab.initialUrl}
+                  webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"
+                  className={`browser-webview ${
+                    tab.id === activeTabId && !tab.error && showWebview ? "active" : ""
+                  }`}
+                />
+              ))}
+            {activeTab?.error && showWebview && (
               <div className="browser-error-page">
                 <i className="fa-solid fa-triangle-exclamation error-icon"></i>
                 <h2>This page couldn’t be loaded</h2>
                 <p>{activeTab.error}</p>
-                <button className="error-retry-btn" onClick={() => webviewRefs.current.get(activeTabId)?.loadURL(activeTab.url)}>Try again</button>
+                <button
+                  className="error-retry-btn"
+                  onClick={() => webviewRefs.current.get(activeTabId)?.loadURL(activeTab.url)}
+                >
+                  Try again
+                </button>
               </div>
             )}
           </section>
 
-          {!activeTab?.initialUrl && (
+          {activeTab?.internalPage === "settings" && (
+            <SettingsPage
+              isDark={isDark}
+              onToggleDarkMode={toggleDarkMode}
+              bgImage={bgImage}
+              previewBackground={previewBackground}
+              onBgChange={handleBackgroundChange}
+              onResetBackground={resetBackground}
+              historyCount={historyEntries.length}
+              bookmarksCount={bookmarks.length}
+              onClearHistory={clearHistory}
+              onOpenHistory={() => openInternalPage("history")}
+              onOpenBookmarks={() => openInternalPage("bookmarks")}
+              searchEngineId={searchEngineId}
+              onSearchEngineChange={setSearchEngineId}
+            />
+          )}
+
+          {activeTab?.internalPage === "bookmarks" && (
+            <BookmarksPage
+              bookmarks={bookmarks}
+              onNavigate={(url: string) => navigateTo(url)}
+              onRemoveBookmark={removeBookmark}
+              onAddBookmark={addBookmark}
+            />
+          )}
+
+          {activeTab?.internalPage === "history" && (
+            <HistoryPage
+              entries={historyEntries}
+              onOpen={(url: string) => navigateTo(url)}
+              onRemove={removeHistoryEntries}
+              onOpenSettings={() => openInternalPage("settings")}
+            />
+          )}
+
+          {activeTab?.internalPage === "downloads" && (
+            <DownloadsPanel
+              downloads={downloads}
+              onRemove={removeDownload}
+              onClearCompleted={clearCompletedDownloads}
+              onPause={pauseDownload}
+              onCancel={cancelDownload}
+              onOpenFile={openDownloadedFile}
+              onShowInFolder={showDownloadedInFolder}
+            />
+          )}
+
+          {!activeTab?.initialUrl && !activeTab?.internalPage && (
             <main className="main-content">
               <div className="landscape-bg"></div>
               <div className="greeting-section">
-                <h1>{greeting} <span className="sparkle-symbol">✦</span></h1>
+                <h1>
+                  {greeting} <span className="sparkle-symbol">✦</span>
+                </h1>
               </div>
-              <form className="search-bar" onSubmit={(e) => { e.preventDefault(); navigateTo(query); }}>
+              <form
+                className="search-bar"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  navigateTo(query);
+                }}
+              >
                 <i className="fa-solid fa-wand-magic-sparkles sparkle-icon"></i>
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask anything or search the web..." />
-                <button type="submit" className="icon-button submit-btn"><i className="fa-solid fa-arrow-right"></i></button>
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Ask anything or search the web..."
+                />
+                <button type="submit" className="icon-button submit-btn">
+                  <i className="fa-solid fa-arrow-right"></i>
+                </button>
               </form>
-              <ShortcutsGrid shortcuts={shortcuts} onNavigate={navigateTo} onRemove={removeShortcut} onOpenAdd={() => { setNewName(""); setNewUrl(""); setAddError(""); setAddOpen(true); }} />
-              
+              <ShortcutsGrid
+                shortcuts={shortcuts}
+                onNavigate={navigateTo}
+                onRemove={removeShortcut}
+                onOpenAdd={() => {
+                  setNewName("");
+                  setNewUrl("");
+                  setAddError("");
+                  setAddOpen(true);
+                }}
+              />
+
               {addOpen && (
                 <div className="shortcut-modal-backdrop" onMouseDown={() => setAddOpen(false)}>
-                  <form className="shortcut-modal" onMouseDown={e => e.stopPropagation()} onSubmit={handleAddShortcut}>
+                  <form
+                    className="shortcut-modal"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onSubmit={handleAddShortcut}
+                  >
                     <h3>Add shortcut</h3>
                     <label>Name</label>
-                    <input value={newName} onChange={e => setNewName(e.target.value)} autoFocus />
+                    <input value={newName} onChange={(e) => setNewName(e.target.value)} autoFocus />
                     <label>Website address</label>
-                    <input value={newUrl} onChange={e => { setNewUrl(e.target.value); setAddError(""); }} />
+                    <input
+                      value={newUrl}
+                      onChange={(e) => {
+                        setNewUrl(e.target.value);
+                        setAddError("");
+                      }}
+                    />
                     {addError && <p className="shortcut-error">{addError}</p>}
                     <div className="shortcut-modal-actions">
-                      <button type="button" onClick={() => setAddOpen(false)}>Cancel</button>
+                      <button type="button" onClick={() => setAddOpen(false)}>
+                        Cancel
+                      </button>
                       <button type="submit">Add shortcut</button>
                     </div>
                   </form>
                 </div>
               )}
-              
             </main>
           )}
         </div>
 
-        {/* Floating Robot Mascot & AI Chat */}
         <AIChat
           isOpen={aiOpen}
           onClose={() => setAiOpen(false)}
@@ -477,21 +693,14 @@ function App() {
           getPageContent={async () => {
             const webview = webviewRefs.current.get(activeTabId);
             if (!webview) return "";
-            // Extract visible text from the page via executeJavaScript.
-            // This runs in the webview's context and returns the page's
-            // text content (what the user actually sees), not the raw HTML.
-            // We try several content selectors (Wikipedia uses #mw-content-text,
-            // other sites use main/article) to get the actual article text
-            // instead of nav/sidebar/search boxes.
             const script = `
               (function() {
-                // Try specific content selectors first (most accurate)
                 var selectors = [
-                  '#mw-content-text',           // Wikipedia
-                  '#content',                    // Wikipedia alt
-                  'article',                     // Semantic HTML
-                  'main',                        // Semantic HTML
-                  '[role="main"]',               // ARIA
+                  '#mw-content-text',
+                  '#content',
+                  'article',
+                  'main',
+                  '[role="main"]',
                   '.post-content', '.entry-content', '.article-content',
                   '#main-content', '.main-content'
                 ];
@@ -501,14 +710,12 @@ function App() {
                   if (el && el.innerText && el.innerText.trim().length > 200) break;
                   el = null;
                 }
-                // Fallback: clone body and strip non-content elements
                 if (!el) {
                   el = document.body.cloneNode(true);
                   var remove = el.querySelectorAll('script, style, noscript, nav, footer, header, aside, form, button, svg, iframe, canvas, .sidebar, .menu, .navigation, .ad, .advertisement, .cookie, .popup, .modal, .related, .comments');
                   remove.forEach(function(n) { n.remove(); });
                 }
                 var text = (el.innerText || el.textContent || '').trim();
-                // Remove excessive blank lines
                 text = text.replace(/\\n{3,}/g, '\\n\\n');
                 return text;
               })()
@@ -521,68 +728,10 @@ function App() {
             }
           }}
         />
-
-        {/* Bookmarks Modal */}
-        <BookmarksModal
-          isOpen={isBookmarksOpen}
-          bookmarks={bookmarks}
-          currentUrl={activeTab?.url}
-          currentTitle={activeTab?.title}
-          currentFavicon={activeTab?.favicon}
-          isCurrentBookmarked={isBookmarked(activeTab?.url)}
-          onClose={() => setIsBookmarksOpen(false)}
-          onNavigate={(url) => { navigateTo(url); setIsBookmarksOpen(false); }}
-          onToggleCurrent={() => toggleBookmark(activeTab?.title || activeTab?.url || '', activeTab?.url || '', activeTab?.favicon)}
-          onRemoveBookmark={removeBookmark}
-          onAddBookmark={addBookmark}
-        />
-
-        {/* History & Personalization Overlay */}
-        {isHistoryOpen && (
-          <HistoryPage
-            entries={historyEntries}
-            onOpen={(url) => { navigateTo(url); setIsHistoryOpen(false); }}
-            onRemove={removeHistoryEntries}
-            onOpenSettings={() => { setIsHistoryOpen(false); setIsSettingsOpen(true); }}
-            onClose={() => setIsHistoryOpen(false)}
-          />
-        )}
-
-        {/* Settings & Themes Studio Modal */}
-        <SettingsModal
-          isOpen={isSettingsOpen}
-          onClose={() => setIsSettingsOpen(false)}
-          availableThemes={availableThemes}
-          bgColor={bgColor}
-          bgImage={bgImage}
-          previewBackground={previewBackground}
-          onColorChoose={chooseColor}
-          onBgChange={handleBackgroundChange}
-          onResetTheme={resetBackground}
-          historyCount={historyEntries.length}
-          bookmarksCount={bookmarks.length}
-          onClearHistory={clearHistory}
-          onOpenHistory={() => { setIsSettingsOpen(false); setIsHistoryOpen(true); }}
-          onOpenBookmarks={() => { setIsSettingsOpen(false); setIsBookmarksOpen(true); }}
-          searchEngineId={searchEngineId}
-          onSearchEngineChange={setSearchEngineId}
-        />
-
-        {/* Downloads Panel */}
-        <DownloadsPanel
-          isOpen={isDownloadsOpen}
-          downloads={downloads}
-          onClose={() => setIsDownloadsOpen(false)}
-          onRemove={removeDownload}
-          onClearCompleted={clearCompletedDownloads}
-          onPause={pauseDownload}
-          onCancel={cancelDownload}
-          onOpenFile={openDownloadedFile}
-          onShowInFolder={showDownloadedInFolder}
-        />
       </div>
     </div>
   );
 }
 
 export default App;
+

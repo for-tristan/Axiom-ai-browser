@@ -1,19 +1,15 @@
 import { useState } from "react";
 import type { ChangeEvent } from "react";
-import type { ColorTheme } from "../../types/browser";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
-import "./SettingsModal.css";
+import "./SettingsPage.css";
 
-interface SettingsModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  availableThemes: ColorTheme[];
-  bgColor: string;
+interface SettingsPageProps {
+  isDark: boolean;
+  onToggleDarkMode: () => void;
   bgImage: string;
   previewBackground: string;
-  onColorChoose: (id: string) => void;
   onBgChange: (e: ChangeEvent<HTMLInputElement>) => void;
-  onResetTheme: () => void;
+  onResetBackground: () => void;
   historyCount: number;
   bookmarksCount: number;
   onClearHistory: () => void;
@@ -23,18 +19,15 @@ interface SettingsModalProps {
   onSearchEngineChange: (id: SearchEngineId) => void;
 }
 
-type SettingsTab = "appearance" | "general" | "privacy";
+type SettingsSectionTab = "appearance" | "general" | "privacy";
 
-export function SettingsModal({
-  isOpen,
-  onClose,
-  availableThemes,
-  bgColor,
+export function SettingsPage({
+  isDark,
+  onToggleDarkMode,
   bgImage,
   previewBackground,
-  onColorChoose,
   onBgChange,
-  onResetTheme,
+  onResetBackground,
   historyCount,
   bookmarksCount,
   onClearHistory,
@@ -42,12 +35,10 @@ export function SettingsModal({
   onOpenBookmarks,
   searchEngineId,
   onSearchEngineChange,
-}: SettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>("appearance");
+}: SettingsPageProps) {
+  const [activeTab, setActiveTab] = useState<SettingsSectionTab>("appearance");
   const [clearedNotice, setClearedNotice] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
-
-  if (!isOpen) return null;
 
   const handleClearHistory = () => {
     onClearHistory();
@@ -57,9 +48,8 @@ export function SettingsModal({
   };
 
   return (
-    <div className="settings-backdrop" onClick={onClose}>
-      <div className="settings-modal" onClick={(e) => e.stopPropagation()}>
-        {/* Sidebar Tabs */}
+    <div className="settings-full-page">
+      <div className="settings-page-shell">
         <aside className="settings-sidebar">
           <div className="settings-brand">
             <i className="fa-solid fa-gear"></i>
@@ -68,13 +58,15 @@ export function SettingsModal({
 
           <nav className="settings-nav">
             <button
+              type="button"
               className={`settings-nav-btn ${activeTab === "appearance" ? "active" : ""}`}
               onClick={() => setActiveTab("appearance")}
             >
-              <i className="fa-solid fa-palette"></i>
-              <span>Appearance & Themes</span>
+              <i className="fa-solid fa-circle-half-stroke"></i>
+              <span>Appearance</span>
             </button>
             <button
+              type="button"
               className={`settings-nav-btn ${activeTab === "general" ? "active" : ""}`}
               onClick={() => setActiveTab("general")}
             >
@@ -82,6 +74,7 @@ export function SettingsModal({
               <span>Search & General</span>
             </button>
             <button
+              type="button"
               className={`settings-nav-btn ${activeTab === "privacy" ? "active" : ""}`}
               onClick={() => setActiveTab("privacy")}
             >
@@ -91,26 +84,52 @@ export function SettingsModal({
           </nav>
         </aside>
 
-        {/* Content Panel */}
         <main className="settings-content">
           <header className="settings-content-header">
-            <h2>
-              {activeTab === "appearance" && "Appearance & Themes"}
-              {activeTab === "general" && "Search & Browser Preferences"}
-              {activeTab === "privacy" && "History & Privacy Data"}
-            </h2>
-            <button className="settings-close-btn" onClick={onClose} title="Close Settings">
-              <i className="fa-solid fa-xmark"></i>
-            </button>
+            <div>
+              <span className="internal-page-route">axiom://settings</span>
+              <h2>
+                {activeTab === "appearance" && "Appearance & Wallpaper"}
+                {activeTab === "general" && "Search & Browser Preferences"}
+                {activeTab === "privacy" && "History & Privacy Data"}
+              </h2>
+            </div>
           </header>
 
           <div className="settings-scroll-area">
-            {/* Appearance Tab */}
             {activeTab === "appearance" && (
               <section className="settings-section">
-                {/* Theme Preview */}
+                <div className="setting-card">
+                  <div className="setting-card-info">
+                    <div className="setting-card-icon">
+                      <i className={`fa-solid ${isDark ? "fa-moon" : "fa-sun"}`}></i>
+                    </div>
+                    <div>
+                      <strong>{isDark ? "Dark Mode" : "Light Mode"}</strong>
+                      <p>Switch between Light Mode and Dark Mode</p>
+                    </div>
+                  </div>
+
+                  <div className="mode-pill-group">
+                    <button
+                      type="button"
+                      className={`mode-choice-btn ${!isDark ? "active" : ""}`}
+                      onClick={() => isDark && onToggleDarkMode()}
+                    >
+                      <i className="fa-solid fa-sun"></i> Light
+                    </button>
+                    <button
+                      type="button"
+                      className={`mode-choice-btn ${isDark ? "active" : ""}`}
+                      onClick={() => !isDark && onToggleDarkMode()}
+                    >
+                      <i className="fa-solid fa-moon"></i> Dark
+                    </button>
+                  </div>
+                </div>
+
                 <div className="settings-group">
-                  <h4>Theme Preview</h4>
+                  <h4>Preview</h4>
                   <div
                     className="settings-theme-preview"
                     style={{
@@ -124,7 +143,9 @@ export function SettingsModal({
                         <span className="dot dot-red"></span>
                         <span className="dot dot-yellow"></span>
                         <span className="dot dot-green"></span>
-                        <div className="preview-tab-pill">Axiom Home</div>
+                        <div className="preview-tab-pill">
+                          {isDark ? "Dark Mode" : "Light Mode"} {bgImage ? "• Custom Image" : ""}
+                        </div>
                       </div>
                       <div className="preview-nav-mock">
                         <div className="preview-arrow"></div>
@@ -134,12 +155,12 @@ export function SettingsModal({
                   </div>
                 </div>
 
-                {/* Wallpaper upload */}
                 <div className="settings-group">
-                  <h4>Custom Background Wallpaper</h4>
+                  <h4>Custom Background Image</h4>
+                  <p className="settings-hint">Choose an image from your device as the browser background.</p>
                   <div className="wallpaper-actions">
                     <label className="settings-upload-btn">
-                      <i className="fa-solid fa-image"></i> Choose Image Wallpaper
+                      <i className="fa-solid fa-image"></i> Choose Image
                       <input
                         type="file"
                         accept="image/*"
@@ -147,44 +168,16 @@ export function SettingsModal({
                         style={{ display: "none" }}
                       />
                     </label>
-                    {(bgImage || bgColor) && (
-                      <button type="button" className="settings-reset-btn" onClick={onResetTheme}>
-                        <i className="fa-solid fa-rotate-left"></i> Reset to Default Theme
+                    {bgImage && (
+                      <button type="button" className="settings-reset-btn" onClick={onResetBackground}>
+                        <i className="fa-solid fa-rotate-left"></i> Remove Image
                       </button>
                     )}
-                  </div>
-                </div>
-
-                {/* Color Schemes */}
-                <div className="settings-group">
-                  <h4>Color Schemes</h4>
-                  <p className="settings-hint">Select a color harmony for your browser:</p>
-                  <div className="settings-swatches-grid">
-                    {availableThemes.map((t) => {
-                      const selected = !bgImage && (bgColor === t.id || (!bgColor && t.id.includes("default")));
-                      return (
-                        <button
-                          key={t.id || "default"}
-                          className={`settings-swatch-card ${selected ? "active" : ""}`}
-                          onClick={() => onColorChoose(t.id)}
-                          title={t.name}
-                        >
-                          <span
-                            className="settings-swatch-circle"
-                            style={{ backgroundImage: t.gradient }}
-                          >
-                            {selected && <i className="fa-solid fa-check"></i>}
-                          </span>
-                          <span className="settings-swatch-name">{t.name}</span>
-                        </button>
-                      );
-                    })}
                   </div>
                 </div>
               </section>
             )}
 
-            {/* General Tab */}
             {activeTab === "general" && (
               <section className="settings-section">
                 <div className="setting-card">
@@ -216,17 +209,18 @@ export function SettingsModal({
                     </div>
                     <div>
                       <strong>Bookmarks</strong>
-                      <p>You have {bookmarksCount} saved bookmark{bookmarksCount === 1 ? "" : "s"}</p>
+                      <p>
+                        {bookmarksCount} saved bookmark{bookmarksCount === 1 ? "" : "s"}
+                      </p>
                     </div>
                   </div>
-                  <button className="settings-btn-outline" onClick={onOpenBookmarks}>
-                    Manage Bookmarks
+                  <button type="button" className="settings-btn-outline" onClick={onOpenBookmarks}>
+                    Open Bookmarks
                   </button>
                 </div>
               </section>
             )}
 
-            {/* Privacy & History Tab */}
             {activeTab === "privacy" && (
               <section className="settings-section">
                 <div className="setting-card">
@@ -236,11 +230,13 @@ export function SettingsModal({
                     </div>
                     <div>
                       <strong>Browsing History</strong>
-                      <p>{historyCount} page visit{historyCount === 1 ? "" : "s"} recorded</p>
+                      <p>
+                        {historyCount} page visit{historyCount === 1 ? "" : "s"} recorded
+                      </p>
                     </div>
                   </div>
-                  <button className="settings-btn-outline" onClick={onOpenHistory}>
-                    View History
+                  <button type="button" className="settings-btn-outline" onClick={onOpenHistory}>
+                    Open History
                   </button>
                 </div>
 
@@ -251,11 +247,12 @@ export function SettingsModal({
                     </div>
                     <div>
                       <strong>Clear Browsing Data</strong>
-                      <p>Permanently remove browsing history and visited pages log</p>
+                      <p>Permanently remove browsing history</p>
                     </div>
                   </div>
                   {!confirmingClear ? (
                     <button
+                      type="button"
                       className="settings-danger-btn"
                       onClick={() => setConfirmingClear(true)}
                     >
@@ -295,4 +292,4 @@ export function SettingsModal({
   );
 }
 
-export default SettingsModal;
+export default SettingsPage;

@@ -17,6 +17,7 @@
   flex-shrink: 0;
   -webkit-app-region: drag;
   position: relative;
+  z-index: 20;
 }
 
 .navigation-bar::before {
@@ -29,8 +30,10 @@
   z-index: 0;
 }
 
-.nav-arrows, .browser-tools {
+.nav-arrows,
+.browser-tools {
   display: flex;
+  align-items: center;
   gap: 2px;
   /* Interactive islands inside the drag region. */
   -webkit-app-region: no-drag;
@@ -44,7 +47,8 @@
   z-index: 1;
 }
 
-.nav-arrow-btn, .tool-btn {
+.nav-arrow-btn,
+.tool-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -59,12 +63,24 @@
   transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
-.nav-arrow-btn:hover, .tool-btn:hover {
+.theme-dark .nav-arrow-btn,
+.theme-dark .tool-btn {
+  color: #cbd5e1;
+}
+
+.nav-arrow-btn:hover,
+.tool-btn:hover {
   background: rgba(255, 255, 255, 0.6);
   transform: scale(1.06);
 }
 
-.nav-arrow-btn:active, .tool-btn:active {
+.theme-dark .nav-arrow-btn:hover,
+.theme-dark .tool-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.nav-arrow-btn:active,
+.tool-btn:active {
   transform: scale(0.94);
 }
 
@@ -73,7 +89,15 @@
   cursor: default;
 }
 
-.nav-arrow-btn:disabled:hover { background: transparent; transform: none; }
+.nav-arrow-btn:disabled:hover {
+  background: transparent;
+  transform: none;
+}
+
+.tool-btn.bookmarked-active i,
+.tool-btn.bookmarked-active .text-gold {
+  color: #f59e0b;
+}
 
 /* Reload button: while loading, show a polished ring spinner instead
    of the reload icon. The spinner is a small circle with a transparent
@@ -93,7 +117,9 @@
 }
 
 @keyframes ax-ring-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .address-bar-form {
@@ -115,7 +141,10 @@
   box-shadow: 0 0 0 3px var(--accent-light);
 }
 
-.address-lock { color: #a0aec0; font-size: 11px; }
+.address-lock {
+  color: #a0aec0;
+  font-size: 11px;
+}
 
 .address-input {
   flex: 1;
@@ -142,8 +171,12 @@
   transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
-.address-ai-btn:hover { transform: scale(1.04); }
-.address-ai-btn:active { transform: scale(0.96); }
+.address-ai-btn:hover {
+  transform: scale(1.04);
+}
+.address-ai-btn:active {
+  transform: scale(0.96);
+}
 
 .address-ai-btn.active {
   background: var(--accent-purple);
@@ -210,4 +243,82 @@
   text-align: center;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   animation: ax-fade-in 0.2s ease;
+}
+
+/* 3-Dots Dropdown Menu */
+.more-menu-wrapper {
+  position: relative;
+}
+
+.more-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 230px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.22);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.theme-dark .more-dropdown-menu {
+  background: rgba(24, 26, 31, 0.96);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.more-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.theme-dark .more-menu-item {
+  color: #f1f5f9;
+}
+
+.more-menu-item:hover {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.theme-dark .more-menu-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.more-menu-item i {
+  width: 16px;
+  text-align: center;
+  color: var(--accent-purple);
+  font-size: 13px;
+}
+
+.more-menu-divider {
+  height: 1px;
+  background: rgba(15, 23, 42, 0.08);
+  margin: 4px 6px;
+}
+
+.theme-dark .more-menu-divider {
+  background: rgba(255, 255, 255, 0.08);
 }

@@ -7,7 +7,6 @@ interface HistoryPageProps {
   onOpen: (url: string) => void;
   onRemove: (ids: string[]) => void;
   onOpenSettings: () => void;
-  onClose?: () => void;
 }
 
 function dayLabel(timestamp: number) {
@@ -16,13 +15,18 @@ function dayLabel(timestamp: number) {
   const yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
   const sameDay = (left: Date, right: Date) =>
-    left.getFullYear() === right.getFullYear()
-    && left.getMonth() === right.getMonth()
-    && left.getDate() === right.getDate();
+    left.getFullYear() === right.getFullYear() &&
+    left.getMonth() === right.getMonth() &&
+    left.getDate() === right.getDate();
 
   if (sameDay(date, today)) return "Today";
   if (sameDay(date, yesterday)) return "Yesterday";
-  return date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  return date.toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 export function HistoryPage({
@@ -30,10 +34,10 @@ export function HistoryPage({
   onOpen,
   onRemove,
   onOpenSettings,
-  onClose,
 }: HistoryPageProps) {
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return query
@@ -51,7 +55,9 @@ export function HistoryPage({
   }, [filtered]);
 
   function toggleEntry(id: string) {
-    setSelectedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+    setSelectedIds((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+    );
   }
 
   function removeSelected() {
@@ -60,31 +66,26 @@ export function HistoryPage({
   }
 
   return (
-    <div className="history-page-backdrop" onClick={onClose}>
-      <main className="history-page" onClick={(e) => e.stopPropagation()}>
+    <div className="history-full-page">
+      <main className="history-page">
         <header className="history-header">
           <div className="history-header-left">
-            {onClose && (
-              <button type="button" className="history-close-btn" onClick={onClose} title="Back to browser">
-                <i className="fa-solid fa-arrow-left"></i>
-              </button>
-            )}
             <div>
+              <span className="internal-page-route">axiom://history</span>
               <h1>History</h1>
               <p>Pages you've visited on this device.</p>
             </div>
           </div>
 
           <div className="history-header-actions">
-            <button type="button" className="history-clear-link" onClick={onOpenSettings} title="Settings & Clear Data">
+            <button
+              type="button"
+              className="history-clear-link"
+              onClick={onOpenSettings}
+              title="Settings & Clear Data"
+            >
               <i className="fa-solid fa-trash-can" aria-hidden="true"></i> Clear browsing data
             </button>
-
-            {onClose && (
-              <button type="button" className="history-x-btn" onClick={onClose} title="Close">
-                <i className="fa-solid fa-xmark"></i>
-              </button>
-            )}
           </div>
         </header>
 
@@ -124,7 +125,11 @@ export function HistoryPage({
                 <i className="fa-regular fa-clock" aria-hidden="true"></i>
               </div>
               <strong>{search ? "No matching pages found" : "No browsing history yet"}</strong>
-              <span>{search ? "Try a different search keyword or URL." : "Pages you visit will automatically appear here."}</span>
+              <span>
+                {search
+                  ? "Try a different search keyword or URL."
+                  : "Pages you visit will automatically appear here."}
+              </span>
             </div>
           ) : (
             groups.map(([label, items]) => (
@@ -140,7 +145,14 @@ export function HistoryPage({
                         aria-label={`Select ${entry.title}`}
                       />
                       {entry.favicon ? (
-                        <img className="history-entry-favicon" src={entry.favicon} alt="" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                        <img
+                          className="history-entry-favicon"
+                          src={entry.favicon}
+                          alt=""
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                        />
                       ) : (
                         <span className="history-favicon">
                           <i className="fa-solid fa-globe"></i>
@@ -149,16 +161,19 @@ export function HistoryPage({
                       <button
                         type="button"
                         className="history-entry-main"
-                        onClick={() => {
-                          onOpen(entry.url);
-                          if (onClose) onClose();
-                        }}
+                        onClick={() => onOpen(entry.url)}
                       >
                         <strong className="entry-title">{entry.title || entry.url}</strong>
                         <span className="entry-url">{entry.url}</span>
                       </button>
-                      <time dateTime={new Date(entry.visitedAt).toISOString()} className="history-entry-time">
-                        {new Date(entry.visitedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                      <time
+                        dateTime={new Date(entry.visitedAt).toISOString()}
+                        className="history-entry-time"
+                      >
+                        {new Date(entry.visitedAt).toLocaleTimeString(undefined, {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
                       </time>
                       <button
                         type="button"

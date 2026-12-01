@@ -1,16 +1,12 @@
-import React from 'react';
-import type { ChangeEvent, RefObject } from 'react';
-import type { ColorTheme } from '../../types/browser';
+import React from "react";
+import type { ChangeEvent, RefObject } from "react";
 
 interface CustomizePanelProps {
   customizeOpen: boolean;
   customizeRef: RefObject<HTMLDivElement>;
   bgImage: string;
-  bgColor: string;
   previewBackground: string;
-  availableThemes?: ColorTheme[];
   onClose: () => void;
-  onColorChoose: (id: string) => void;
   onBgChange: (e: ChangeEvent<HTMLInputElement>) => void;
   onReset: () => void;
 }
@@ -19,11 +15,8 @@ export const CustomizePanel: React.FC<CustomizePanelProps> = ({
   customizeOpen,
   customizeRef,
   bgImage,
-  bgColor,
   previewBackground,
-  availableThemes = [],
   onClose,
-  onColorChoose,
   onBgChange,
   onReset,
 }) => {
@@ -33,8 +26,8 @@ export const CustomizePanel: React.FC<CustomizePanelProps> = ({
     <div className="customize-wrap" ref={customizeRef}>
       <div className="customize-panel" role="dialog" aria-label="Customize">
         <div className="customize-header">
-          <h3>Customize Appearance</h3>
-          <button className="customize-close" onClick={onClose} title="Close">
+          <h3>Customize Wallpaper</h3>
+          <button type="button" className="customize-close" onClick={onClose} title="Close">
             <i className="fa-solid fa-xmark"></i>
           </button>
         </div>
@@ -61,29 +54,8 @@ export const CustomizePanel: React.FC<CustomizePanelProps> = ({
           />
         </label>
 
-        <div className="customize-label">
-          Color Themes
-        </div>
-        <div className="swatch-grid">
-          {availableThemes.map((t) => {
-            const selected = !bgImage && (bgColor === t.id || (!bgColor && t.id.includes("default")));
-            return (
-              <button
-                key={t.id || "default"}
-                className={`swatch ${selected ? "selected" : ""}`}
-                style={{ backgroundImage: t.gradient }}
-                onClick={() => onColorChoose(t.id)}
-                title={t.name}
-                aria-label={t.name}
-              >
-                {selected && <i className="fa-solid fa-check"></i>}
-              </button>
-            );
-          })}
-        </div>
-
-        {(bgImage || bgColor) && (
-          <button className="reset-link" onClick={onReset}>
+        {bgImage && (
+          <button type="button" className="reset-link" onClick={onReset}>
             <i className="fa-solid fa-rotate-left"></i> Reset to default
           </button>
         )}
