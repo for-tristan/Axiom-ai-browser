@@ -73,9 +73,10 @@ export function chromeStripColor(theme: SiteTheme): string {
 
 /**
  * Build the CSS custom properties applied to `.browser-window` while a site
- * theme is active. Chrome-specific variables are used only by the tab strip,
- * navigation bar and address bar, so the rest of the app (modals, home page)
- * keeps the user's chosen app theme.
+ * theme is active. Chrome-specific variables drive the tab strip, navigation
+ * bar and address bar; the --ai-* variables let the assistant panel follow
+ * the same light/dark surface. Everything else (modals, home page) keeps the
+ * user's chosen app theme.
  */
 export function siteThemeStyle(theme: SiteTheme): CSSProperties {
   const base = { r: theme.r, g: theme.g, b: theme.b };
@@ -97,6 +98,21 @@ export function siteThemeStyle(theme: SiteTheme): CSSProperties {
     "--chrome-muted": theme.isDark
       ? "rgba(241, 243, 244, 0.65)"
       : "rgba(32, 33, 36, 0.6)",
+    // Assistant panel: same light/dark decision as the tab strip, built from
+    // the page's own color so the chat feels part of the current site.
+    // The accent color is intentionally left alone — it stays the user's.
+    "--ai-bg": rgba(mix(base, towards, theme.isDark ? 0.06 : 0.03), 0.94),
+    "--ai-surface": rgba(mix(base, towards, theme.isDark ? 0.14 : 0.04), 0.98),
+    "--ai-subtle": theme.isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.03)",
+    "--ai-hover": theme.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)",
+    "--ai-border": theme.isDark ? "rgba(255, 255, 255, 0.1)" : "rgba(15, 23, 42, 0.1)",
+    "--ai-fg": theme.isDark ? "#f1f3f4" : "#202124",
+    "--ai-muted": theme.isDark
+      ? "rgba(241, 243, 244, 0.68)"
+      : "rgba(32, 33, 36, 0.62)",
+    "--ai-shadow": theme.isDark
+      ? "0 10px 35px rgba(0, 0, 0, 0.5)"
+      : "0 10px 35px rgba(0, 0, 0, 0.06)",
   };
 
   return vars as CSSProperties;
@@ -121,6 +137,11 @@ function mix(
 function toCss(color: { r: number; g: number; b: number }): string {
   const hex = (value: number) => clamp(value).toString(16).padStart(2, "0");
   return `#${hex(color.r)}${hex(color.g)}${hex(color.b)}`;
+}
+
+/** Translucent variant used for the assistant's glassy surfaces. */
+function rgba(color: { r: number; g: number; b: number }, alpha: number): string {
+  return `rgba(${clamp(color.r)}, ${clamp(color.g)}, ${clamp(color.b)}, ${alpha})`;
 }
 
 /**

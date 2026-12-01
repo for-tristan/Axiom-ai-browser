@@ -89,6 +89,7 @@ function App() {
   const {
     availableThemes,
     bgImage,
+    bgIsDark,
     bgColor,
     activeTheme,
     tabBarColor,
@@ -425,7 +426,7 @@ function App() {
 
   return (
     <div
-      className={`browser-window ${bgImage ? "has-bg" : ""} ${activeSiteTheme ? "site-themed" : ""}`}
+      className={`browser-window ${bgImage ? "has-bg" : ""} ${bgImage && bgIsDark ? "bg-dark" : ""} ${activeSiteTheme ? "site-themed" : ""}`}
       style={{
         ...(bgImage
           ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" }

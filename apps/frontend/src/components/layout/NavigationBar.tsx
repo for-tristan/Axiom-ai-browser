@@ -245,18 +245,22 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onKeyDown={handleInputKeyDown}
           placeholder="Search or enter address"
         />
-        <button
-          type="button"
-          className={`address-ai-btn ${aiOpen ? "active" : ""}`}
-          title={aiOpen ? "Hide AI Assistant" : "Show AI Assistant"}
-          aria-pressed={aiOpen}
-          onClick={() => {
-            closeSuggestions();
-            setAiOpen((open) => !open);
-          }}
-        >
-          <i className="fa-solid fa-wand-magic-sparkles"></i> Ask AI
-        </button>
+        {/* Only offer page-aware "Ask AI" when a real page is open. On a
+            new tab the floating mascot remains the way to start a chat. */}
+        {activeTab?.url && (
+          <button
+            type="button"
+            className={`address-ai-btn ${aiOpen ? "active" : ""}`}
+            title={aiOpen ? "Hide AI Assistant" : "Show AI Assistant"}
+            aria-pressed={aiOpen}
+            onClick={() => {
+              closeSuggestions();
+              setAiOpen((open) => !open);
+            }}
+          >
+            <i className="fa-solid fa-wand-magic-sparkles"></i> Ask AI
+          </button>
+        )}
 
         {showSuggestions && (
           <div

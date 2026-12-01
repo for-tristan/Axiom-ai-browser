@@ -372,36 +372,36 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
           </div>
 
           <div className="ai-content-body">
-            {!activeUrl && (
-              <div className="ai-mode-toggle" role="tablist" aria-label="Assistant sections">
-                <button
-                  className={`ai-mode-btn ${activePanel === "chat" ? "active" : ""}`}
-                  onClick={() => {
-                    setActivePanel("chat");
-                    setChatMode("ai");
-                  }}
-                  type="button"
-                >
-                  Chat
-                </button>
-                <button
-                  className={`ai-mode-btn ai-notes-toggle-btn ${activePanel === "notes" ? "active" : ""}`}
-                  onClick={() => setActivePanel((prev) => (prev === "notes" ? "chat" : "notes"))}
-                  type="button"
-                >
-                  Notes
-                </button>
-                <button
-                  className={`ai-mode-btn ${activePanel === "pdf" ? "active" : ""}`}
-                  onClick={() => setActivePanel((prev) => (prev === "pdf" ? "chat" : "pdf"))}
-                  type="button"
-                >
-                  PDF
-                </button>
-              </div>
-            )}
+            {/* Chat / Notes / PDF stay available on every page, with or
+                without an open site and with or without message history. */}
+            <div className="ai-mode-toggle" role="tablist" aria-label="Assistant sections">
+              <button
+                className={`ai-mode-btn ${activePanel === "chat" ? "active" : ""}`}
+                onClick={() => {
+                  setActivePanel("chat");
+                  setChatMode("ai");
+                }}
+                type="button"
+              >
+                Chat
+              </button>
+              <button
+                className={`ai-mode-btn ai-notes-toggle-btn ${activePanel === "notes" ? "active" : ""}`}
+                onClick={() => setActivePanel((prev) => (prev === "notes" ? "chat" : "notes"))}
+                type="button"
+              >
+                Notes
+              </button>
+              <button
+                className={`ai-mode-btn ${activePanel === "pdf" ? "active" : ""}`}
+                onClick={() => setActivePanel((prev) => (prev === "pdf" ? "chat" : "pdf"))}
+                type="button"
+              >
+                PDF
+              </button>
+            </div>
 
-            {messages.length === 0 ? (
+            {messages.length === 0 || activePanel !== "chat" ? (
               <div className="ai-welcome-box">
                 <div className="ai-sparkle-icon">
                   <i className="fa-solid fa-sparkles"></i>
@@ -601,20 +601,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
             )}
           </div>
 
-          <div
-            className="ai-input-area"
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "10px",
-              padding: "10px 12px",
-              borderRadius: "16px",
-              backgroundColor: "#ffffff",
-              border: "1px solid rgba(15, 23, 42, 0.14)",
-              boxShadow: "0 4px 14px rgba(15, 23, 42, 0.05)",
-              flexShrink: 0,
-            }}
-          >
+          <div className="ai-input-area">
             <input
               type="text"
               placeholder={
@@ -631,14 +618,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                   e.preventDefault();
                   void handleSendMessage();
                 }
-              }}
-              style={{
-                width: "100%",
-                border: "none",
-                outline: "none",
-                background: "transparent",
-                fontSize: "13px",
-                padding: "2px 0",
               }}
             />
 
@@ -662,22 +641,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                   gap: "8px",
                 }}
               >
-                <span
-                  className="ai-model-pill"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    padding: "4px 9px",
-                    borderRadius: "8px",
-                    backgroundColor: "rgba(124, 92, 252, 0.12)",
-                    color: "#7c5cfc",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {contextBadgeLabel}
-                </span>
+                <span className="ai-model-pill">{contextBadgeLabel}</span>
                 <button
                   type="button"
                   className={`ai-bottom-web-search-btn ${chatMode === "web" ? "active" : ""}`}
@@ -691,11 +655,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                     borderRadius: "8px",
                     fontSize: "11px",
                     fontWeight: 600,
-                    cursor: "pointer",
                     whiteSpace: "nowrap",
-                    border: chatMode === "web" ? "1px solid #7c5cfc" : "1px solid rgba(15, 23, 42, 0.12)",
-                    backgroundColor: chatMode === "web" ? "#7c5cfc" : "#f8fafc",
-                    color: chatMode === "web" ? "#ffffff" : "#475569",
                   }}
                 >
                   <i className="fa-solid fa-globe"></i> Web search
@@ -707,18 +667,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                 title="Send message"
                 onClick={() => void handleSendMessage()}
                 disabled={!input.trim() || isTyping}
-                style={{
-                  display: "grid",
-                  placeItems: "center",
-                  width: "30px",
-                  height: "30px",
-                  borderRadius: "50%",
-                  border: "none",
-                  flexShrink: 0,
-                  cursor: input.trim() && !isTyping ? "pointer" : "default",
-                  backgroundColor: input.trim() ? "#7c5cfc" : "#e2e8f0",
-                  color: input.trim() ? "#ffffff" : "#94a3b8",
-                }}
               >
                 <i className="fa-solid fa-arrow-up"></i>
               </button>
