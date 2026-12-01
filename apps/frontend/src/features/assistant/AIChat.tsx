@@ -537,7 +537,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
           <div className="ai-header">
             <div className="ai-title-wrap">
               <div className="ai-title-meta">
-                <div className="ai-title">AI Assistant</div>
+                <div className="ai-title"></div>
                 <div className="ai-subtitle">
                   {activeUrl ? "Page context active" : pdfFileName ? pdfFileName : ""}
                 </div>
@@ -610,7 +610,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                     <i className="fa-solid fa-compass"></i>
                     {activeUrl ? (
                       <div className="ai-notes-toolbar-page">
-                        <span className="ai-notes-toolbar-label">Current page</span>
+                        <span className="ai-notes-toolbar-label"></span>
                         <strong title={activeUrl}>{activeTitle || activeUrl}</strong>
                       </div>
                     ) : (
@@ -704,9 +704,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                                 </a>
                               )}
                               <span className="ai-notes-reader-time">{note.createdAt}</span>
-                              <span className={`ai-notes-reader-state ${note.saved ? "is-saved" : "is-unsaved"}`}>
-                                {note.saved ? "saved" : "not saved"}
-                              </span>
+                            
                             </div>
                             <div className="ai-notes-reader-actions">
                               <button
@@ -716,7 +714,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                                 disabled={note.generating || !!note.error || !note.body}
                                 title="Download this note as a Markdown file"
                               >
-                                <i className="fa-solid fa-file-arrow-down"></i> Save .md
+                                <i className="fa-solid fa-file-arrow-down"></i> Save
                               </button>
                               <button
                                 type="button"
@@ -768,7 +766,7 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
                     </div>
                     <h3>Upload a PDF</h3>
                     <p>Drop a PDF here or click to choose one, then ask questions about it.</p>
-                    <span className="ai-pdf-dropzone-hint">PDF · up to a few MB</span>
+                    <span className="ai-pdf-dropzone-hint">PDF · up to a 50 MB</span>
                   </button>
                 ) : (
                   /* ── Loaded state: file card + actions + suggestions ─────── */
@@ -841,60 +839,17 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
               </div>
             ) : messages.length === 0 ? (
               <div className="ai-welcome-box">
-                <div className="ai-sparkle-icon">
-                  <i className="fa-solid fa-sparkles"></i>
-                </div>
+                
                 <h3>How can I help you today?</h3>
                 <p>Ask a question, get information, write, summarize, or work with your PDFs and notes.</p>
 
-                {activeTitle && (
-                  <div className="ai-active-tab-card">
-                    <i className="fa-solid fa-compass"></i>
-                    <div>
-                      <span>Current Page:</span>
-                      <strong>{activeTitle}</strong>
-                    </div>
-                  </div>
-                )}
-
+                
                 <div className="ai-suggestions">
-                  {activeUrl && (
-                    <button
-                      type="button"
-                      className="ai-suggestion-chip"
-                      onClick={() => handleSendMessage("Summarize this page")}
-                    >
-                      <i className="fa-regular fa-file-lines"></i> Summarize this page
-                    </button>
-                  )}
-                  {!activeUrl && (
-                    <>
-                      <button
-                        type="button"
-                        className="ai-suggestion-chip"
-                        onClick={() => handleSendMessage("Help me write something")}
-                      >
-                        <i className="fa-solid fa-pen"></i> Help me write something
-                      </button>
-                      <button
-                        type="button"
-                        className="ai-suggestion-chip"
-                        onClick={() => handleSendMessage("Explain this topic")}
-                      >
-                        <i className="fa-regular fa-lightbulb"></i> Explain this topic
-                      </button>
-                      <button
-                        type="button"
-                        className="ai-suggestion-chip"
-                        onClick={() => {
-                          setChatMode("web");
-                          void handleSendMessage("Find information online");
-                        }}
-                      >
-                        <i className="fa-solid fa-magnifying-glass"></i> Find information online
-                      </button>
-                    </>
-                  )}
+                 
+                 
+                      
+                       
+                
                 </div>
               </div>
             ) : (
