@@ -24,6 +24,19 @@
   --surface-hover: color-mix(in srgb, var(--tab-bar-bg) 25%, rgba(255, 255, 255, 0.8));
   --surface-active: color-mix(in srgb, var(--tab-bar-bg) 15%, rgba(255, 255, 255, 0.96));
   --surface-color: color-mix(in srgb, var(--tab-bar-bg) 40%, rgba(255, 255, 255, 0.45));
+
+  /* Default top-chrome palette, used before a site reports its own color.
+     The strip keeps the theme color while the toolbar and the active tab
+     share one light tint so they weld together with no separating line.
+     The address pill is a touch deeper so it still reads as an input.
+     A site's colors override all of these inline on .browser-window. */
+  --chrome-bg: color-mix(in srgb, var(--tab-bar-bg) 16%, #ffffff);
+  --chrome-strip: var(--tab-bar-bg);
+  --chrome-surface: color-mix(in srgb, var(--tab-bar-bg) 34%, #ffffff);
+  --chrome-hover: color-mix(in srgb, var(--tab-bar-bg) 52%, #ffffff);
+  --chrome-border: rgba(45, 55, 72, 0.12);
+  --chrome-fg: var(--text-main);
+  --chrome-muted: var(--text-muted);
 }
 
 *, *::before, *::after {
@@ -38,7 +51,8 @@ html, body, #root {
   overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   color: var(--text-main);
-  backdrop-filter: (14px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .browser-window {

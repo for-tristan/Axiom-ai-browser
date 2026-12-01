@@ -53,12 +53,8 @@ export function useTheme() {
     root.style.setProperty("--accent-light", hexToRgba(accentColor, 0.15));
   }, [tabBarColor, accentColor]);
 
-  // Notify Electron whenever the tab bar color changes so the native
-  // window controls overlay matches. isDark is always false now.
-  useEffect(() => {
-    window.electronAPI?.send?.("theme-changed", { isDark: false, tabBarColor });
-  }, [tabBarColor]);
-
+  // The effective chrome color (app theme OR the active site's color) is
+  // pushed to Electron by App.tsx, which owns both values.
   const defaultGradient = LIGHT_THEMES[0].gradient;
   const previewBackground = bgImage
     ? `url(${bgImage})`

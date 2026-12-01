@@ -15,6 +15,14 @@ import { useHistory } from "../hooks/useHistory";
 import { useBookmarks } from "../hooks/useBookmarks";
 import { useDownloads } from "../hooks/useDownloads";
 import { useSearchEngine, buildSearchUrl } from "../hooks/useSearchEngine";
+import {
+  chromeStripColor,
+  parseSiteThemeMessage,
+  siteThemeStyle,
+  SITE_THEME_SCRIPT,
+} from "../features/siteTheme/siteTheme";
+import type { SiteTheme } from "../features/siteTheme/siteTheme";
+import { parseShortcutMessage, WEBVIEW_SHORTCUTS_SCRIPT } from "../features/webviewShortcuts";
 import "./App.css";
 
 const AI_OPEN_KEY = "axiom-ai-open";
@@ -73,15 +81,17 @@ type LoadFailureEvent = Event & {
   errorDescription: string;
 };
 type NavigationEvent = Event & { url: string };
+type ConsoleMessageEvent = Event & { message?: string };
 
 function App() {
-  const { tabs, setTabs, activeTab, addTab, closeTab, selectTab, reopenClosedTab, updateTab, activeTabId } = useTabs();
+  const { tabs, setTabs, activeTab, addTab, closeTab, selectTab, reopenClosedTab, updateTab, activeTabId, closeOthers, closeTabsToRight, duplicateTab } = useTabs();
   const { shortcuts, addShortcut, removeShortcut } = useShortcuts();
   const {
     availableThemes,
     bgImage,
     bgColor,
     activeTheme,
+    tabBarColor,
     previewBackground,
     chooseColor,
     setCustomBg,
@@ -125,6 +135,13 @@ function App() {
   const [canGoForward, setCanGoForward] = useState(false);
   const [aiOpen, setAiOpen] = useState(() => localStorage.getItem(AI_OPEN_KEY) !== "0");
 
+  // Per-tab site colors. The active webview reports its page background via
+  // a console message (see siteTheme.ts); we keep the value for every tab so
+  // switching tabs restores the right chrome color instantly.
+  const [siteThemes, setSiteThemes] = useState<Record<number, SiteTheme>>({});
+  const activeTabIdRef = useRef(activeTabId);
+  const activeSiteTheme = siteThemes[activeTabId] ?? null;
+
   // New Modals state
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isBookmarksOpen, setIsBookmarksOpen] = useState(false);
@@ -151,6 +168,22 @@ function App() {
   useEffect(() => {
     localStorage.setItem(AI_OPEN_KEY, aiOpen ? "1" : "0");
   }, [aiOpen]);
+
+  // Keep the ref in sync so the once-bound webview listeners always compare
+  // against the tab that is actually active.
+  useEffect(() => {
+    activeTabIdRef.current = activeTabId;
+  }, [activeTabId]);
+
+  // Tell Electron the effective chrome color so the native window controls
+  // (minimize/maximize/close) always match the tab strip — including the
+  // site-adaptive color.
+  useEffect(() => {
+    window.electronAPI?.send?.("theme-changed", {
+      isDark: activeSiteTheme?.isDark ?? false,
+      tabBarColor: activeSiteTheme ? chromeStripColor(activeSiteTheme) : tabBarColor,
+    });
+  }, [activeSiteTheme, tabBarColor]);
 
   // Keep the address bar in sync with the active tab. Without this,
   // closing a tab leaves the old URL in the address bar because the
@@ -236,7 +269,7 @@ function App() {
 
       const updateNavigation = (event: Event) => {
         const { url } = event as NavigationEvent;
-        if (activeTabId === id) {
+        if (activeTabIdRef.current === id) {
           setAddressQuery(url);
           setCanGoBack(element.canGoBack());
           setCanGoForward(element.canGoForward());
@@ -264,6 +297,40 @@ function App() {
       };
       element.addEventListener("will-navigate", allowWebNavigation);
       element.addEventListener("will-redirect", allowWebNavigation);
+
+      // ── Site-adaptive chrome ────────────────────────────────────────
+      // A full navigation commits: forget the old page's color until the new
+      // document reports its own (dom-ready below).
+      element.addEventListener("did-navigate", () => {
+        setSiteThemes((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+      });
+
+      // The document is ready: inject the color sampler and the shortcut forwarder.
+      element.addEventListener("dom-ready", () => {
+        element.executeJavaScript(SITE_THEME_SCRIPT).catch(() => {});
+        element.executeJavaScript(WEBVIEW_SHORTCUTS_SCRIPT).catch(() => {});
+      });
+
+      // The injected scripts report through console.log. We filter by
+      // prefix so normal page logs are ignored.
+      element.addEventListener("console-message", ((event: ConsoleMessageEvent) => {
+        if (!event.message) return;
+        // A tab shortcut pressed inside the page: replay it on the window
+        // so the global handler below acts on it.
+        const shortcut = parseShortcutMessage(event.message);
+        if (shortcut) {
+          window.dispatchEvent(new KeyboardEvent("keydown", { ...shortcut, ctrlKey: true, bubbles: true, cancelable: true }));
+          return;
+        }
+        const theme = parseSiteThemeMessage(event.message);
+        if (!theme) return;
+        setSiteThemes((prev) => ({ ...prev, [id]: theme }));
+      }) as EventListener);
     };
   }
 
@@ -305,6 +372,7 @@ function App() {
     closeTab,
     selectTab,
     stepTab,
+    duplicateTab,
     tabs,
     activeTab,
     activeTabId,
@@ -316,6 +384,7 @@ function App() {
       closeTab,
       selectTab,
       stepTab,
+      duplicateTab,
       tabs,
       activeTab,
       activeTabId,
@@ -331,6 +400,7 @@ function App() {
       if (mod && event.shiftKey && key === "t") { event.preventDefault(); s.reopenClosedTab(); return; }
       if (mod && !event.shiftKey && key === "t") { event.preventDefault(); s.addTab(); return; }
       if (mod && key === "w") { event.preventDefault(); if (s.activeTab && s.tabs.length > 1) s.closeTab(s.activeTab.id); return; }
+      if (mod && event.shiftKey && key === "d") { event.preventDefault(); if (s.activeTab) s.duplicateTab(s.activeTab.id); return; }
       if (mod && key === "l") { event.preventDefault(); addressInputRef.current?.focus(); addressInputRef.current?.select(); return; }
       if (mod && key === "h") { event.preventDefault(); setIsHistoryOpen(h => !h); return; }
       if (mod && key === "b") { event.preventDefault(); setIsBookmarksOpen(b => !b); return; }
@@ -355,8 +425,15 @@ function App() {
 
   return (
     <div
-      className={`browser-window ${bgImage ? "has-bg" : ""}`}
-      style={bgImage ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" } : activeTheme ? { backgroundImage: activeTheme.gradient } : undefined}
+      className={`browser-window ${bgImage ? "has-bg" : ""} ${activeSiteTheme ? "site-themed" : ""}`}
+      style={{
+        ...(bgImage
+          ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" }
+          : activeTheme
+            ? { backgroundImage: activeTheme.gradient }
+            : {}),
+        ...(activeSiteTheme ? siteThemeStyle(activeSiteTheme) : {}),
+      }}
     >
       <TabBar
         tabs={tabs}
@@ -385,6 +462,10 @@ function App() {
         setDragOverTabId={setDragOverTabId}
         setDraggedTabId={setDraggedTabId}
         setTabs={setTabs}
+        onCloseTabById={(id) => closeTab(id)}
+        onCloseOthers={closeOthers}
+        onCloseTabsToRight={closeTabsToRight}
+        onDuplicateTab={duplicateTab}
       />
 
       <NavigationBar
@@ -395,11 +476,15 @@ function App() {
         aiOpen={aiOpen}
         isCurrentBookmarked={isBookmarked(activeTab?.url)}
         addressInputRef={addressInputRef}
+        history={historyEntries}
+        bookmarks={bookmarks}
+        shortcuts={shortcuts}
+        searchEngineId={searchEngineId}
         onBack={() => webviewRefs.current.get(activeTabId)?.goBack()}
         onForward={() => webviewRefs.current.get(activeTabId)?.goForward()}
         onReload={() => webviewRefs.current.get(activeTabId)?.reload()}
         onStop={() => webviewRefs.current.get(activeTabId)?.stop()}
-        onAddressSearch={() => navigateTo(addressQuery)}
+        onAddressSearch={(text) => navigateTo(text ?? addressQuery)}
         setAddressQuery={setAddressQuery}
         setAiOpen={setAiOpen}
         onOpenBookmarks={() => setIsBookmarksOpen(true)}

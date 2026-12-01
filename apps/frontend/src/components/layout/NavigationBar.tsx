@@ -1,6 +1,11 @@
-import React from 'react';
-import type { FormEvent, RefObject } from 'react';
-import type { Tab } from '../../types/browser';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent, KeyboardEvent, RefObject } from 'react';
+import type { Shortcut, Tab } from '../../types/browser';
+import type { HistoryEntry } from '../../hooks/useHistory';
+import type { BookmarkEntry } from '../../hooks/useBookmarks';
+import type { SearchEngineId } from '../../hooks/useSearchEngine';
+import { buildAddressSuggestions } from '../../features/addressBar/suggestions';
+import type { AddressSuggestion, SearchSuggestion } from '../../features/addressBar/suggestions';
 
 interface NavigationBarProps {
   activeTab?: Tab;
@@ -10,11 +15,15 @@ interface NavigationBarProps {
   aiOpen: boolean;
   isCurrentBookmarked?: boolean;
   addressInputRef: RefObject<HTMLInputElement>;
+  history: HistoryEntry[];
+  bookmarks: BookmarkEntry[];
+  shortcuts: Shortcut[];
+  searchEngineId: SearchEngineId;
   onBack: () => void;
   onForward: () => void;
   onReload: () => void;
   onStop: () => void;
-  onAddressSearch: () => void;
+  onAddressSearch: (text?: string) => void;
   setAddressQuery: (query: string) => void;
   setAiOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   onOpenBookmarks: () => void;
@@ -32,6 +41,10 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   aiOpen,
   isCurrentBookmarked = false,
   addressInputRef,
+  history,
+  bookmarks,
+  shortcuts,
+  searchEngineId,
   onBack,
   onForward,
   onReload,
@@ -45,6 +58,122 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onOpenDownloads,
   downloadsActiveCount = 0,
 }) => {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [webSuggestions, setWebSuggestions] = useState<SearchSuggestion[]>([]);
+
+  // Live autocomplete, debounced. It is fetched by the Electron main process
+  // (see main.js) because a renderer fetch to Google's suggestion endpoint
+  // is blocked by CORS. When offline the request fails silently and the
+  // purely local suggestions still work.
+  useEffect(() => {
+    const trimmed = addressQuery.trim();
+    if (trimmed.length < 2) return;
+
+    const api = window.electronAPI;
+    if (!api?.getSearchSuggestions) return;
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api
+        .getSearchSuggestions(trimmed)
+        .then((items) => {
+          if (!cancelled) setWebSuggestions(Array.isArray(items) ? items : []);
+        })
+        .catch(() => {
+          if (!cancelled) setWebSuggestions([]);
+        });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [addressQuery]);
+
+  const suggestions = useMemo(
+    () =>
+      buildAddressSuggestions({
+        query: addressQuery,
+        history,
+        bookmarks,
+        shortcuts,
+        searchEngineId,
+        webSuggestions,
+      }),
+    [addressQuery, history, bookmarks, shortcuts, searchEngineId, webSuggestions],
+  );
+
+  const showSuggestions = suggestionsOpen && suggestions.length > 0;
+
+  // Close the list when the user clicks anywhere outside the address bar.
+  useEffect(() => {
+    if (!showSuggestions) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!formRef.current?.contains(event.target as Node)) {
+        setSuggestionsOpen(false);
+        setHighlightedIndex(-1);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [showSuggestions]);
+
+  function closeSuggestions() {
+    setSuggestionsOpen(false);
+    setHighlightedIndex(-1);
+  }
+
+  function chooseSuggestion(suggestion: AddressSuggestion) {
+    closeSuggestions();
+    onAddressSearch(suggestion.url);
+    addressInputRef.current?.blur();
+  }
+
+  function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'ArrowDown') {
+      if (!suggestions.length) return;
+      event.preventDefault();
+      setSuggestionsOpen(true);
+      setHighlightedIndex((index) =>
+        showSuggestions ? (index + 1) % suggestions.length : 0,
+      );
+      return;
+    }
+
+    if (event.key === 'ArrowUp') {
+      if (!suggestions.length) return;
+      event.preventDefault();
+      setSuggestionsOpen(true);
+      setHighlightedIndex((index) =>
+        index <= 0 ? suggestions.length - 1 : index - 1,
+      );
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      if (showSuggestions && highlightedIndex >= 0) {
+        event.preventDefault();
+        chooseSuggestion(suggestions[highlightedIndex]);
+      }
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      if (showSuggestions) {
+        closeSuggestions();
+        return;
+      }
+      setAddressQuery(activeTab?.url ?? '');
+      event.currentTarget.blur();
+      return;
+    }
+
+    if (event.key === 'Tab') closeSuggestions();
+  }
+
   return (
     <div className="navigation-bar">
       <div className="nav-arrows">
@@ -81,9 +210,15 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
       </div>
 
       <form
+        ref={formRef}
         className="address-bar-form"
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
+          if (showSuggestions && highlightedIndex >= 0) {
+            chooseSuggestion(suggestions[highlightedIndex]);
+            return;
+          }
+          closeSuggestions();
           onAddressSearch();
         }}
       >
@@ -93,15 +228,21 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           type="text"
           className="address-input"
           value={addressQuery}
-          onChange={(e) => setAddressQuery(e.target.value)}
-          onFocus={(e) => e.currentTarget.select()}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              setAddressQuery(activeTab?.url ?? "");
-              e.currentTarget.blur();
-            }
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={showSuggestions}
+          aria-controls={showSuggestions ? "address-suggestions" : undefined}
+          onChange={(e) => {
+            setAddressQuery(e.target.value);
+            setWebSuggestions([]);
+            setSuggestionsOpen(true);
+            setHighlightedIndex(-1);
           }}
+          onFocus={(e) => {
+            setSuggestionsOpen(true);
+            e.currentTarget.select();
+          }}
+          onKeyDown={handleInputKeyDown}
           placeholder="Search or enter address"
         />
         <button
@@ -109,10 +250,62 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           className={`address-ai-btn ${aiOpen ? "active" : ""}`}
           title={aiOpen ? "Hide AI Assistant" : "Show AI Assistant"}
           aria-pressed={aiOpen}
-          onClick={() => setAiOpen((open) => !open)}
+          onClick={() => {
+            closeSuggestions();
+            setAiOpen((open) => !open);
+          }}
         >
           <i className="fa-solid fa-wand-magic-sparkles"></i> Ask AI
         </button>
+
+        {showSuggestions && (
+          <div
+            className="address-suggestions"
+            id="address-suggestions"
+            role="listbox"
+            aria-label="Address suggestions"
+          >
+            {suggestions.map((suggestion, index) => (
+              <button
+                key={suggestion.id}
+                type="button"
+                role="option"
+                aria-selected={index === highlightedIndex}
+                className={`address-suggestion ${index === highlightedIndex ? "is-highlighted" : ""}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setHighlightedIndex(index)}
+                onClick={() => chooseSuggestion(suggestion)}
+              >
+                <span className="address-suggestion-icon" aria-hidden="true">
+                  <i className={suggestion.icon}></i>
+                  {suggestion.favicon && (
+                    <img
+                      className="address-suggestion-favicon"
+                      src={suggestion.favicon}
+                      alt=""
+                      onError={(event) => {
+                        event.currentTarget.style.display = "none";
+                      }}
+                    />
+                  )}
+                </span>
+                <span className="address-suggestion-text">
+                  <span className="address-suggestion-title">{suggestion.title}</span>
+                  <span className="address-suggestion-subtitle">{suggestion.subtitle}</span>
+                </span>
+                {suggestion.kind === "url" && (
+                  <span className="address-suggestion-kind">Open</span>
+                )}
+                {suggestion.kind === "search" && (
+                  <span className="address-suggestion-kind">Search</span>
+                )}
+                {suggestion.kind === "bookmark" && (
+                  <span className="address-suggestion-kind">Bookmark</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
       </form>
 
       <div className="browser-tools">
