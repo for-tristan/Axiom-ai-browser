@@ -105,6 +105,28 @@ export function useTabs() {
     ]);
   }
 
+  // Open a local PDF file in its own in-app tab (rendered by PdfViewer), not a
+  // separate OS window. Sets internalPage="pdf" + pdfPath; the address bar
+  // shows axiom://pdf. Reuses the active tab if it's blank/internal, else
+  // opens a new one — same UX as openInternalPage for the other internal pages.
+  function openPdfTab(pdfPath: string, title?: string) {
+    const newId = nextTabIdRef.current++;
+    activeTabIdRef.current = newId;
+    const fileTitle = title ?? (pdfPath.replace(/^.*[\\/]/, "") || "PDF");
+    setTabs((currentTabs) => [
+      ...currentTabs.map((tab) => ({ ...tab, active: false })),
+      {
+        id: newId,
+        title: fileTitle,
+        active: true,
+        url: "axiom://pdf",
+        initialUrl: undefined,
+        internalPage: "pdf",
+        pdfPath,
+      },
+    ]);
+  }
+
   function closeTab(id: number) {
     if (tabs.length === 1) return;
     const closedIndex = tabs.findIndex((tab) => tab.id === id);
@@ -233,6 +255,7 @@ export function useTabs() {
     setTabs,
     activeTab,
     addTab,
+    openPdfTab,
     closeTab,
     selectTab,
     reopenClosedTab,

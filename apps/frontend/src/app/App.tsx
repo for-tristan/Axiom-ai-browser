@@ -10,6 +10,7 @@ import { BookmarksPage } from "../components/bookmarks/BookmarksPage";
 import { SettingsModal } from "../components/settings/SettingsModal";
 import { SettingsPage } from "../components/settings/SettingsPage";
 import { DownloadsPanel } from "../components/downloads/DownloadsPanel";
+import { PdfViewer } from "../components/pdf/PdfViewer";
 import { useTabs } from "../hooks/useTabs";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { useTheme } from "../hooks/useTheme";
@@ -25,6 +26,9 @@ import "./App.css";
 
 const AI_OPEN_KEY = "axiom-ai-open";
 
+// The AI chat backend. Same origin AIChat.tsx talks to for /chat, /pdf/*.
+const API_URL = "http://localhost:8000";
+
 // Internal browser pages are addressed as axiom:// pages (axiom://settings,
 // axiom://history, …). They render inside the tab content area instead of a
 // webview. A tab in this state has `internalPage` set and no `initialUrl`.
@@ -33,6 +37,11 @@ const INTERNAL_PAGE_META: Record<InternalPageId, { title: string; url: string }>
   history: { title: "History", url: "axiom://history" },
   bookmarks: { title: "Bookmarks", url: "axiom://bookmarks" },
   downloads: { title: "Downloads", url: "axiom://downloads" },
+  // "pdf" is a special internal page: it isn't addressed as axiom://pdf in
+  // the address bar (it needs a local file path). The url here is a stable
+  // identifier shown in the address bar; the actual PDF is rendered by
+  // PdfViewer from the tab's pdfPath field.
+  pdf: { title: "PDF", url: "axiom://pdf" },
 };
 
 // Injected into every webview on dom-ready: hide the page's scrollbars so
@@ -105,7 +114,7 @@ type NavigationEvent = Event & { url: string };
 type ConsoleMessageEvent = Event & { message?: string };
 
 function App() {
-  const { tabs, setTabs, activeTab, addTab, closeTab, selectTab, reopenClosedTab, updateTab, activeTabId, closeOthers, closeTabsToRight, duplicateTab } = useTabs();
+  const { tabs, setTabs, activeTab, addTab, openPdfTab, closeTab, selectTab, reopenClosedTab, updateTab, activeTabId, closeOthers, closeTabsToRight, duplicateTab } = useTabs();
   const { shortcuts, addShortcut, removeShortcut } = useShortcuts();
   const {
     themeMode,
@@ -376,6 +385,47 @@ function App() {
     }
   }
 
+  // Open a local PDF file in its own in-app tab (rendered by PdfViewer),
+  // never in a separate OS window. Used by drag-and-drop and by the
+  // Downloads "Open" action for PDFs.
+  function openPdfInTab(pdfPath: string, title?: string) {
+    openPdfTab(pdfPath, title);
+    setAddressQuery("axiom://pdf");
+  }
+
+  // Built-in drag-and-drop: dropping a PDF file anywhere on the window opens
+  // it in a new in-app tab (not a separate OS window). The dropped File's
+  // bytes are saved to a temp file via IPC (the sandboxed renderer can't get
+  // the original file path), then opened like any other local PDF.
+  const isPdfDrop = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer?.files ?? []).some((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+
+  const handleDrop = async (e: React.DragEvent) => {
+    const pdfFiles = Array.from(e.dataTransfer?.files ?? []).filter(
+      (f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf",
+    );
+    if (pdfFiles.length === 0) return; // not a PDF drop — let the default happen
+    e.preventDefault();
+    for (const file of pdfFiles) {
+      try {
+        const bytes = await file.arrayBuffer();
+        const filePath = await window.electronAPI.saveDroppedPdf(file.name, bytes);
+        openPdfInTab(filePath, file.name);
+      } catch {
+        /* ignore a single failed drop, keep going for the rest */
+      }
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (isPdfDrop(e)) {
+      // We must preventDefault during dragover so the drop event fires and
+      // the browser doesn't navigate to the dropped file itself.
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    }
+  };
+
   function navigateTo(text: string) {
     const url = getSearchUrl(text);
     if (!url || !activeTab) return;
@@ -485,6 +535,8 @@ function App() {
           ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" }
           : {}),
       }}
+      onDrop={handleDrop}
+      onDragOver={handleDragOver}
     >
       <TabBar
         tabs={tabs}
@@ -622,9 +674,22 @@ function App() {
               onClearCompleted={clearCompletedDownloads}
               onPause={pauseDownload}
               onCancel={cancelDownload}
-              onOpenFile={openDownloadedFile}
+              onOpenFile={(filePath) => {
+                // PDFs open in their own in-app tab (PdfViewer) instead of a
+                // separate OS window; everything else still goes to the OS
+                // default app via the downloads hook.
+                if (/\.pdf$/i.test(filePath)) {
+                  openPdfInTab(filePath);
+                } else {
+                  openDownloadedFile(filePath);
+                }
+              }}
               onShowInFolder={showDownloadedInFolder}
             />
+          )}
+
+          {activeTab?.internalPage === "pdf" && activeTab?.pdfPath && (
+            <PdfViewer pdfPath={activeTab.pdfPath} title={activeTab.title} />
           )}
 
           {!activeTab?.initialUrl && !activeTab?.internalPage && (
@@ -643,7 +708,6 @@ function App() {
                   aria-pressed={aiOpen}
                 >
                   <i className="fa-solid fa-wand-magic-sparkles"></i>
-                  <span className="sparkle-ai-label">Ask AI</span>
                 </button>
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask anything or search the web..." />
                 <button type="submit" className="icon-button submit-btn"><i className="fa-solid fa-arrow-right"></i></button>
@@ -679,6 +743,24 @@ function App() {
           activeUrl={activeTab?.url}
           activeTitle={activeTab?.title}
           getPageContent={async () => {
+            // PDF tabs have no extractable webview; instead read the PDF's
+            // text from the backend /pdf/text endpoint so the AI can answer
+            // about a dropped/opened PDF "like a normal page" (page chat).
+            if (activeTab?.internalPage === "pdf" && activeTab?.pdfPath) {
+              try {
+                const bytes = await window.electronAPI.readPdfBytes(activeTab.pdfPath);
+                const blob = new Blob([bytes as ArrayBuffer], { type: "application/pdf" });
+                const form = new FormData();
+                form.append("file", blob, activeTab.pdfPath.replace(/^.*[\\/]/, "") || "document.pdf");
+                const res = await fetch(`${API_URL}/pdf/text`, { method: "POST", body: form });
+                if (!res.ok) return "";
+                const data = await res.json();
+                return typeof data.text === "string" ? data.text : "";
+              } catch {
+                return "";
+              }
+            }
+
             const webview = webviewRefs.current.get(activeTabId);
             if (!webview) return "";
             // Extract visible text from the page via executeJavaScript.

@@ -279,6 +279,38 @@ ipcMain.handle('downloads:show-in-folder', (_e, filePath) => {
   if (filePath) shell.showItemInFolder(filePath)
 })
 
+// Read a local PDF file's bytes for in-app viewing + AI text extraction.
+// The renderer opens a PDF in an in-app tab (file:// webview) and needs the
+// raw bytes to send to the backend /pdf/text endpoint so the AI can read the
+// PDF like a normal page. Returns a Buffer the renderer turns into an
+// ArrayBuffer; rejects on missing/unreadable files.
+ipcMain.handle('pdf:read-bytes', async (_e, filePath) => {
+  if (!filePath || typeof filePath !== 'string') {
+    throw new Error('No file path provided.')
+  }
+  const fs = require('fs/promises')
+  // Guard against path traversal / non-pdf extensions is not needed here:
+  // the path comes from the user's own drop or download and is opened in-app.
+  const buf = await fs.readFile(filePath)
+  return buf
+})
+
+// Save bytes from a drag-and-dropped PDF to a temp file and return the path,
+// so the renderer can open the dropped PDF in an in-app tab just like a
+// downloaded PDF. `bytes` is a Uint8Array/Buffer-like from the renderer's
+// File.arrayBuffer(); `name` is the original file name (sanitized).
+ipcMain.handle('pdf:save-dropped', async (_e, name, bytes) => {
+  const fs = require('fs/promises')
+  const os = require('os')
+  const safe = (typeof name === 'string' && name) ? name.replace(/[\\/]+/g, '_') : 'dropped.pdf'
+  if (!/\.pdf$/i.test(safe)) safe = safe + '.pdf'
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'axiom-pdf-'))
+  const filePath = path.join(dir, safe)
+  const data = Buffer.from(bytes)
+  await fs.writeFile(filePath, data)
+  return filePath
+})
+
 // Pause/resume/cancel an active download.
 ipcMain.on('downloads:pause', (_e, id) => {
   const d = activeDownloads.get(id)

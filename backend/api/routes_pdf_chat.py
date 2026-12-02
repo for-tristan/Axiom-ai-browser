@@ -52,6 +52,18 @@ class AskResponse(BaseModel):
     sources: list[PdfSource]
 
 
+class TextResponse(BaseModel):
+    """Plain extracted text of a PDF, with no indexing/retrieval. Used by the
+    browser's in-app PDF viewer so the AI can read a dropped/opened PDF "like a
+    normal page" (getPageContent) without the user having to upload it for
+    Q&A. The text is the pages joined with a "Page N" header per page so the
+    model can still tell pages apart if it wants to cite them."""
+    filename: str
+    page_count: int
+    text: str
+    char_count: int
+
+
 def _services_dir() -> str:
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.normpath(os.path.join(here, "..", "services"))
@@ -146,3 +158,35 @@ def ask_pdf(doc_id: str, req: AskRequest):
         req.question, rec.get("title") or rec.get("source_url_or_filename") or "PDF", hits
     )
     return AskResponse(doc_id=doc_id, **result)
+
+
+@router.post("/text", response_model=TextResponse)
+async def pdf_text(file: UploadFile = File(...)):
+    """Extract the plain text of a PDF without indexing it.
+
+    Unlike /pdf/upload (which indexes the PDF for retrieval-based Q&A), this
+    just returns the concatenated page text. The browser's in-app PDF viewer
+    calls this so the AI can read a dropped/opened PDF the same way it reads a
+    normal web page (via the getPageContent prop) — no upload/index step, the
+    PDF is treated like any other "current page" the user is on.
+    """
+    data = await file.read()
+    if len(data) > MAX_PDF_BYTES:
+        raise HTTPException(status_code=413, detail="PDF is larger than 25 MB.")
+    pc = _load_pdf_chat()
+    filename = file.filename or "document.pdf"
+    try:
+        pages = pc.extract_pages(data)
+        total_pages = pc.page_count(data)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not pages:
+        # A scanned/image-only PDF has no extractable text. Return empty so
+        # the AI falls back to its general behavior instead of erroring.
+        return TextResponse(filename=filename, page_count=total_pages, text="", char_count=0)
+    # Join pages with a "Page N" header so the model can still tell pages
+    # apart (and cite "page N") if it wants to, mirroring how /pdf/ask cites.
+    text = "\n\n".join(f"Page {p['page']}\n{p['text']}" for p in pages)
+    return TextResponse(filename=filename, page_count=total_pages, text=text, char_count=len(text))

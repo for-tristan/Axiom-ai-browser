@@ -341,9 +341,13 @@
   gap: 8px;
   padding: 6px 8px 10px;
   margin-bottom: 4px;
-  background: var(--ai-bg, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  /* No dark/frosted strip behind the Chat / Notes / PDF tab switcher — the
+     tabs sit directly on the sidebar surface so there's no visible band
+     behind them. The dark --ai-bg and the backdrop blur used to draw a
+     frosted dark strip here that the user wanted gone. */
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border: none;
   border-radius: 0;
   box-shadow: none;
@@ -1306,6 +1310,18 @@ html.theme-dark .ai-bot-avatar-sm h3 {
   font-size: 11.5px; opacity: 0.6; margin: 0;
 }
 .ai-pdf-hint i { color: var(--accent-purple); }
+
+/* The PDF's own conversation thread (separate from the Chat tab). It reuses
+   the shared .ai-message-row / .ai-message-bubble styling so messages look
+   the same as in the Chat tab, but is its own scrollable list so a long PDF
+   Q&A doesn't push the file card + suggestions out of view. */
+.ai-pdf-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 4px 8px 0;
+  margin-top: 4px;
+}
 
 /* ── Chat input area (was inline-styled; now classed + theme-dynamic) ── */
 .ai-input-area {

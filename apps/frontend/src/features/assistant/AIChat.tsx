@@ -45,7 +45,11 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
 
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
+  // The Chat tab and the PDF tab each keep their own message thread so a
+  // conversation about the PDF doesn't pollute the general chat (and vice
+  // versa). `messages` is the Chat thread; `pdfMessages` is the PDF thread.
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [pdfMessages, setPdfMessages] = useState<ChatMessage[]>([]);
   const [sidebarWidth, setSidebarWidth] = useState(360);
   const [chatMode, setChatMode] = useState<"web" | "ai">("ai");
   const isResizing = useRef(false);
@@ -417,9 +421,16 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
       time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     };
 
-    setMessages((prev) => [...prev, userMsg]);
+    // The PDF tab has its own message thread, independent of the Chat tab,
+    // so a PDF conversation doesn't mix into the general chat. The active
+    // thread is whichever panel the user is on. We deliberately do NOT
+    // setActivePanel("chat") here anymore — that used to yank the user
+    // back to the Chat tab the moment they asked a question in PDF mode.
+    const isPdfMode = activePanel === "pdf" && !!pdfDocId;
+    const setThread = isPdfMode ? setPdfMessages : setMessages;
+
+    setThread((prev) => [...prev, userMsg]);
     setInput("");
-    setActivePanel("chat");
     setIsTyping(true);
 
     let pageContent: string | null = null;
@@ -440,8 +451,6 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
     // which answers ONLY from the indexed PDF and cites page numbers. We
     // bypass /chat entirely (no page_content, no web search) so the answer
     // is grounded in the document the user uploaded.
-    const isPdfMode = !!pdfDocId;
-
     try {
       // Safety net: cap the request so a hung backend (e.g. the LLM never
       // returning) can't leave the spinner spinning forever. 120s is
@@ -497,7 +506,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
         citations,
       };
 
-      setMessages((prev) => [...prev, { ...botMsg, text: "", complete: false }]);
+      setThread((prev) => [...prev, { ...botMsg, text: "", complete: false }]);
       setIsTyping(false);
 
       const charsPerFrame = Math.max(1, Math.ceil(fullText.length / 150));
@@ -506,7 +515,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
         charIndex = Math.min(charIndex + charsPerFrame, fullText.length);
         const partial = fullText.substring(0, charIndex);
         const isComplete = charIndex >= fullText.length;
-        setMessages((prev) =>
+        setThread((prev) =>
           prev.map((m) => (m.id === botMsg.id ? { ...m, text: partial, complete: isComplete } : m)),
         );
         if (isComplete) {
@@ -530,7 +539,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
         time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
 
-      setMessages((prev) => [...prev, botMsg]);
+      setThread((prev) => [...prev, botMsg]);
     } finally {
       setIsTyping(false);
     }
@@ -861,6 +870,70 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                       <i className="fa-regular fa-lightbulb"></i>
                       Your questions about the PDF go in the chat box below.
                     </p>
+
+                    {/* The PDF's own conversation thread, kept separate from
+                        the Chat tab. Renders here once a PDF is loaded so the
+                        user can read the back-and-forth without leaving the
+                        PDF tab. */}
+                    {pdfMessages.length > 0 && (
+                      <div className="ai-pdf-thread">
+                        {pdfMessages.map((m) => (
+                          <div key={m.id} className={`ai-message-row ${m.role}`}>
+                            {m.role === "assistant" && (
+                              <div className="ai-bot-avatar-sm">
+                                <h3 className="fa-solid">✦</h3>
+                              </div>
+                            )}
+                            <div className="ai-message-bubble">
+                              <div className={`ai-message-text ${m.complete ? "complete" : ""}`}>
+                                {m.role === "assistant" ? renderMarkdown(m.text) : m.text}
+                              </div>
+                              {m.citations && m.citations.length > 0 && (
+                                <div className="ai-citations">
+                                  <div className="ai-citations-label">Sources:</div>
+                                  {m.citations.map((c) =>
+                                    c.page != null && !c.url ? (
+                                      <span
+                                        key={c.number}
+                                        className="ai-citation-link"
+                                        title={`${c.title} · page ${c.page}`}
+                                      >
+                                        <span className="ai-citation-num">[{c.number}]</span> {c.title} · p. {c.page}
+                                      </span>
+                                    ) : (
+                                      <a
+                                        key={c.number}
+                                        href={c.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="ai-citation-link"
+                                        title={c.url}
+                                      >
+                                        <span className="ai-citation-num">[{c.number}]</span> {c.title}
+                                      </a>
+                                    ),
+                                  )}
+                                </div>
+                              )}
+                              <span className="ai-message-time">{m.time}</span>
+                            </div>
+                          </div>
+                        ))}
+                        {isTyping && (
+                          <div className="ai-message-row assistant">
+                            <div className="ai-bot-avatar-sm">
+                              <h3 className="fa-solid">✦</h3>
+                            </div>
+                            <div className="ai-message-bubble ai-typing-bubble">
+                              <span className="typing-dot"></span>
+                              <span className="typing-dot"></span>
+                              <span className="typing-dot"></span>
+                            </div>
+                          </div>
+                        )}
+                        <div ref={messagesEndRef} />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

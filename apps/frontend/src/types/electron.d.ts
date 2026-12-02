@@ -34,6 +34,12 @@ export interface IElectronAPI {
   pauseDownload: (id: number) => void;
   /** Cancel an active download. */
   cancelDownload: (id: number) => void;
+  /** Read a local PDF file's bytes (Buffer→ArrayBuffer) for in-app viewing
+   *  and AI text extraction. Used by the in-app PDF viewer. */
+  readPdfBytes: (filePath: string) => Promise<ArrayBuffer>;
+  /** Save drag-and-dropped PDF bytes to a temp file; returns its absolute
+   *  path so the renderer can open it in an in-app tab. */
+  saveDroppedPdf: (name: string, bytes: ArrayBuffer | Uint8Array) => Promise<string>;
 }
 
 declare global {

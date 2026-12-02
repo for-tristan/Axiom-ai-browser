@@ -51,30 +51,24 @@
   display: inline-block;
 }
 
-/* The "Ask AI" button at the left of the home search bar. It replaces the
-   old decorative ✦ glyph so the AI sidebar has an obvious, labeled entry
-   point now that the floating mascot is gone. A filled accent pill so it
-   reads as a button, not as part of the search field. */
+/* The sparkle button at the left of the home search bar. It replaces the
+   old decorative ✦ glyph so the AI sidebar has an obvious entry point now
+   that the floating mascot is gone. Icon-only (a wand/sparkle glyph) so it
+   reads as a control, not as a labeled chip competing with the input. */
 .sparkle-ai-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
   flex-shrink: 0;
+  width: 38px;
   height: 38px;
-  padding: 0 14px;
   border: none;
-  border-radius: 20px;
+  border-radius: 50%;
   background: var(--accent-purple);
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-  font-family: inherit;
+  font-size: 15px;
   cursor: pointer;
   transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
-}
-
-.sparkle-ai-btn i {
-  font-size: 14px;
 }
 
 .sparkle-ai-btn:hover {
@@ -90,9 +84,9 @@
   opacity: 0.85;
 }
 
-/* In dark mode --accent-purple is white; a white pill with white text would
-   be invisible, so give it the same light-pill / dark-text treatment used by
-   the other accent fills (see base.css filled-button overrides). */
+/* In dark mode --accent-purple is white; a white circle with a white icon
+   would be invisible, so give it the same light-pill / dark-text treatment
+   used by the other accent fills (see base.css filled-button overrides). */
 .theme-dark .sparkle-ai-btn {
   background: #e8eaee;
   color: #1a1a1a;
@@ -101,13 +95,6 @@
 .theme-dark .sparkle-ai-btn:hover {
   background: #ffffff;
   box-shadow: 0 6px 18px rgba(255, 255, 255, 0.18);
-}
-
-@media (max-width: 540px) {
-  /* On narrow screens the search input is tight; keep the icon, drop the
-     "Ask AI" label so the button still fits without crowding the field. */
-  .sparkle-ai-label { display: none; }
-  .sparkle-ai-btn { padding: 0 10px; }
 }
 
 .greeting-section p {
