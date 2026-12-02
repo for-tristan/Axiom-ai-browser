@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Tab, StoredTab } from '../types/browser';
+import type { InternalPageId, Tab, StoredTab } from '../types/browser';
 
 const MAX_CLOSED_TABS = 10;
 /** Upper bound on restored tabs, so a corrupted session can't open hundreds of webviews. */
@@ -77,14 +77,30 @@ export function useTabs() {
   function addTab(url = "", title?: string) {
     const newId = nextTabIdRef.current++;
     activeTabIdRef.current = newId;
+    // An axiom:// URL (e.g. "axiom://downloads") is an *internal* page, not a
+    // web page to load. Detect it here so the new tab renders the React page
+    // component instead of a <webview> that tries to fetch the axiom:// URL
+    // (which has no OS handler and shows a blank "get an app" dialog).
+    const internalMatch = url.match(/^axiom:\/\/(settings|history|bookmarks|downloads)$/i);
+    const internalPage = internalMatch
+      ? (internalMatch[1].toLowerCase() as InternalPageId)
+      : undefined;
+    const internalTitle =
+      internalPage === 'settings' ? 'Settings'
+      : internalPage === 'history' ? 'History'
+      : internalPage === 'bookmarks' ? 'Bookmarks'
+      : internalPage === 'downloads' ? 'Downloads'
+      : undefined;
+
     setTabs((currentTabs) => [
       ...currentTabs.map((tab) => ({ ...tab, active: false })),
       {
         id: newId,
-        title: title ?? (url ? hostnameOf(url) : "New Tab"),
+        title: title ?? internalTitle ?? (url ? hostnameOf(url) : "New Tab"),
         active: true,
         url,
-        initialUrl: url || undefined,
+        initialUrl: internalPage ? undefined : url || undefined,
+        internalPage,
       },
     ]);
   }

@@ -550,8 +550,13 @@ function App() {
 
       <div className="browser-body">
         <div className="browser-content">
-          <section className={`webview-host ${activeTab?.initialUrl ? "visible" : ""}`}>
-            {tabs.filter(t => t.initialUrl).map(tab => (
+          {/* A tab shows its webview only when it has a real initialUrl AND is
+              not an internal axiom:// page. Internal pages render the React
+              page component below instead, so the webview must be hidden to
+              avoid loading axiom:// into a <webview> (no OS handler → blank). */}
+          {(() => { const showWebview = Boolean(activeTab?.initialUrl && !activeTab?.internalPage); return (
+          <section className={`webview-host ${showWebview ? "visible" : ""}`}>
+            {tabs.filter(t => t.initialUrl && !t.internalPage).map(tab => (
               <webview
                 key={tab.id}
                 ref={getWebviewRef(tab.id, tab.initialUrl!)}
@@ -569,6 +574,7 @@ function App() {
               </div>
             )}
           </section>
+          ); })()}
 
           {/* Internal axiom:// pages — rendered in the tab content area
               instead of a webview. Each is gated by the active tab's
