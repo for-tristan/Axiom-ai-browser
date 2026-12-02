@@ -276,8 +276,9 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onKeyDown={handleInputKeyDown}
           placeholder="Search or enter address"
         />
-        {/* Only offer page-aware "Ask AI" when a real page is open. On a
-            new tab the floating mascot remains the way to start a chat. */}
+        {/* Page-aware "Ask AI" is only offered when a real page is open. On a
+            new tab the "Ask AI" sparkle button in the search bar opens the
+            AI chat sidebar instead. */}
         {activeTab?.url && (
           <button
             type="button"

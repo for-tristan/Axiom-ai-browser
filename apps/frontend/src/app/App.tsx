@@ -634,7 +634,17 @@ function App() {
                 <h1>{greeting} <span className="sparkle-symbol">✦</span></h1>
               </div>
               <form className="search-bar" onSubmit={(e) => { e.preventDefault(); navigateTo(query); }}>
-                <h2 className="sparkle-symbol-search">✦</h2>
+                <button
+                  type="button"
+                  className={`sparkle-ai-btn ${aiOpen ? "active" : ""}`}
+                  onClick={() => setAiOpen(true)}
+                  title="Ask Axiom AI"
+                  aria-label="Ask Axiom AI"
+                  aria-pressed={aiOpen}
+                >
+                  <i className="fa-solid fa-wand-magic-sparkles"></i>
+                  <span className="sparkle-ai-label">Ask AI</span>
+                </button>
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask anything or search the web..." />
                 <button type="submit" className="icon-button submit-btn"><i className="fa-solid fa-arrow-right"></i></button>
               </form>

@@ -39,11 +39,7 @@ type NoteItem = {
 
 const API_URL = "http://localhost:8000";
 
-export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPageContent }: AIChatProps) {
-  const fabRef = useRef<HTMLButtonElement>(null);
-  const headRef = useRef<HTMLDivElement>(null);
-  const eyeLeftRef = useRef<HTMLSpanElement>(null);
-  const eyeRightRef = useRef<HTMLSpanElement>(null);
+export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent }: AIChatProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
 
@@ -345,42 +341,6 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
         : "AI chat";
 
   useEffect(() => {
-    if (isOpen) return;
-
-    const track = (x: number, y: number) => {
-      const fab = fabRef.current;
-      const head = headRef.current;
-      if (!fab || !head) return;
-
-      const rect = fab.getBoundingClientRect();
-      const dx = x - (rect.left + rect.width / 2);
-      const dy = y - (rect.top + rect.height / 2);
-      const distance = Math.hypot(dx, dy) || 1;
-      const ux = dx / distance;
-      const uy = dy / distance;
-      const amount = Math.min(1, distance / 320);
-
-      head.style.transform = `perspective(200px) rotateY(${ux * amount * 24}deg) rotateX(${-uy * amount * 20}deg)`;
-      const eyeOffset = `${ux * 3.5}px, ${uy * 2.8}px`;
-      if (eyeLeftRef.current) eyeLeftRef.current.style.transform = `translate(${eyeOffset})`;
-      if (eyeRightRef.current) eyeRightRef.current.style.transform = `translate(${eyeOffset})`;
-    };
-
-    const onMouseMove = (e: MouseEvent) => track(e.clientX, e.clientY);
-    const onTouchMove = (e: TouchEvent) => {
-      const t = e.touches[0];
-      if (t) track(t.clientX, t.clientY);
-    };
-
-    document.addEventListener("mousemove", onMouseMove);
-    document.addEventListener("touchmove", onTouchMove, { passive: true });
-    return () => {
-      document.removeEventListener("mousemove", onMouseMove);
-      document.removeEventListener("touchmove", onTouchMove);
-    };
-  }, [isOpen]);
-
-  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
@@ -578,41 +538,9 @@ export function AIChat({ isOpen, onClose, onOpen, activeUrl, activeTitle, getPag
 
   return (
     <>
-      {!isOpen && (
-        <button
-          ref={fabRef}
-          className="ai-mascot-fab"
-          onClick={onOpen}
-          type="button"
-          aria-label="Open Axiom AI Copilot"
-          title="Open Axiom AI Copilot"
-        >
-          <div className="ai-mascot-figure">
-            <div className="ai-bot-antenna">
-              <span className="antenna-stem"></span>
-              <span className="antenna-beacon"></span>
-            </div>
-
-            <div className="ai-bot-head" ref={headRef}>
-              <span className="bot-ear bot-ear-left"></span>
-              <span className="bot-ear bot-ear-right"></span>
-
-              <div className="bot-visor">
-                <div className="visor-reflection"></div>
-                <div className="bot-eyes-wrapper">
-                  <span className="bot-eye bot-eye-left" ref={eyeLeftRef}>
-                    <i className="eye-pupil"></i>
-                  </span>
-                  <span className="bot-eye bot-eye-right" ref={eyeRightRef}>
-                    <i className="eye-pupil"></i>
-                  </span>
-                </div>
-                <div className="bot-mouth"></div>
-              </div>
-            </div>
-          </div>
-        </button>
-      )}
+      {/* The floating robot mascot FAB was removed. The AI chat sidebar is
+          now opened from the search-bar sparkle button on the home page and
+          from the "Ask AI" button in the navigation bar. */}
 
       <aside
         ref={sidebarRef}
