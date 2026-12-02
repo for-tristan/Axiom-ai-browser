@@ -428,6 +428,7 @@ function App() {
     tabs,
     activeTab,
     activeTabId,
+    openInternalPage,
   });
   useEffect(() => {
     shortcutsRef.current = {
@@ -440,6 +441,7 @@ function App() {
       tabs,
       activeTab,
       activeTabId,
+      openInternalPage,
     };
   });
 
@@ -454,10 +456,10 @@ function App() {
       if (mod && key === "w") { event.preventDefault(); if (s.activeTab && s.tabs.length > 1) s.closeTab(s.activeTab.id); return; }
       if (mod && event.shiftKey && key === "d") { event.preventDefault(); if (s.activeTab) s.duplicateTab(s.activeTab.id); return; }
       if (mod && key === "l") { event.preventDefault(); addressInputRef.current?.focus(); addressInputRef.current?.select(); return; }
-      if (mod && key === "h") { event.preventDefault(); setIsHistoryOpen(h => !h); return; }
-      if (mod && key === "b") { event.preventDefault(); setIsBookmarksOpen(b => !b); return; }
-      if (mod && key === "j") { event.preventDefault(); setIsDownloadsOpen(d => !d); return; }
-      if (mod && key === ",") { event.preventDefault(); setIsSettingsOpen(s2 => !s2); return; }
+      if (mod && key === "h") { event.preventDefault(); s.openInternalPage("history"); return; }
+      if (mod && key === "b") { event.preventDefault(); s.openInternalPage("bookmarks"); return; }
+      if (mod && key === "j") { event.preventDefault(); s.openInternalPage("downloads"); return; }
+      if (mod && key === ",") { event.preventDefault(); s.openInternalPage("settings"); return; }
       if ((mod && key === "r") || event.key === "F5") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.reload(); return; }
       if (mod && event.key === "Tab") { event.preventDefault(); s.stepTab(event.shiftKey ? -1 : 1); return; }
       if (mod && /^[1-9]$/.test(event.key)) {
@@ -536,6 +538,7 @@ function App() {
         onAddressSearch={(text) => navigateTo(text ?? addressQuery)}
         setAddressQuery={setAddressQuery}
         setAiOpen={setAiOpen}
+        onToggleBookmark={() => toggleBookmark(activeTab?.title || activeTab?.url || '', activeTab?.url || '', activeTab?.favicon)}
         onOpenBookmarks={() => openInternalPage("bookmarks")}
         onOpenHistory={() => openInternalPage("history")}
         onOpenSettings={() => openInternalPage("settings")}
@@ -602,15 +605,13 @@ function App() {
               entries={historyEntries}
               onOpen={(url: string) => navigateTo(url)}
               onRemove={removeHistoryEntries}
-              onOpenSettings={() => openInternalPage("settings")}
+              onClearAll={clearHistory}
             />
           )}
 
           {activeTab?.internalPage === "downloads" && (
             <DownloadsPanel
-              isOpen={true}
               downloads={downloads}
-              onClose={() => openInternalPage("settings")}
               onRemove={removeDownload}
               onClearCompleted={clearCompletedDownloads}
               onPause={pauseDownload}
@@ -737,16 +738,9 @@ function App() {
           onAddBookmark={addBookmark}
         />
 
-        {/* History & Personalization Overlay */}
-        {isHistoryOpen && (
-          <HistoryPage
-            entries={historyEntries}
-            onOpen={(url) => { navigateTo(url); setIsHistoryOpen(false); }}
-            onRemove={removeHistoryEntries}
-            onOpenSettings={() => { setIsHistoryOpen(false); setIsSettingsOpen(true); }}
-            onClose={() => setIsHistoryOpen(false)}
-          />
-        )}
+        {/* History & Personalization Overlay — now an in-tab page
+            (axiom://history) opened via the 3-dot menu / Ctrl+H, so the
+            old modal overlay render is gone. */}
 
         {/* Settings Modal */}
         <SettingsModal
@@ -761,24 +755,15 @@ function App() {
           historyCount={historyEntries.length}
           bookmarksCount={bookmarks.length}
           onClearHistory={clearHistory}
-          onOpenHistory={() => { setIsSettingsOpen(false); setIsHistoryOpen(true); }}
-          onOpenBookmarks={() => { setIsSettingsOpen(false); setIsBookmarksOpen(true); }}
+          onOpenHistory={() => { setIsSettingsOpen(false); openInternalPage("history"); }}
+          onOpenBookmarks={() => { setIsSettingsOpen(false); openInternalPage("bookmarks"); }}
           searchEngineId={searchEngineId}
           onSearchEngineChange={setSearchEngineId}
         />
 
-        {/* Downloads Panel */}
-        <DownloadsPanel
-          isOpen={isDownloadsOpen}
-          downloads={downloads}
-          onClose={() => setIsDownloadsOpen(false)}
-          onRemove={removeDownload}
-          onClearCompleted={clearCompletedDownloads}
-          onPause={pauseDownload}
-          onCancel={cancelDownload}
-          onOpenFile={openDownloadedFile}
-          onShowInFolder={showDownloadedInFolder}
-        />
+        {/* Downloads Panel — now an in-tab page (axiom://downloads)
+            opened via the 3-dot menu / Ctrl+J, so the old modal overlay
+            render is gone. */}
       </div>
     </div>
   );

@@ -26,6 +26,7 @@ interface NavigationBarProps {
   onAddressSearch: (text?: string) => void;
   setAddressQuery: (query: string) => void;
   setAiOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  onToggleBookmark: () => void;
   onOpenBookmarks: () => void;
   onOpenHistory: () => void;
   onOpenSettings: () => void;
@@ -52,6 +53,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onAddressSearch,
   setAddressQuery,
   setAiOpen,
+  onToggleBookmark,
   onOpenBookmarks,
   onOpenHistory,
   onOpenSettings,
@@ -62,6 +64,35 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [webSuggestions, setWebSuggestions] = useState<SearchSuggestion[]>([]);
+
+  // 3-dot "more" dropdown menu state.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement>(null);
+
+  // Close the more-menu on outside click / Escape (mirrors the
+  // suggestions-dropdown handler below, kept separate for clarity).
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleOutsideClick = (e: globalThis.MouseEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [menuOpen]);
+
+  const selectMenuItem = (action: () => void) => {
+    setMenuOpen(false);
+    action();
+  };
 
   // Live autocomplete, debounced. It is fetched by the Electron main process
   // (see main.js) because a renderer fetch to Google's suggestion endpoint
@@ -313,14 +344,18 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
       </form>
 
       <div className="browser-tools">
-        {/* Bookmarks Button */}
+        {/* Bookmark this page — toggles a bookmark on the current page.
+            It does NOT open the Bookmarks page (that's in the 3-dot menu
+            below); the star's only job is save/un-save the current URL. */}
         <button
+          type="button"
           className={`tool-btn ${isCurrentBookmarked ? "bookmarked-active" : ""}`}
-          title="Bookmarks (Save / View Bookmarks)"
-          aria-label="Bookmarks"
-          onClick={onOpenBookmarks}
+          title={isCurrentBookmarked ? "Bookmarked (Click to remove)" : "Bookmark this page"}
+          aria-label="Bookmark this page"
+          aria-pressed={isCurrentBookmarked}
+          onClick={onToggleBookmark}
         >
-          <i className={isCurrentBookmarked ? "fa-solid fa-star text-gold" : "fa-regular fa-star"}></i>
+          <i className={isCurrentBookmarked ? "fa-solid fa-star text-gold" : "fa-regular fa-star"} aria-hidden="true"></i>
         </button>
 
         {/* History Button */}
@@ -346,15 +381,65 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           )}
         </button>
 
-        {/* Settings Button */}
-        <button
-          className="tool-btn"
-          title="Settings (Dark mode, themes, wallpaper, privacy)"
-          aria-label="Settings"
-          onClick={onOpenSettings}
-        >
-          <i className="fa-solid fa-gear"></i>
-        </button>
+        {/* 3-dot "more" menu: History / Bookmarks / Downloads / Settings */}
+        <div className="more-menu-wrapper" ref={menuContainerRef}>
+          <button
+            type="button"
+            className={`tool-btn ${menuOpen ? "active" : ""}`}
+            title="More options"
+            aria-label="More options"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            <i className="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>
+          </button>
+
+          {menuOpen && (
+            <div className="more-dropdown-menu" role="menu">
+              <button
+                type="button"
+                className="more-menu-item"
+                role="menuitem"
+                onClick={() => selectMenuItem(onOpenHistory)}
+              >
+                <i className="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+                <span>History</span>
+              </button>
+
+              <button
+                type="button"
+                className="more-menu-item"
+                role="menuitem"
+                onClick={() => selectMenuItem(onOpenBookmarks)}
+              >
+                <i className="fa-regular fa-bookmark" aria-hidden="true"></i>
+                <span>Bookmarks</span>
+              </button>
+
+              <button
+                type="button"
+                className="more-menu-item"
+                role="menuitem"
+                onClick={() => selectMenuItem(onOpenDownloads)}
+              >
+                <i className="fa-solid fa-download" aria-hidden="true"></i>
+                <span>Downloads</span>
+              </button>
+
+              <div className="more-menu-divider" />
+
+              <button
+                type="button"
+                className="more-menu-item"
+                role="menuitem"
+                onClick={() => selectMenuItem(onOpenSettings)}
+              >
+                <i className="fa-solid fa-gear" aria-hidden="true"></i>
+                <span>Settings</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

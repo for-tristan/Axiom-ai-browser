@@ -91,6 +91,16 @@
   font-weight: 600;
 }
 
+/* In dark mode --accent-purple becomes white (the theme uses it for
+   sparkle/glow accents) and --accent-light is a faint white wash, so
+   "white text on faint-white" reads as invisible. Give the active nav
+   item a solid light surface with dark text instead. */
+.theme-dark .settings-nav-btn.active {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
 .settings-content {
   flex: 1;
   display: flex;
@@ -215,6 +225,14 @@
 .mode-choice-btn.active {
   background: var(--accent-purple);
   color: #ffffff;
+}
+
+/* Same as the nav buttons: in dark mode --accent-purple becomes white,
+   so "white text on white" is invisible. Use a light pill with dark text
+   so the active mode reads clearly. */
+.theme-dark .mode-choice-btn.active {
+  background: #ffffff;
+  color: #15171a;
 }
 
 .settings-group h4 {
