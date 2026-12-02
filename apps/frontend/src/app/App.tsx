@@ -707,7 +707,7 @@ function App() {
                   aria-label="Ask Axiom AI"
                   aria-pressed={aiOpen}
                 >
-                  <i className="fa-solid fa-wand-magic-sparkles"></i>
+                  <h3 className="">✦</h3>
                 </button>
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask anything or search the web..." />
                 <button type="submit" className="icon-button submit-btn"><i className="fa-solid fa-arrow-right"></i></button>
