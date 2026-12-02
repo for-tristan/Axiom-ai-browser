@@ -53,7 +53,7 @@ html.theme-dark {
   --bg: #15171a;
   --border: rgba(255, 255, 255, 0.08);
   --text-main: #e6e8ec;
-  --text-muted: #9a9ea6;
+  --text-muted: #b4b9c4;
   --tab-bar-bg: #1f2024;
   --surface: color-mix(in srgb, var(--tab-bar-bg) 45%, rgba(255, 255, 255, 0.04));
   --surface-hover: color-mix(in srgb, var(--tab-bar-bg) 30%, rgba(255, 255, 255, 0.06));
@@ -198,4 +198,22 @@ html.theme-dark .add-tab-badge,
 html.theme-dark .tab-count-badge {
   background: #e8eaee;
   color: #1a1a1a;
+}
+
+/* ── .internal-page-route ──────────────────────────────────────────────
+   The small "axiom://settings" / "axiom://downloads" / "axiom://history" /
+   "axiom://bookmarks" label shown above the title on every internal page.
+   It was originally defined only inside SettingsPage.css, so on the
+   Bookmarks / History / Downloads pages (which never import that file) it
+   ended up unstyled and inherited an inconsistent color. Defined here as
+   a global rule so it renders identically on all four internal pages.
+   In dark mode --accent-purple is white, which would make this small label
+   too bright; use the muted token instead for a calmer, readable label. */
+.internal-page-route {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+  letter-spacing: 0.2px;
 }

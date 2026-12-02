@@ -153,6 +153,21 @@
   font-weight: 600;
 }
 
+/* In dark mode --accent-purple is white, so a "purple" filled button would be
+   white-on-white and invisible. Give these filled buttons the same
+   light-pill / dark-text treatment used by the other accent fills in
+   base.css (add-tab-badge, modal-save, etc.) so their label stays legible. */
+.theme-dark .add-bm-primary-btn,
+.theme-dark .save-bm-btn {
+  background: #e8eaee;
+  color: #1a1a1a;
+}
+
+.theme-dark .add-bm-primary-btn:hover,
+.theme-dark .save-bm-btn:hover {
+  background: #ffffff;
+}
+
 .bookmarks-page-list {
   flex: 1;
   display: flex;
