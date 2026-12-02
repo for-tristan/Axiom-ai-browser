@@ -256,8 +256,10 @@
 
 /* Tabs shrink like a real browser when the strip fills up: titles ellipsize
    first, then the tab keeps just the favicon. The active tab stays a little
-   wider so its title + close button always fit. */
-.tab-item.active { min-width: 92px; }
+   wider so its title + close button always fit, and grows a touch faster
+   than its neighbours when there is spare horizontal space (so the active
+   page's title is preferred for display). */
+.tab-item.active { min-width: 92px; flex-grow: 1.2; }
 
 /* ── Tab context menu (right-click on a tab) ──────────────────────────
    Fixed-positioned and rendered as a sibling of .tabs-container (which

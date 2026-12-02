@@ -6,7 +6,9 @@ import { NavigationBar } from "../components/layout/NavigationBar";
 import { ShortcutsGrid } from "../components/search/ShortcutsGrid";
 import { HistoryPage } from "../components/history/HistoryPage";
 import { BookmarksModal } from "../components/bookmarks/BookmarksModal";
+import { BookmarksPage } from "../components/bookmarks/BookmarksPage";
 import { SettingsModal } from "../components/settings/SettingsModal";
+import { SettingsPage } from "../components/settings/SettingsPage";
 import { DownloadsPanel } from "../components/downloads/DownloadsPanel";
 import { useTabs } from "../hooks/useTabs";
 import { useShortcuts } from "../hooks/useShortcuts";
@@ -15,12 +17,23 @@ import { useHistory } from "../hooks/useHistory";
 import { useBookmarks } from "../hooks/useBookmarks";
 import { useDownloads } from "../hooks/useDownloads";
 import { useSearchEngine, buildSearchUrl } from "../hooks/useSearchEngine";
+import type { InternalPageId } from "../types/browser";
 import {
   parseShortcutMessage, WEBVIEW_SHORTCUTS_SCRIPT,
 } from "../features/webviewShortcuts";
 import "./App.css";
 
 const AI_OPEN_KEY = "axiom-ai-open";
+
+// Internal browser pages are addressed as axiom:// pages (axiom://settings,
+// axiom://history, …). They render inside the tab content area instead of a
+// webview. A tab in this state has `internalPage` set and no `initialUrl`.
+const INTERNAL_PAGE_META: Record<InternalPageId, { title: string; url: string }> = {
+  settings: { title: "Settings", url: "axiom://settings" },
+  history: { title: "History", url: "axiom://history" },
+  bookmarks: { title: "Bookmarks", url: "axiom://bookmarks" },
+  downloads: { title: "Downloads", url: "axiom://downloads" },
+};
 
 // Injected into every webview on dom-ready: hide the page's scrollbars so
 // loaded sites don't show the browser scrollbar gutter. Scrolling still
@@ -335,18 +348,56 @@ function App() {
     };
   }
 
+  // Open an internal axiom:// page (Settings / History / Bookmarks / Downloads)
+  // as the active tab's content. If the current tab is blank or already shows
+  // an internal page, reuse it; otherwise open a new tab. This keeps the tab
+  // strip tidy instead of stacking a new tab every time the user opens Settings.
+  function openInternalPage(page: InternalPageId) {
+    const meta = INTERNAL_PAGE_META[page];
+    if (!activeTab) {
+      addTab(meta.url, meta.title);
+      setAddressQuery(meta.url);
+      return;
+    }
+    const isBlankOrInternal = !activeTab.initialUrl || Boolean(activeTab.internalPage);
+    if (isBlankOrInternal) {
+      updateTab(activeTab.id, {
+        title: meta.title,
+        url: meta.url,
+        internalPage: page,
+        initialUrl: undefined,
+        error: undefined,
+        loading: false,
+      });
+      setAddressQuery(meta.url);
+    } else {
+      addTab(meta.url, meta.title);
+      setAddressQuery(meta.url);
+    }
+  }
+
   function navigateTo(text: string) {
     const url = getSearchUrl(text);
     if (!url || !activeTab) return;
 
+    // Typing an axiom:// address (e.g. "axiom://history") opens the matching
+    // internal page instead of a webview.
+    const internalMatch = url.match(/^axiom:\/\/(settings|history|bookmarks|downloads)$/i);
+    if (internalMatch) {
+      openInternalPage(internalMatch[1].toLowerCase() as InternalPageId);
+      setQuery("");
+      return;
+    }
+
     const activeId = activeTab.id;
     const currentWebview = webviewRefs.current.get(activeId);
     const title = hostnameOf(url);
-    
+
     updateTab(activeId, {
       title: activeTab.initialUrl ? activeTab.title : title,
       url,
       initialUrl: activeTab.initialUrl ?? url,
+      internalPage: undefined,
       error: undefined,
     });
 
@@ -485,10 +536,10 @@ function App() {
         onAddressSearch={(text) => navigateTo(text ?? addressQuery)}
         setAddressQuery={setAddressQuery}
         setAiOpen={setAiOpen}
-        onOpenBookmarks={() => setIsBookmarksOpen(true)}
-        onOpenHistory={() => setIsHistoryOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenDownloads={() => setIsDownloadsOpen(true)}
+        onOpenBookmarks={() => openInternalPage("bookmarks")}
+        onOpenHistory={() => openInternalPage("history")}
+        onOpenSettings={() => openInternalPage("settings")}
+        onOpenDownloads={() => openInternalPage("downloads")}
         downloadsActiveCount={downloadsActiveCount}
       />
 
@@ -516,7 +567,60 @@ function App() {
             )}
           </section>
 
-          {!activeTab?.initialUrl && (
+          {/* Internal axiom:// pages — rendered in the tab content area
+              instead of a webview. Each is gated by the active tab's
+              internalPage field, set by openInternalPage(). */}
+          {activeTab?.internalPage === "settings" && (
+            <SettingsPage
+              isDark={isDark}
+              onToggleDarkMode={() => setThemeMode(isDark ? "light" : "dark")}
+              bgImage={bgImage}
+              previewBackground={bgImage ? `url(${bgImage})` : isDark ? "#1f2024" : "#f3f4f7"}
+              onBgChange={handleBackgroundChange}
+              onResetBackground={resetBackground}
+              historyCount={historyEntries.length}
+              bookmarksCount={bookmarks.length}
+              onClearHistory={clearHistory}
+              onOpenHistory={() => openInternalPage("history")}
+              onOpenBookmarks={() => openInternalPage("bookmarks")}
+              searchEngineId={searchEngineId}
+              onSearchEngineChange={setSearchEngineId}
+            />
+          )}
+
+          {activeTab?.internalPage === "bookmarks" && (
+            <BookmarksPage
+              bookmarks={bookmarks}
+              onNavigate={(url: string) => navigateTo(url)}
+              onRemoveBookmark={removeBookmark}
+              onAddBookmark={addBookmark}
+            />
+          )}
+
+          {activeTab?.internalPage === "history" && (
+            <HistoryPage
+              entries={historyEntries}
+              onOpen={(url: string) => navigateTo(url)}
+              onRemove={removeHistoryEntries}
+              onOpenSettings={() => openInternalPage("settings")}
+            />
+          )}
+
+          {activeTab?.internalPage === "downloads" && (
+            <DownloadsPanel
+              isOpen={true}
+              downloads={downloads}
+              onClose={() => openInternalPage("settings")}
+              onRemove={removeDownload}
+              onClearCompleted={clearCompletedDownloads}
+              onPause={pauseDownload}
+              onCancel={cancelDownload}
+              onOpenFile={openDownloadedFile}
+              onShowInFolder={showDownloadedInFolder}
+            />
+          )}
+
+          {!activeTab?.initialUrl && !activeTab?.internalPage && (
             <main className="main-content">
               <div className="landscape-bg"></div>
               <div className="greeting-section">

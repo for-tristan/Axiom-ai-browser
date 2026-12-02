@@ -7,12 +7,17 @@ export interface Shortcut {
   builtin?: boolean;
 }
 
+/** Internal browser pages rendered in place of a webview (axiom://...). */
+export type InternalPageId = "settings" | "history" | "bookmarks" | "downloads";
+
 export interface Tab {
   id: number;
   title: string;
   active: boolean;
   url: string;
   initialUrl?: string;
+  /** When set, the tab shows an internal page (Bookmarks/History/...) instead of a webview. */
+  internalPage?: InternalPageId;
   favicon?: string;
   loading?: boolean;
   error?: string;

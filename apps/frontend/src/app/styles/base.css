@@ -112,7 +112,7 @@ html, body, #root {
    adds .bg-dark for dark photos, so the text picks a readable color plus a
    soft halo instead of sitting inside a visible box. */
 .browser-window.has-bg .greeting-section h1 {
-  color: #1a202c;
+  color: #1a1c1f;
   text-shadow: 0 1px 10px rgba(255, 255, 255, 0.95), 0 1px 2px rgba(255, 255, 255, 0.75);
 }
 
@@ -122,7 +122,7 @@ html, body, #root {
 }
 
 .browser-window.has-bg .shortcut-item {
-  color: #1a202c;
+  color: #1a1c1f;
   text-shadow: 0 1px 6px rgba(255, 255, 255, 0.9);
 }
 
@@ -189,7 +189,7 @@ html.theme-dark .ai-pdf-chip-solid:hover {
    bubble by using a slightly lighter neutral (not the bright accent). */
 html.theme-dark .ai-message-row.user .ai-message-bubble {
   background: #3a3d44;
-  color: #f1f5f9;
+  color: #e6e8ec;
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
