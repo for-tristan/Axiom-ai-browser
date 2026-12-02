@@ -1161,10 +1161,11 @@ html.theme-dark .ai-bot-avatar-sm h3 {
   flex-direction: column;
   gap: 12px;
   padding: 4px 2px 0 0;
-  /* The PDF page never scrolls internally: it lives inside the scrollable
-     content-body, and clamping overflow here stops the momentary scrollbar
-     flash that appears when the empty dropzone swaps to the loaded card. */
-  overflow: hidden;
+  /* The PDF page scrolls internally so the chat thread (which can grow much
+     taller than the sidebar) stays scrollable. overflow:auto + min-height:0
+     make this a proper scroll container; the file card + suggestions stay
+     visible at the top while the thread scrolls beneath them. */
+  overflow-y: auto;
 }
 
 /* Empty state: large drop / click zone */
@@ -1435,12 +1436,14 @@ html.theme-dark .ai-bot-avatar-sm h3 {
    strip the scrollbar in both Chromium (::-webkit-scrollbar) and Firefox
    (scrollbar-width: none). Scrolling still works via wheel/trackpad/touch. */
 .ai-content-body,
+.ai-pdf-page,
 .ai-notes-rail-list,
 .ai-notes-reader {
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* IE/Edge legacy */
 }
 .ai-content-body::-webkit-scrollbar,
+.ai-pdf-page::-webkit-scrollbar,
 .ai-notes-rail-list::-webkit-scrollbar,
 .ai-notes-reader::-webkit-scrollbar {
   width: 0;

@@ -112,7 +112,10 @@
   width: 100%;
   max-width: 580px;
   height: 54px;
-  padding: 0 6px 0 18px;
+  /* Match the right padding (6px) on the left so the sparkle button tucks to
+     the left edge of the bar, symmetric with the submit button on the right.
+     The 10px flex gap still keeps the input text off the button. */
+  padding: 0 6px;
   background: var(--surface-active);
   border: 1px solid var(--border);
   border-radius: 27px;
