@@ -1,29 +1,30 @@
 name: axiom_browser
-description: Axiom Browser - Flutter port of the Axiom AI browser start page.
+description: "Axiom Browser — mobile shell for the latest Axiom AI browser UI. Hosts the React browser bundle in a WebView and overlays native per-tab WebViews via a JS bridge."
 publish_to: "none"
-version: 1.0.0+1
+version: 2.0.0+1
 
 environment:
-  sdk: ">=3.3.0 <4.0.0"
+  # Targets Flutter 3.35+ (Dart 3.9). Build with the latest stable Flutter
+  # in Android Studio (Flamingo / Ladybug or newer).
+  sdk: ">=3.9.0 <4.0.0"
 
 dependencies:
   flutter:
     sdk: flutter
-  http: ^1.2.0
-  url_launcher: ^6.3.0
-  speech_to_text: ^7.0.0
-  font_awesome_flutter: ^11.0.0
+  # The only runtime dependency: hosts the React browser UI and the per-site
+  # native WebViews. The browser chrome, AI assistant, notes, PDF, settings,
+  # history and bookmarks are all rendered by the React bundle.
   webview_flutter: ^4.14.1
-  shared_preferences: ^2.5.6
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: ^5.0.0
 
 flutter:
   uses-material-design: true
 
   assets:
-    - assets/public/image1.jpg
+    # The single-file React bundle (built by `npm run build` in assets/).
     - assets/web/
+    - assets/public/image1.jpg

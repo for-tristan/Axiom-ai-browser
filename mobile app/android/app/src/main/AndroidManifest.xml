@@ -1,10 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- The browser loads real websites in per-tab native WebViews and the
+         React bundle talks to the AI backend over HTTP, so network access
+         is required. Cleartext is allowed so the app can reach a local
+         `http://localhost:8000` dev backend (production should use HTTPS). -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
-     <uses-permission android:name="andriod.permission.INTERNET" />
     <application
-        android:label="axiom_browser"
+        android:label="Axiom Browser"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
@@ -49,9 +51,6 @@
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="https"/>
-        </intent>
-        <intent>
-            <action android:name="android.speech.RecognitionService"/>
         </intent>
     </queries>
 </manifest>

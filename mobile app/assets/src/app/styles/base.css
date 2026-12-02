@@ -4,26 +4,83 @@
    dark-theme.css. */
 
 :root {
-  --bg-gradient: linear-gradient(180deg, #dce4f7 0%, #e2e8f8 40%, #e0d7f3 70%, #d8cdf0 100%);
-  --border: rgba(255, 255, 255, 0.6);
+  /* Plain light mode — solid surface colors, no gradients or color shifts.
+     --bg is the browser-window background; --tab-bar-bg is the tab strip /
+     nav bar / native window-controls color (set at runtime by useTheme). */
+  --bg: #edeff3;
+  --border: rgba(15, 23, 42, 0.08);
   --text-main: #2d3748;
   --text-muted: #718096;
   --accent-purple: #7c5cfc;
   --accent-light: #ece7fe;
   --radius: 16px;
-  /* Theme-dynamic colors — --tab-bar-bg and --accent-glow are set at
-     runtime by useTheme() via documentElement.style.setProperty.
-     The surface variables are derived from --tab-bar-bg via color-mix
-     so they automatically pick up the active theme's tint: each
-     surface is a blend of the theme color and white, giving the
-     address bar, active tab, and search bar a subtle theme-colored
-     tint instead of flat gray/white. */
-  --tab-bar-bg: #dce4f7;
-  --accent-glow: #7c5cfc;
+  --tab-bar-bg: #d3d6db;
+  /* Surface tokens — derived from --tab-bar-bg so the address bar, active
+     tab and search bar get a subtle tint of the strip color. These are
+     plain neutrals now (no per-theme color). */
   --surface: color-mix(in srgb, var(--tab-bar-bg) 35%, rgba(255, 255, 255, 0.6));
   --surface-hover: color-mix(in srgb, var(--tab-bar-bg) 25%, rgba(255, 255, 255, 0.8));
   --surface-active: color-mix(in srgb, var(--tab-bar-bg) 15%, rgba(255, 255, 255, 0.96));
   --surface-color: color-mix(in srgb, var(--tab-bar-bg) 40%, rgba(255, 255, 255, 0.45));
+
+  /* Top-chrome palette. The strip keeps the neutral tab-bar color while the
+     toolbar and the active tab share one light tint so they weld together. */
+  --chrome-bg: color-mix(in srgb, var(--tab-bar-bg) 16%, #ffffff);
+  --chrome-strip: var(--tab-bar-bg);
+  --chrome-surface: color-mix(in srgb, var(--tab-bar-bg) 34%, #ffffff);
+  --chrome-hover: color-mix(in srgb, var(--tab-bar-bg) 52%, #ffffff);
+  --chrome-border: rgba(45, 55, 72, 0.12);
+  --chrome-fg: var(--text-main);
+  --chrome-muted: var(--text-muted);
+
+  /* Assistant panel defaults — follow the light/dark mode (no site color). */
+  --ai-bg: rgba(255, 255, 255, 0.9);
+  --ai-surface: #ffffff;
+  --ai-subtle: rgba(15, 23, 42, 0.03);
+  --ai-hover: rgba(15, 23, 42, 0.06);
+  --ai-border: rgba(15, 23, 42, 0.1);
+  --ai-fg: var(--text-main);
+  --ai-muted: var(--text-muted);
+  --ai-shadow: 0 10px 35px rgba(0, 0, 0, 0.06);
+}
+
+/* ── Dark mode ──────────────────────────────────────────────────────────
+   Applied to <html> as .theme-dark by useTheme(). Grayish-black surfaces
+   (not pure black) so the tab strip still reads as a surface. No gradients.
+   The accent (sparkles, focus rings, glows, icons) becomes white instead of
+   purple in dark mode — purple is kept for light mode only. */
+html.theme-dark {
+  --bg: #15171a;
+  --border: rgba(255, 255, 255, 0.08);
+  --text-main: #e6e8ec;
+  --text-muted: #b4b9c4;
+  --tab-bar-bg: #1f2024;
+  --surface: color-mix(in srgb, var(--tab-bar-bg) 45%, rgba(255, 255, 255, 0.04));
+  --surface-hover: color-mix(in srgb, var(--tab-bar-bg) 30%, rgba(255, 255, 255, 0.06));
+  --surface-active: color-mix(in srgb, var(--tab-bar-bg) 60%, rgba(255, 255, 255, 0.03));
+  --surface-color: color-mix(in srgb, var(--tab-bar-bg) 50%, rgba(255, 255, 255, 0.04));
+  --chrome-bg: color-mix(in srgb, var(--tab-bar-bg) 50%, #2a2c31);
+  --chrome-strip: var(--tab-bar-bg);
+  --chrome-surface: color-mix(in srgb, var(--tab-bar-bg) 40%, #2a2c31);
+  --chrome-hover: color-mix(in srgb, var(--tab-bar-bg) 30%, #3a3d44);
+  --chrome-border: rgba(255, 255, 255, 0.08);
+  --chrome-fg: var(--text-main);
+  --chrome-muted: var(--text-muted);
+  /* Accent is white in dark mode (was purple). Filled accent buttons get a
+     separate light-surface treatment via .theme-dark overrides so their text
+     stays legible (see the filled-button overrides at the bottom of this
+     file). */
+  --accent-purple: #ffffff;
+  --accent-light: rgba(255, 255, 255, 0.12);
+  --accent-glow: rgba(255, 255, 255, 0.45);
+  --ai-bg: rgba(20, 22, 25, 0.9);
+  --ai-surface: #1e2024;
+  --ai-subtle: rgba(255, 255, 255, 0.05);
+  --ai-hover: rgba(255, 255, 255, 0.08);
+  --ai-border: rgba(255, 255, 255, 0.1);
+  --ai-fg: var(--text-main);
+  --ai-muted: var(--text-muted);
+  --ai-shadow: 0 10px 35px rgba(0, 0, 0, 0.5);
 }
 
 *, *::before, *::after {
@@ -38,6 +95,8 @@ html, body, #root {
   overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   color: var(--text-main);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .browser-window {
@@ -45,25 +104,31 @@ html, body, #root {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: var(--bg-gradient);
-  background-size: 100% 100%;
-  background-attachment: fixed;
+  background: var(--bg);
   position: relative;
 }
 
-/* Custom background support: when the user sets a wallpaper, give the
-   greeting card its own readable surface so text stays legible over
-   arbitrary images. */
-.browser-window.has-bg .greeting-section {
-  padding: 14px 28px;
-  background: rgba(255, 255, 255, 0.55);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-radius: var(--radius);
+/* Custom wallpapers: no greeting card. useTheme() samples the image and
+   adds .bg-dark for dark photos, so the text picks a readable color plus a
+   soft halo instead of sitting inside a visible box. */
+.browser-window.has-bg .greeting-section h1 {
+  color: #1a1c1f;
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.95), 0 1px 2px rgba(255, 255, 255, 0.75);
+}
+
+.browser-window.has-bg.bg-dark .greeting-section h1 {
+  color: #ffffff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 .browser-window.has-bg .shortcut-item {
-  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.8);
+  color: #1a1c1f;
+  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.9);
+}
+
+.browser-window.has-bg.bg-dark .shortcut-item {
+  color: #f7fafc;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
 }
 
 /* Gold star for the bookmarked toolbar button. */
@@ -84,4 +149,71 @@ html, body, #root {
 .tool-btn:focus-visible {
   outline: 2px solid var(--accent-purple);
   outline-offset: 2px;
+}
+
+/* ── Dark mode: filled accent buttons ──────────────────────────────────
+   In dark mode --accent-purple becomes white (sparkles/focus/glow stay
+   white). But the filled purple buttons (submit, send, active toggle, add-
+   tab badge, retry, modal-save) carry white text, so a white background
+   would make them white-on-white. Here they flip to a light surface with
+   dark text so they read as a clear "negative" button in dark mode. The
+   non-filled accent usages (sparkles, focus rings, glows, icons) keep using
+   var(--accent-purple) directly and become white as intended. */
+html.theme-dark .icon-button.submit-btn,
+html.theme-dark .modal-save,
+html.theme-dark .address-ai-btn.active,
+html.theme-dark .error-retry-btn,
+html.theme-dark .ai-send-btn.can-send,
+html.theme-dark .ai-notes-gen-save,
+html.theme-dark .ai-mode-toggle .ai-mode-btn.active,
+html.theme-dark .ai-mode-toggle .ai-notes-toggle-btn.active,
+html.theme-dark .ai-sidebar-inner .ai-bottom-web-search-btn.active,
+html.theme-dark .ai-suggestion-chip:not(.ghost),
+html.theme-dark .ai-pdf-chip-solid {
+  background: #e8eaee;
+  color: #1a1a1a;
+  border-color: #e8eaee;
+}
+
+html.theme-dark .icon-button.submit-btn:hover,
+html.theme-dark .modal-save:hover,
+html.theme-dark .error-retry-btn:hover,
+html.theme-dark .ai-send-btn.can-send:hover,
+html.theme-dark .ai-notes-gen-save:hover:not(:disabled),
+html.theme-dark .ai-pdf-chip-solid:hover {
+  background: #ffffff;
+  color: #1a1a1a;
+}
+
+/* The user's own chat bubble: keep it visually distinct from the assistant
+   bubble by using a slightly lighter neutral (not the bright accent). */
+html.theme-dark .ai-message-row.user .ai-message-bubble {
+  background: #3a3d44;
+  color: #e6e8ec;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* The new-tab "+" badge and other small accent fills: light pill, dark text. */
+html.theme-dark .add-tab-badge,
+html.theme-dark .tab-count-badge {
+  background: #e8eaee;
+  color: #1a1a1a;
+}
+
+/* ── .internal-page-route ──────────────────────────────────────────────
+   The small "axiom://settings" / "axiom://downloads" / "axiom://history" /
+   "axiom://bookmarks" label shown above the title on every internal page.
+   It was originally defined only inside SettingsPage.css, so on the
+   Bookmarks / History / Downloads pages (which never import that file) it
+   ended up unstyled and inherited an inconsistent color. Defined here as
+   a global rule so it renders identically on all four internal pages.
+   In dark mode --accent-purple is white, which would make this small label
+   too bright; use the muted token instead for a calmer, readable label. */
+.internal-page-route {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+  letter-spacing: 0.2px;
 }

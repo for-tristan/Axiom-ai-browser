@@ -1,4 +1,4 @@
-package com.example.axiom_browser
+package com.axiom.browser
 
 import io.flutter.embedding.android.FlutterActivity
 

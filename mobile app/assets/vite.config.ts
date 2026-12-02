@@ -2,18 +2,17 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 
-// https://vite.dev/config/
+// Mobile build config for the Axiom Flutter app.
+// `viteSingleFile` inlines all JS/CSS into one index.html that the Flutter
+// WebView loads from assets/web/index.html (via loadFlutterAsset). The
+// `base: './'` makes every asset URL relative so the bundle resolves inside
+// the WebView's asset:// origin.
 export default defineConfig({
-  plugins: [react(), viteSingleFile()],
-  base: './', // مسارات نسبية علشان الصفحة تشتغل جوا الـ WebView
+  plugins: [react(), viteSingleFile({ inlinePattern: ['**/*'] })],
+  base: './',
   build: {
-    outDir: 'web', // الناتج يطلع في assets/web اللي الـ Flutter بيقرا منه
+    outDir: 'web',
     emptyOutDir: true,
-    target: 'es2017', // كود متوافق مع الـ WebView القديم في الـ emulator
-    cssTarget: 'chrome80',
-  },
-  server: {
-    port: 5173,
-    strictPort: false, // <--- هذه الخاصية تجعله ينتقل تلقائياً لمنفذ آخر إذا كان 5173 مشغولاً
+    assetsInlineLimit: 100 * 1024 * 1024, // inline everything (single file)
   },
 })
