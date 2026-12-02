@@ -34,7 +34,7 @@
 .greeting-section h1 {
   font-size: 40px;
   font-weight: 600;
-  color: #1a202c;
+  color: var(--text-main);
   margin-bottom: 6px;
   letter-spacing: -0.5px;
 }
@@ -43,11 +43,62 @@
   color: var(--accent-purple);
   font-size: 30px;
   display: inline-block;
-  animation: ax-sparkle 2.4s ease-in-out infinite;
+}
+
+.sparkle-symbol {
+  color: var(--accent-purple);
+  font-size: 30px;
+  display: inline-block;
+}
+
+/* The sparkle button at the left of the home search bar. It replaces the
+   old decorative ✦ glyph so the AI sidebar has an obvious entry point now
+   that the floating mascot is gone. Icon-only (a wand/sparkle glyph) so it
+   reads as a control, not as a labeled chip competing with the input. */
+.sparkle-ai-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent-purple);
+  color: #ffffff;
+  font-size: 15px;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.sparkle-ai-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(124, 92, 252, 0.35);
+}
+
+.sparkle-ai-btn:active {
+  transform: translateY(0);
+}
+
+.sparkle-ai-btn.active {
+  opacity: 0.85;
+}
+
+/* In dark mode --accent-purple is white; a white circle with a white icon
+   would be invisible, so give it the same light-pill / dark-text treatment
+   used by the other accent fills (see base.css filled-button overrides). */
+.theme-dark .sparkle-ai-btn {
+  background: #e8eaee;
+  color: #1a1a1a;
+}
+
+.theme-dark .sparkle-ai-btn:hover {
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgba(255, 255, 255, 0.18);
 }
 
 .greeting-section p {
-  color: #718096;
+  color: var(--text-muted);
   font-size: 15px;
 }
 
@@ -61,11 +112,13 @@
   width: 100%;
   max-width: 580px;
   height: 54px;
-  padding: 0 6px 0 18px;
+  /* Match the right padding (6px) on the left so the sparkle button tucks to
+     the left edge of the bar, symmetric with the submit button on the right.
+     The 10px flex gap still keeps the input text off the button. */
+  padding: 0 6px;
   background: var(--surface-active);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--border);
   border-radius: 27px;
-  box-shadow: 0 10px 25px -5px rgba(112, 127, 163, 0.15);
   backdrop-filter: blur(10px);
   transition: box-shadow 0.25s ease, border-color 0.25s ease, transform 0.2s ease;
   animation: ax-fade-up 0.45s ease;
@@ -73,7 +126,6 @@
 
 .search-bar:focus-within {
   border-color: var(--accent-purple);
-  box-shadow: 0 12px 30px -5px color-mix(in srgb, var(--accent-purple) 30%, transparent);
 }
 
 .search-bar input {
@@ -86,7 +138,8 @@
 }
 
 .search-bar input::placeholder {
-  color: #a0aec0;
+  color: var(--text-muted);
+  opacity: 0.8;
 }
 
 .sparkle-icon {
@@ -103,12 +156,12 @@
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: #718096;
+  color: var(--text-muted);
   cursor: pointer;
   transition: background 0.15s ease, transform 0.15s ease;
 }
 
-.icon-button:hover { background: rgba(0, 0, 0, 0.05); transform: scale(1.06); }
+.icon-button:hover { background: var(--ai-hover); transform: scale(1.06); }
 .icon-button:active { transform: scale(0.94); }
 
 .icon-button.submit-btn {
@@ -143,7 +196,7 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  color: #4a5568;
+  color: var(--text-muted);
   font-size: 12px;
   text-decoration: none;
   cursor: pointer;
@@ -169,8 +222,8 @@
   justify-content: center;
   width: 54px;
   height: 54px;
-  background: rgba(255, 255, 255, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.8);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 18px;
   font-size: 20px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
@@ -180,7 +233,7 @@
 }
 
 .shortcut-item:hover .shortcut-icon {
-  background: #ffffff;
+  background: var(--surface-active);
   transform: translateY(-2px);
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.08);
 }
@@ -210,9 +263,9 @@
   justify-content: center;
   width: 20px;
   height: 20px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  border: 1px solid var(--border);
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--surface-active);
   color: var(--text-muted);
   font-size: 9px;
   cursor: pointer;
@@ -227,7 +280,14 @@
 .icon-google { color: #4285f4; }
 .icon-notion { color: #000000; }
 .notion-letter { font-weight: bold; font-family: sans-serif; font-size: 18px; }
-.icon-add, .icon-more { color: #a0aec0; background: rgba(255, 255, 255, 0.4); }
+.icon-add, .icon-more {
+  color: var(--text-muted);
+  background: transparent;
+}
+.shortcut-item:hover .icon-add,
+.shortcut-item:hover .icon-more {
+  background: var(--surface-active);
+}
 
 /* Shortcut "Add" modal */
 .shortcut-modal-backdrop {

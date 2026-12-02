@@ -6,8 +6,11 @@ import { NavigationBar } from "../components/layout/NavigationBar";
 import { ShortcutsGrid } from "../components/search/ShortcutsGrid";
 import { HistoryPage } from "../components/history/HistoryPage";
 import { BookmarksModal } from "../components/bookmarks/BookmarksModal";
+import { BookmarksPage } from "../components/bookmarks/BookmarksPage";
 import { SettingsModal } from "../components/settings/SettingsModal";
+import { SettingsPage } from "../components/settings/SettingsPage";
 import { DownloadsPanel } from "../components/downloads/DownloadsPanel";
+import { PdfViewer } from "../components/pdf/PdfViewer";
 import { useTabs } from "../hooks/useTabs";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { useTheme } from "../hooks/useTheme";
@@ -15,9 +18,44 @@ import { useHistory } from "../hooks/useHistory";
 import { useBookmarks } from "../hooks/useBookmarks";
 import { useDownloads } from "../hooks/useDownloads";
 import { useSearchEngine, buildSearchUrl } from "../hooks/useSearchEngine";
+import type { InternalPageId } from "../types/browser";
+import {
+  parseShortcutMessage, WEBVIEW_SHORTCUTS_SCRIPT,
+} from "../features/webviewShortcuts";
 import "./App.css";
 
 const AI_OPEN_KEY = "axiom-ai-open";
+
+// The AI chat backend. Same origin AIChat.tsx talks to for /chat, /pdf/*.
+const API_URL = "http://localhost:8000";
+
+// Internal browser pages are addressed as axiom:// pages (axiom://settings,
+// axiom://history, …). They render inside the tab content area instead of a
+// webview. A tab in this state has `internalPage` set and no `initialUrl`.
+const INTERNAL_PAGE_META: Record<InternalPageId, { title: string; url: string }> = {
+  settings: { title: "Settings", url: "axiom://settings" },
+  history: { title: "History", url: "axiom://history" },
+  bookmarks: { title: "Bookmarks", url: "axiom://bookmarks" },
+  downloads: { title: "Downloads", url: "axiom://downloads" },
+  // "pdf" is a special internal page: it isn't addressed as axiom://pdf in
+  // the address bar (it needs a local file path). The url here is a stable
+  // identifier shown in the address bar; the actual PDF is rendered by
+  // PdfViewer from the tab's pdfPath field.
+  pdf: { title: "PDF", url: "axiom://pdf" },
+};
+
+// Injected into every webview on dom-ready: hide the page's scrollbars so
+// loaded sites don't show the browser scrollbar gutter. Scrolling still
+// works (wheel/touch/keyboard); only the visible scrollbar track is hidden.
+// `!important` overrides site styles that set a visible scrollbar.
+const HIDE_SCROLLBAR_CSS = `
+  *::-webkit-scrollbar { width: 0 !important; height: 0 !important; }
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-thumb,
+  *::-webkit-scrollbar-corner { background: transparent !important; display: none !important; }
+  * { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+  html { overflow-y: auto !important; }
+`;
 
 function normalizeUrl(input: string): string | null {
   const value = input.trim();
@@ -73,17 +111,18 @@ type LoadFailureEvent = Event & {
   errorDescription: string;
 };
 type NavigationEvent = Event & { url: string };
+type ConsoleMessageEvent = Event & { message?: string };
 
 function App() {
-  const { tabs, setTabs, activeTab, addTab, closeTab, selectTab, reopenClosedTab, updateTab, activeTabId } = useTabs();
+  const { tabs, setTabs, activeTab, addTab, openPdfTab, closeTab, selectTab, reopenClosedTab, updateTab, activeTabId, closeOthers, closeTabsToRight, duplicateTab } = useTabs();
   const { shortcuts, addShortcut, removeShortcut } = useShortcuts();
   const {
-    availableThemes,
+    themeMode,
+    setThemeMode,
+    isDark,
+    tabBarColor,
     bgImage,
-    bgColor,
-    activeTheme,
-    previewBackground,
-    chooseColor,
+    bgIsDark,
     setCustomBg,
     resetBackground,
   } = useTheme();
@@ -125,6 +164,11 @@ function App() {
   const [canGoForward, setCanGoForward] = useState(false);
   const [aiOpen, setAiOpen] = useState(() => localStorage.getItem(AI_OPEN_KEY) !== "0");
 
+  // Per-tab site colors are no longer tracked: the tab bar / AI chat follow
+  // only the light/dark mode, so site-adaptive chrome (the old
+  // SITE_THEME_SCRIPT sampler) was removed entirely.
+  const activeTabIdRef = useRef(activeTabId);
+
   // New Modals state
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isBookmarksOpen, setIsBookmarksOpen] = useState(false);
@@ -151,6 +195,23 @@ function App() {
   useEffect(() => {
     localStorage.setItem(AI_OPEN_KEY, aiOpen ? "1" : "0");
   }, [aiOpen]);
+
+  // Keep the ref in sync so the once-bound webview listeners always compare
+  // against the tab that is actually active.
+  useEffect(() => {
+    activeTabIdRef.current = activeTabId;
+  }, [activeTabId]);
+
+  // Tell Electron the effective chrome color so the native window controls
+  // (minimize/maximize/close) match the tab strip. The tab bar color now
+  // depends ONLY on the light/dark mode (system theme) — it no longer
+  // follows the active web page's color.
+  useEffect(() => {
+    window.electronAPI?.send?.("theme-changed", {
+      isDark,
+      tabBarColor,
+    });
+  }, [isDark, tabBarColor]);
 
   // Keep the address bar in sync with the active tab. Without this,
   // closing a tab leaves the old URL in the address bar because the
@@ -236,7 +297,7 @@ function App() {
 
       const updateNavigation = (event: Event) => {
         const { url } = event as NavigationEvent;
-        if (activeTabId === id) {
+        if (activeTabIdRef.current === id) {
           setAddressQuery(url);
           setCanGoBack(element.canGoBack());
           setCanGoForward(element.canGoForward());
@@ -264,21 +325,129 @@ function App() {
       };
       element.addEventListener("will-navigate", allowWebNavigation);
       element.addEventListener("will-redirect", allowWebNavigation);
+
+      // ── Site-adaptive chrome (removed) ──────────────────────────────────
+      // The tab bar / window controls / AI chat follow ONLY the user's
+      // light/dark mode, never the active page's color, so the site-color
+      // sampler is no longer injected.
+
+      // The document is ready: inject the shortcut forwarder and hide the
+      // page's scrollbars. The site-color sampler (SITE_THEME_SCRIPT) is
+      // intentionally NOT injected anymore — color shifts are removed.
+      element.addEventListener("dom-ready", () => {
+        element.executeJavaScript(WEBVIEW_SHORTCUTS_SCRIPT).catch(() => {});
+        // Hide the page's scrollbars so loaded sites render without the
+        // browser scrollbar gutter (matches the app's chrome-less feel).
+        element.insertCSS(HIDE_SCROLLBAR_CSS).catch(() => {});
+      });
+
+      // The injected shortcut script reports through console.log. We filter
+      // by prefix so normal page logs are ignored. (Site-theme messages are
+      // no longer produced since the sampler isn't injected.)
+      element.addEventListener("console-message", ((event: ConsoleMessageEvent) => {
+        if (!event.message) return;
+        // A tab shortcut pressed inside the page: replay it on the window
+        // so the global handler below acts on it.
+        const shortcut = parseShortcutMessage(event.message);
+        if (shortcut) {
+          window.dispatchEvent(new KeyboardEvent("keydown", { ...shortcut, ctrlKey: true, bubbles: true, cancelable: true }));
+          return;
+        }
+      }) as EventListener);
     };
   }
+
+  // Open an internal axiom:// page (Settings / History / Bookmarks / Downloads)
+  // as the active tab's content. If the current tab is blank or already shows
+  // an internal page, reuse it; otherwise open a new tab. This keeps the tab
+  // strip tidy instead of stacking a new tab every time the user opens Settings.
+  function openInternalPage(page: InternalPageId) {
+    const meta = INTERNAL_PAGE_META[page];
+    if (!activeTab) {
+      addTab(meta.url, meta.title);
+      setAddressQuery(meta.url);
+      return;
+    }
+    const isBlankOrInternal = !activeTab.initialUrl || Boolean(activeTab.internalPage);
+    if (isBlankOrInternal) {
+      updateTab(activeTab.id, {
+        title: meta.title,
+        url: meta.url,
+        internalPage: page,
+        initialUrl: undefined,
+        error: undefined,
+        loading: false,
+      });
+      setAddressQuery(meta.url);
+    } else {
+      addTab(meta.url, meta.title);
+      setAddressQuery(meta.url);
+    }
+  }
+
+  // Open a local PDF file in its own in-app tab (rendered by PdfViewer),
+  // never in a separate OS window. Used by drag-and-drop and by the
+  // Downloads "Open" action for PDFs.
+  function openPdfInTab(pdfPath: string, title?: string) {
+    openPdfTab(pdfPath, title);
+    setAddressQuery("axiom://pdf");
+  }
+
+  // Built-in drag-and-drop: dropping a PDF file anywhere on the window opens
+  // it in a new in-app tab (not a separate OS window). The dropped File's
+  // bytes are saved to a temp file via IPC (the sandboxed renderer can't get
+  // the original file path), then opened like any other local PDF.
+  const isPdfDrop = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer?.files ?? []).some((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+
+  const handleDrop = async (e: React.DragEvent) => {
+    const pdfFiles = Array.from(e.dataTransfer?.files ?? []).filter(
+      (f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf",
+    );
+    if (pdfFiles.length === 0) return; // not a PDF drop — let the default happen
+    e.preventDefault();
+    for (const file of pdfFiles) {
+      try {
+        const bytes = await file.arrayBuffer();
+        const filePath = await window.electronAPI.saveDroppedPdf(file.name, bytes);
+        openPdfInTab(filePath, file.name);
+      } catch {
+        /* ignore a single failed drop, keep going for the rest */
+      }
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (isPdfDrop(e)) {
+      // We must preventDefault during dragover so the drop event fires and
+      // the browser doesn't navigate to the dropped file itself.
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    }
+  };
 
   function navigateTo(text: string) {
     const url = getSearchUrl(text);
     if (!url || !activeTab) return;
 
+    // Typing an axiom:// address (e.g. "axiom://history") opens the matching
+    // internal page instead of a webview.
+    const internalMatch = url.match(/^axiom:\/\/(settings|history|bookmarks|downloads)$/i);
+    if (internalMatch) {
+      openInternalPage(internalMatch[1].toLowerCase() as InternalPageId);
+      setQuery("");
+      return;
+    }
+
     const activeId = activeTab.id;
     const currentWebview = webviewRefs.current.get(activeId);
     const title = hostnameOf(url);
-    
+
     updateTab(activeId, {
       title: activeTab.initialUrl ? activeTab.title : title,
       url,
       initialUrl: activeTab.initialUrl ?? url,
+      internalPage: undefined,
       error: undefined,
     });
 
@@ -305,9 +474,11 @@ function App() {
     closeTab,
     selectTab,
     stepTab,
+    duplicateTab,
     tabs,
     activeTab,
     activeTabId,
+    openInternalPage,
   });
   useEffect(() => {
     shortcutsRef.current = {
@@ -316,9 +487,11 @@ function App() {
       closeTab,
       selectTab,
       stepTab,
+      duplicateTab,
       tabs,
       activeTab,
       activeTabId,
+      openInternalPage,
     };
   });
 
@@ -331,11 +504,12 @@ function App() {
       if (mod && event.shiftKey && key === "t") { event.preventDefault(); s.reopenClosedTab(); return; }
       if (mod && !event.shiftKey && key === "t") { event.preventDefault(); s.addTab(); return; }
       if (mod && key === "w") { event.preventDefault(); if (s.activeTab && s.tabs.length > 1) s.closeTab(s.activeTab.id); return; }
+      if (mod && event.shiftKey && key === "d") { event.preventDefault(); if (s.activeTab) s.duplicateTab(s.activeTab.id); return; }
       if (mod && key === "l") { event.preventDefault(); addressInputRef.current?.focus(); addressInputRef.current?.select(); return; }
-      if (mod && key === "h") { event.preventDefault(); setIsHistoryOpen(h => !h); return; }
-      if (mod && key === "b") { event.preventDefault(); setIsBookmarksOpen(b => !b); return; }
-      if (mod && key === "j") { event.preventDefault(); setIsDownloadsOpen(d => !d); return; }
-      if (mod && key === ",") { event.preventDefault(); setIsSettingsOpen(s2 => !s2); return; }
+      if (mod && key === "h") { event.preventDefault(); s.openInternalPage("history"); return; }
+      if (mod && key === "b") { event.preventDefault(); s.openInternalPage("bookmarks"); return; }
+      if (mod && key === "j") { event.preventDefault(); s.openInternalPage("downloads"); return; }
+      if (mod && key === ",") { event.preventDefault(); s.openInternalPage("settings"); return; }
       if ((mod && key === "r") || event.key === "F5") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.reload(); return; }
       if (mod && event.key === "Tab") { event.preventDefault(); s.stepTab(event.shiftKey ? -1 : 1); return; }
       if (mod && /^[1-9]$/.test(event.key)) {
@@ -355,8 +529,14 @@ function App() {
 
   return (
     <div
-      className={`browser-window ${bgImage ? "has-bg" : ""}`}
-      style={bgImage ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" } : activeTheme ? { backgroundImage: activeTheme.gradient } : undefined}
+      className={`browser-window ${bgImage ? "has-bg" : ""} ${bgImage && bgIsDark ? "bg-dark" : ""} ${isDark ? "theme-dark" : ""}`}
+      style={{
+        ...(bgImage
+          ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" }
+          : {}),
+      }}
+      onDrop={handleDrop}
+      onDragOver={handleDragOver}
     >
       <TabBar
         tabs={tabs}
@@ -385,6 +565,10 @@ function App() {
         setDragOverTabId={setDragOverTabId}
         setDraggedTabId={setDraggedTabId}
         setTabs={setTabs}
+        onCloseTabById={(id) => closeTab(id)}
+        onCloseOthers={closeOthers}
+        onCloseTabsToRight={closeTabsToRight}
+        onDuplicateTab={duplicateTab}
       />
 
       <NavigationBar
@@ -395,17 +579,22 @@ function App() {
         aiOpen={aiOpen}
         isCurrentBookmarked={isBookmarked(activeTab?.url)}
         addressInputRef={addressInputRef}
+        history={historyEntries}
+        bookmarks={bookmarks}
+        shortcuts={shortcuts}
+        searchEngineId={searchEngineId}
         onBack={() => webviewRefs.current.get(activeTabId)?.goBack()}
         onForward={() => webviewRefs.current.get(activeTabId)?.goForward()}
         onReload={() => webviewRefs.current.get(activeTabId)?.reload()}
         onStop={() => webviewRefs.current.get(activeTabId)?.stop()}
-        onAddressSearch={() => navigateTo(addressQuery)}
+        onAddressSearch={(text) => navigateTo(text ?? addressQuery)}
         setAddressQuery={setAddressQuery}
         setAiOpen={setAiOpen}
-        onOpenBookmarks={() => setIsBookmarksOpen(true)}
-        onOpenHistory={() => setIsHistoryOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenDownloads={() => setIsDownloadsOpen(true)}
+        onToggleBookmark={() => toggleBookmark(activeTab?.title || activeTab?.url || '', activeTab?.url || '', activeTab?.favicon)}
+        onOpenBookmarks={() => openInternalPage("bookmarks")}
+        onOpenHistory={() => openInternalPage("history")}
+        onOpenSettings={() => openInternalPage("settings")}
+        onOpenDownloads={() => openInternalPage("downloads")}
         downloadsActiveCount={downloadsActiveCount}
       />
 
@@ -413,8 +602,13 @@ function App() {
 
       <div className="browser-body">
         <div className="browser-content">
-          <section className={`webview-host ${activeTab?.initialUrl ? "visible" : ""}`}>
-            {tabs.filter(t => t.initialUrl).map(tab => (
+          {/* A tab shows its webview only when it has a real initialUrl AND is
+              not an internal axiom:// page. Internal pages render the React
+              page component below instead, so the webview must be hidden to
+              avoid loading axiom:// into a <webview> (no OS handler → blank). */}
+          {(() => { const showWebview = Boolean(activeTab?.initialUrl && !activeTab?.internalPage); return (
+          <section className={`webview-host ${showWebview ? "visible" : ""}`}>
+            {tabs.filter(t => t.initialUrl && !t.internalPage).map(tab => (
               <webview
                 key={tab.id}
                 ref={getWebviewRef(tab.id, tab.initialUrl!)}
@@ -432,15 +626,89 @@ function App() {
               </div>
             )}
           </section>
+          ); })()}
 
-          {!activeTab?.initialUrl && (
+          {/* Internal axiom:// pages — rendered in the tab content area
+              instead of a webview. Each is gated by the active tab's
+              internalPage field, set by openInternalPage(). */}
+          {activeTab?.internalPage === "settings" && (
+            <SettingsPage
+              isDark={isDark}
+              onToggleDarkMode={() => setThemeMode(isDark ? "light" : "dark")}
+              bgImage={bgImage}
+              previewBackground={bgImage ? `url(${bgImage})` : isDark ? "#1f2024" : "#f3f4f7"}
+              onBgChange={handleBackgroundChange}
+              onResetBackground={resetBackground}
+              historyCount={historyEntries.length}
+              bookmarksCount={bookmarks.length}
+              onClearHistory={clearHistory}
+              onOpenHistory={() => openInternalPage("history")}
+              onOpenBookmarks={() => openInternalPage("bookmarks")}
+              searchEngineId={searchEngineId}
+              onSearchEngineChange={setSearchEngineId}
+            />
+          )}
+
+          {activeTab?.internalPage === "bookmarks" && (
+            <BookmarksPage
+              bookmarks={bookmarks}
+              onNavigate={(url: string) => navigateTo(url)}
+              onRemoveBookmark={removeBookmark}
+              onAddBookmark={addBookmark}
+            />
+          )}
+
+          {activeTab?.internalPage === "history" && (
+            <HistoryPage
+              entries={historyEntries}
+              onOpen={(url: string) => navigateTo(url)}
+              onRemove={removeHistoryEntries}
+              onClearAll={clearHistory}
+            />
+          )}
+
+          {activeTab?.internalPage === "downloads" && (
+            <DownloadsPanel
+              downloads={downloads}
+              onRemove={removeDownload}
+              onClearCompleted={clearCompletedDownloads}
+              onPause={pauseDownload}
+              onCancel={cancelDownload}
+              onOpenFile={(filePath) => {
+                // PDFs open in their own in-app tab (PdfViewer) instead of a
+                // separate OS window; everything else still goes to the OS
+                // default app via the downloads hook.
+                if (/\.pdf$/i.test(filePath)) {
+                  openPdfInTab(filePath);
+                } else {
+                  openDownloadedFile(filePath);
+                }
+              }}
+              onShowInFolder={showDownloadedInFolder}
+            />
+          )}
+
+          {activeTab?.internalPage === "pdf" && activeTab?.pdfPath && (
+            <PdfViewer pdfPath={activeTab.pdfPath} title={activeTab.title} />
+          )}
+
+          {!activeTab?.initialUrl && !activeTab?.internalPage && (
             <main className="main-content">
               <div className="landscape-bg"></div>
               <div className="greeting-section">
                 <h1>{greeting} <span className="sparkle-symbol">✦</span></h1>
               </div>
               <form className="search-bar" onSubmit={(e) => { e.preventDefault(); navigateTo(query); }}>
-                <i className="fa-solid fa-wand-magic-sparkles sparkle-icon"></i>
+                <button
+                  type="button"
+                  className={`sparkle-ai-btn ${aiOpen ? "active" : ""}`}
+                  onClick={() => setAiOpen(true)}
+                  title="Ask Axiom AI"
+                  aria-label="Ask Axiom AI"
+                  aria-pressed={aiOpen}
+                >
+                  <h3 className="">✦</h3>
+                </button>
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask anything or search the web..." />
                 <button type="submit" className="icon-button submit-btn"><i className="fa-solid fa-arrow-right"></i></button>
               </form>
@@ -475,6 +743,24 @@ function App() {
           activeUrl={activeTab?.url}
           activeTitle={activeTab?.title}
           getPageContent={async () => {
+            // PDF tabs have no extractable webview; instead read the PDF's
+            // text from the backend /pdf/text endpoint so the AI can answer
+            // about a dropped/opened PDF "like a normal page" (page chat).
+            if (activeTab?.internalPage === "pdf" && activeTab?.pdfPath) {
+              try {
+                const bytes = await window.electronAPI.readPdfBytes(activeTab.pdfPath);
+                const blob = new Blob([bytes as ArrayBuffer], { type: "application/pdf" });
+                const form = new FormData();
+                form.append("file", blob, activeTab.pdfPath.replace(/^.*[\\/]/, "") || "document.pdf");
+                const res = await fetch(`${API_URL}/pdf/text`, { method: "POST", body: form });
+                if (!res.ok) return "";
+                const data = await res.json();
+                return typeof data.text === "string" ? data.text : "";
+              } catch {
+                return "";
+              }
+            }
+
             const webview = webviewRefs.current.get(activeTabId);
             if (!webview) return "";
             // Extract visible text from the page via executeJavaScript.
@@ -514,7 +800,20 @@ function App() {
               })()
             `;
             try {
-              const result = await webview.executeJavaScript(script);
+              // Skip if the page is still loading — executeJavaScript on a
+              // mid-navigation webview can hang indefinitely, which would block
+              // the /chat request and leave the spinner spinning forever.
+              if (webview.isLoading && webview.isLoading()) return "";
+
+              // Race the extraction against a 5s timeout. If the webview's
+              // page has crashed, is unresponsive, or executeJavaScript never
+              // settles, we give up and let the /chat request proceed with
+              // pageContent=null (the backend can fetch the page itself).
+              // This is what fixed the "infinite loading, no API call" bug.
+              const result = await Promise.race([
+                webview.executeJavaScript(script),
+                new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+              ]);
               return typeof result === "string" ? result : "";
             } catch {
               return "";
@@ -537,49 +836,32 @@ function App() {
           onAddBookmark={addBookmark}
         />
 
-        {/* History & Personalization Overlay */}
-        {isHistoryOpen && (
-          <HistoryPage
-            entries={historyEntries}
-            onOpen={(url) => { navigateTo(url); setIsHistoryOpen(false); }}
-            onRemove={removeHistoryEntries}
-            onOpenSettings={() => { setIsHistoryOpen(false); setIsSettingsOpen(true); }}
-            onClose={() => setIsHistoryOpen(false)}
-          />
-        )}
+        {/* History & Personalization Overlay — now an in-tab page
+            (axiom://history) opened via the 3-dot menu / Ctrl+H, so the
+            old modal overlay render is gone. */}
 
-        {/* Settings & Themes Studio Modal */}
+        {/* Settings Modal */}
         <SettingsModal
           isOpen={isSettingsOpen}
           onClose={() => setIsSettingsOpen(false)}
-          availableThemes={availableThemes}
-          bgColor={bgColor}
+          themeMode={themeMode}
+          onThemeModeChange={setThemeMode}
+          isDark={isDark}
           bgImage={bgImage}
-          previewBackground={previewBackground}
-          onColorChoose={chooseColor}
           onBgChange={handleBackgroundChange}
           onResetTheme={resetBackground}
           historyCount={historyEntries.length}
           bookmarksCount={bookmarks.length}
           onClearHistory={clearHistory}
-          onOpenHistory={() => { setIsSettingsOpen(false); setIsHistoryOpen(true); }}
-          onOpenBookmarks={() => { setIsSettingsOpen(false); setIsBookmarksOpen(true); }}
+          onOpenHistory={() => { setIsSettingsOpen(false); openInternalPage("history"); }}
+          onOpenBookmarks={() => { setIsSettingsOpen(false); openInternalPage("bookmarks"); }}
           searchEngineId={searchEngineId}
           onSearchEngineChange={setSearchEngineId}
         />
 
-        {/* Downloads Panel */}
-        <DownloadsPanel
-          isOpen={isDownloadsOpen}
-          downloads={downloads}
-          onClose={() => setIsDownloadsOpen(false)}
-          onRemove={removeDownload}
-          onClearCompleted={clearCompletedDownloads}
-          onPause={pauseDownload}
-          onCancel={cancelDownload}
-          onOpenFile={openDownloadedFile}
-          onShowInFolder={showDownloadedInFolder}
-        />
+        {/* Downloads Panel — now an in-tab page (axiom://downloads)
+            opened via the 3-dot menu / Ctrl+J, so the old modal overlay
+            render is gone. */}
       </div>
     </div>
   );

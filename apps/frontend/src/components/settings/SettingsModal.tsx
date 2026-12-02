@@ -1,17 +1,19 @@
 import { useState } from "react";
 import type { ChangeEvent } from "react";
-import type { ColorTheme } from "../../types/browser";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
+import type { ThemeMode } from "../../hooks/useTheme";
 import "./SettingsModal.css";
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  availableThemes: ColorTheme[];
-  bgColor: string;
+  /** Current light/dark/system theme mode. */
+  themeMode: ThemeMode;
+  /** Called when the user picks a new mode. */
+  onThemeModeChange: (mode: ThemeMode) => void;
+  /** Whether the effective theme is currently dark (mode + system). */
+  isDark: boolean;
   bgImage: string;
-  previewBackground: string;
-  onColorChoose: (id: string) => void;
   onBgChange: (e: ChangeEvent<HTMLInputElement>) => void;
   onResetTheme: () => void;
   historyCount: number;
@@ -28,11 +30,10 @@ type SettingsTab = "appearance" | "general" | "privacy";
 export function SettingsModal({
   isOpen,
   onClose,
-  availableThemes,
-  bgColor,
+  themeMode,
+  onThemeModeChange,
+  isDark,
   bgImage,
-  previewBackground,
-  onColorChoose,
   onBgChange,
   onResetTheme,
   historyCount,
@@ -108,29 +109,41 @@ export function SettingsModal({
             {/* Appearance Tab */}
             {activeTab === "appearance" && (
               <section className="settings-section">
-                {/* Theme Preview */}
+                {/* Theme mode: Light / Dark / Follow system */}
                 <div className="settings-group">
-                  <h4>Theme Preview</h4>
-                  <div
-                    className="settings-theme-preview"
-                    style={{
-                      backgroundImage: previewBackground,
-                      backgroundSize: "cover",
-                      backgroundPosition: "center",
-                    }}
-                  >
-                    <div className="theme-preview-ui">
-                      <div className="preview-top-bar">
-                        <span className="dot dot-red"></span>
-                        <span className="dot dot-yellow"></span>
-                        <span className="dot dot-green"></span>
-                        <div className="preview-tab-pill">Axiom Home</div>
-                      </div>
-                      <div className="preview-nav-mock">
-                        <div className="preview-arrow"></div>
-                        <div className="preview-search-mock"></div>
-                      </div>
-                    </div>
+                  <h4>Theme</h4>
+                  <p className="settings-hint">Choose a plain light or dark appearance. The browser chrome (tab bar, navigation bar, and the native window controls) follows this setting — no gradients or color shifts.</p>
+                  <div className="settings-theme-options">
+                    <button
+                      type="button"
+                      className={`settings-theme-card ${themeMode === "light" ? "active" : ""}`}
+                      onClick={() => onThemeModeChange("light")}
+                      aria-pressed={themeMode === "light"}
+                    >
+                      <span className="settings-theme-icon"><i className="fa-solid fa-sun"></i></span>
+                      <span className="settings-theme-name">Light</span>
+                      <span className="settings-theme-desc">Grayish-white surfaces</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`settings-theme-card ${themeMode === "dark" ? "active" : ""}`}
+                      onClick={() => onThemeModeChange("dark")}
+                      aria-pressed={themeMode === "dark"}
+                    >
+                      <span className="settings-theme-icon"><i className="fa-solid fa-moon"></i></span>
+                      <span className="settings-theme-name">Dark</span>
+                      <span className="settings-theme-desc">Grayish-black surfaces</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`settings-theme-card ${themeMode === "system" ? "active" : ""}`}
+                      onClick={() => onThemeModeChange("system")}
+                      aria-pressed={themeMode === "system"}
+                    >
+                      <span className="settings-theme-icon"><i className="fa-solid fa-display"></i></span>
+                      <span className="settings-theme-name">Follow system</span>
+                      <span className="settings-theme-desc">Match your OS (currently {isDark ? "dark" : "light"})</span>
+                    </button>
                   </div>
                 </div>
 
@@ -147,38 +160,11 @@ export function SettingsModal({
                         style={{ display: "none" }}
                       />
                     </label>
-                    {(bgImage || bgColor) && (
+                    {bgImage && (
                       <button type="button" className="settings-reset-btn" onClick={onResetTheme}>
-                        <i className="fa-solid fa-rotate-left"></i> Reset to Default Theme
+                        <i className="fa-solid fa-rotate-left"></i> Reset Wallpaper
                       </button>
                     )}
-                  </div>
-                </div>
-
-                {/* Color Schemes */}
-                <div className="settings-group">
-                  <h4>Color Schemes</h4>
-                  <p className="settings-hint">Select a color harmony for your browser:</p>
-                  <div className="settings-swatches-grid">
-                    {availableThemes.map((t) => {
-                      const selected = !bgImage && (bgColor === t.id || (!bgColor && t.id.includes("default")));
-                      return (
-                        <button
-                          key={t.id || "default"}
-                          className={`settings-swatch-card ${selected ? "active" : ""}`}
-                          onClick={() => onColorChoose(t.id)}
-                          title={t.name}
-                        >
-                          <span
-                            className="settings-swatch-circle"
-                            style={{ backgroundImage: t.gradient }}
-                          >
-                            {selected && <i className="fa-solid fa-check"></i>}
-                          </span>
-                          <span className="settings-swatch-name">{t.name}</span>
-                        </button>
-                      );
-                    })}
                   </div>
                 </div>
               </section>

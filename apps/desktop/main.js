@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, session, shell, dialog } = require('electron')
+const { app, BrowserWindow, Menu, ipcMain, session, shell, dialog, net, nativeTheme } = require('electron')
 const path = require('path')
 
 const DEV_URL = 'http://localhost:5173'
@@ -75,25 +75,31 @@ function installMenu() {
 }
 
 function createWindow() {
+  // Initial chrome colors follow the OS dark-mode preference so there's no
+  // white flash on cold start for dark-mode users (the renderer defaults to
+  // "system" mode and will push the exact colors once loaded). Tab bar:
+  // grayish white (light) / grayish black (dark) — no gradients.
+  const systemDark = nativeTheme.shouldUseDarkColors
+  const initialTabBar = systemDark ? '#1f2024' : '#d3d6db'
+  const initialBg = systemDark ? '#15171a' : '#edeff3'
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 900,
     minHeight: 600,
     show: false,
-    backgroundColor: '#dce4f7',
+    backgroundColor: initialBg,
     autoHideMenuBar: true,
     title: 'Axiom',
     titleBarStyle: 'hidden',
     // titleBarOverlay draws the native minimize/maximize/close buttons on
-    // Windows. The height matches the tab BUTTON height (32px), not the
-    // full tab bar (40px), so the controls align with the tabs instead
-    // of extending above them. The 8px strip above the controls is part
-    // of the draggable web content and shows the tab bar background.
+    // Windows. The height matches the tab strip (40px) so the controls align
+    // with the tabs. The renderer pushes the light/dark tab bar color
+    // through the `theme-changed` IPC so the controls match the strip.
     titleBarOverlay: {
-      color: '#e4e9f7',
-      symbolColor: '#4a5568',
-      height: 32,
+      color: initialTabBar,
+      symbolColor: systemDark ? '#cbd5e1' : '#4a5568',
+      height: 40,
     },
     webPreferences: {
       contextIsolation: true,
@@ -273,6 +279,38 @@ ipcMain.handle('downloads:show-in-folder', (_e, filePath) => {
   if (filePath) shell.showItemInFolder(filePath)
 })
 
+// Read a local PDF file's bytes for in-app viewing + AI text extraction.
+// The renderer opens a PDF in an in-app tab (file:// webview) and needs the
+// raw bytes to send to the backend /pdf/text endpoint so the AI can read the
+// PDF like a normal page. Returns a Buffer the renderer turns into an
+// ArrayBuffer; rejects on missing/unreadable files.
+ipcMain.handle('pdf:read-bytes', async (_e, filePath) => {
+  if (!filePath || typeof filePath !== 'string') {
+    throw new Error('No file path provided.')
+  }
+  const fs = require('fs/promises')
+  // Guard against path traversal / non-pdf extensions is not needed here:
+  // the path comes from the user's own drop or download and is opened in-app.
+  const buf = await fs.readFile(filePath)
+  return buf
+})
+
+// Save bytes from a drag-and-dropped PDF to a temp file and return the path,
+// so the renderer can open the dropped PDF in an in-app tab just like a
+// downloaded PDF. `bytes` is a Uint8Array/Buffer-like from the renderer's
+// File.arrayBuffer(); `name` is the original file name (sanitized).
+ipcMain.handle('pdf:save-dropped', async (_e, name, bytes) => {
+  const fs = require('fs/promises')
+  const os = require('os')
+  const safe = (typeof name === 'string' && name) ? name.replace(/[\\/]+/g, '_') : 'dropped.pdf'
+  if (!/\.pdf$/i.test(safe)) safe = safe + '.pdf'
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'axiom-pdf-'))
+  const filePath = path.join(dir, safe)
+  const data = Buffer.from(bytes)
+  await fs.writeFile(filePath, data)
+  return filePath
+})
+
 // Pause/resume/cancel an active download.
 ipcMain.on('downloads:pause', (_e, id) => {
   const d = activeDownloads.get(id)
@@ -284,6 +322,55 @@ ipcMain.on('downloads:cancel', (_e, id) => {
   if (d) d.item.cancel()
 })
 
+// Live search autocomplete for the address bar. This runs in the main
+// process because renderers are CORS-restricted, and fails soft: offline or
+// on any error it returns an empty list so local suggestions keep working.
+// Resolves to [{ text, url? }]; `url` is set only for NAVIGATION rows.
+// The UI has no language setting of its own, so suggestions follow the
+// OS language ("ar-EG" -> "ar") instead of always being English.
+function suggestionLanguage() {
+  const locale = app.getLocale().split(/[-_]/)[0].toLowerCase()
+  return /^[a-z]{2,3}$/.test(locale) ? locale : 'en'
+}
+
+ipcMain.handle('search-suggestions', async (_e, rawQuery) => {
+  const query = typeof rawQuery === 'string' ? rawQuery.trim().slice(0, 120) : ''
+  if (query.length < 2) return []
+  const suggestLanguage = suggestionLanguage()
+
+  try {
+    // client=chrome also returns a per-item "google:suggesttype", so a row
+    // can be marked NAVIGATION (open it as an address instead of searching).
+    // Google puts spelling corrections ("facebok" -> "facebook") first in
+    // the list, so the order here is kept as returned.
+    const url =
+      'https://suggestqueries.google.com/complete/search' +
+      `?client=chrome&hl=${suggestLanguage}&oe=utf-8&q=${encodeURIComponent(query)}`
+    const response = await net.fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(3500),
+    })
+    if (!response.ok) return []
+
+    const data = await response.json()
+    const items = Array.isArray(data) && Array.isArray(data[1]) ? data[1] : []
+    const metadata = Array.isArray(data) ? data[4] : null
+    const types = metadata && Array.isArray(metadata['google:suggesttype'])
+      ? metadata['google:suggesttype']
+      : []
+
+    const suggestions = []
+    for (let i = 0; i < items.length && suggestions.length < 6; i++) {
+      const text = typeof items[i] === 'string' ? items[i].trim() : ''
+      if (!text || text.length > 120) continue
+      suggestions.push(types[i] === 'NAVIGATION' ? { text, url: text } : { text })
+    }
+    return suggestions
+  } catch {
+    return []
+  }
+})
+
 // The renderer sends { isDark, tabBarColor } whenever the theme changes
 // (mode toggle OR a specific theme pick). We use tabBarColor for the
 // overlay background so the native window controls always match the
@@ -293,7 +380,7 @@ ipcMain.on('theme-changed', (_e, payload) => {
   const isDark = typeof payload === 'boolean' ? payload : payload?.isDark
   const tabBarColor = typeof payload === 'object' && payload?.tabBarColor
     ? payload.tabBarColor
-    : (isDark ? '#0e121a' : '#dce4f7')
+    : (isDark ? '#1f2024' : '#d3d6db')
 
   try {
     const w = getTargetWindow()
@@ -301,7 +388,7 @@ ipcMain.on('theme-changed', (_e, payload) => {
       w.setTitleBarOverlay({
         color: tabBarColor,
         symbolColor: isDark ? '#cbd5e1' : '#4a5568',
-        height: 32,
+        height: 40,
       })
     }
   } catch (err) {

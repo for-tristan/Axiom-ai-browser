@@ -36,6 +36,7 @@ export function renderMarkdown(text: string): React.ReactNode {
       components={{
         // Force external links into a new tab without leaking the tab
         // context back to the new page (the standard safe-link pattern).
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
         a: ({ node: _node, ...props }: AnchorProps & { node?: unknown }) => (
           <a {...props} target="_blank" rel="noopener noreferrer" />
         ),

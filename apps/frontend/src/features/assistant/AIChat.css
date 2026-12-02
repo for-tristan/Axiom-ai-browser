@@ -26,7 +26,7 @@
 }
 
 .theme-dark .ai-mascot-fab {
-  background: radial-gradient(circle at 35% 30%, #252e42 0%, #182030 65%, #0f1420 100%);
+  background: radial-gradient(circle at 35% 30%, #34373d 0%, #232629 65%, #181a1d 100%);
   border-color: rgba(255, 255, 255, 0.15);
   box-shadow: 0 6px 24px -6px rgba(0, 0, 0, 0.6),
               0 0 12px var(--accent-glow),
@@ -215,12 +215,19 @@
   flex-shrink: 0;
   overflow: hidden;
   box-shadow: -10px 0 35px rgba(0, 0, 0, 0.06);
-  transition: width 0.3s ease, border-left-width 0.3s ease, opacity 0.2s ease;
+  transition: width 0.18s ease-out, border-left-width 0.18s ease-out, opacity 0.18s ease-out;
   z-index: 25;
 }
 
+/* While actively dragging the resize handle, disable the width transition
+   so the sidebar tracks the cursor 1:1 (no easing lag / "slow-motion").
+   The transition still runs on open/close and on width commits from code. */
+.ai-sidebar.dragging {
+  transition: none;
+}
+
 .theme-dark .ai-sidebar {
-  background: rgba(18, 23, 34, 0.92);
+  background: rgba(20, 22, 25, 0.92);
   border-left-color: rgba(255, 255, 255, 0.1);
   box-shadow: -10px 0 35px rgba(0, 0, 0, 0.5);
 }
@@ -249,8 +256,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  padding-bottom: 1px;
 }
 
 .theme-dark .ai-header {
@@ -325,6 +331,9 @@
 /* Top Tabs: Chat | Notes | PDF (evenly distributed across full width) */
 .ai-mode-toggle {
   flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -332,7 +341,13 @@
   gap: 8px;
   padding: 6px 8px 10px;
   margin-bottom: 4px;
+  /* No dark/frosted strip behind the Chat / Notes / PDF tab switcher — the
+     tabs sit directly on the sidebar surface so there's no visible band
+     behind them. The dark --ai-bg and the backdrop blur used to draw a
+     frosted dark strip here that the user wanted gone. */
   background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border: none;
   border-radius: 0;
   box-shadow: none;
@@ -387,22 +402,45 @@
 .theme-dark .ai-mode-toggle .ai-mode-btn.active,
 .theme-dark .ai-mode-toggle .ai-notes-toggle-btn.active {
   background: transparent !important;
-  color: #a78bfa !important;
-  border-bottom-color: #a78bfa !important;
+  color: #ffffff !important;
+  border-bottom-color: #ffffff !important;
 }
 
 .ai-welcome-box {
-  padding: 14px 12px;
-  background: rgba(255, 255, 255, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.85);
+  padding: 13px 12px;
   border-radius: 16px;
   text-align: center;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.02);
 }
 
 .theme-dark .ai-welcome-box {
-  background: rgba(25, 32, 48, 0.65);
+  background: rgba(28, 30, 33, 0.65);
   border-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Centered empty-state: the welcome box grows to fill the content area and
+   centers its content vertically + horizontally. */
+.ai-welcome-box.ai-welcome-center {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 0;
+}
+
+/* Theme-dynamic sparkle above the greeting — no box, just a sized glyph
+   in the active accent color so it picks up light/dark + custom themes. */
+.ai-welcome-sparkle {
+  font-size: 30px;
+  line-height: 1;
+  color: var(--accent-purple);
+  margin-bottom: 6px;
+  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--accent-purple) 35%, transparent));
+}
+.theme-dark .ai-welcome-sparkle {
+  color: var(--accent-purple);
+  filter: drop-shadow(0 2px 8px color-mix(in srgb, var(--accent-purple) 45%, transparent));
 }
 
 .ai-sparkle-icon {
@@ -491,7 +529,7 @@
 }
 
 .theme-dark .ai-suggestion-chip {
-  background: #1c2334;
+  background: #26292e;
   border-color: rgba(255, 255, 255, 0.08);
   color: #e2e8f0;
 }
@@ -531,9 +569,34 @@
   color: #ffffff;
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: 13px;
+  line-height: 1;
   flex-shrink: 0;
   margin-top: 2px;
+}
+
+/* The avatar holds a sparkle glyph inside an <h3>; reset the heading's
+   default font-size/margin so the glyph is truly centered in the circle. */
+.ai-bot-avatar-sm h3 {
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  font-weight: 400;
+  line-height: 1;
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* In dark mode the avatar background is white (var(--accent-purple) = #fff),
+   so a white glyph would be invisible. Flip the glyph to dark grey and nudge
+   it up a hair so the ✦ sits optically centered. */
+html.theme-dark .ai-bot-avatar-sm {
+  color: #2a2c31;
+  background: #ffffff;
+}
+html.theme-dark .ai-bot-avatar-sm h3 {
+  transform: translateY(-1px);
 }
 
 .ai-message-bubble {
@@ -560,7 +623,7 @@
 }
 
 .theme-dark .ai-message-row.assistant .ai-message-bubble {
-  background: #1c2436;
+  background: #262a30;
   border-color: rgba(255, 255, 255, 0.08);
   color: #f1f5f9;
 }
@@ -613,7 +676,7 @@
 }
 
 .theme-dark .ai-sidebar-inner .ai-input-area {
-  background: #192030;
+  background: #222529;
   border-color: rgba(255, 255, 255, 0.12);
 }
 
@@ -808,115 +871,582 @@
 }
 
 /* Notes & PDF */
-.ai-notes-box {
-  padding: 10px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.03);
+
+/* ── AI Notes — full-page two-pane layout ───────────────────────────── */
+.ai-notes-page {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-height: 185px;
-  overflow-y: auto;
-  text-align: left;
+  gap: 10px;
+  padding: 4px 2px 0 0;
 }
 
-.ai-notes-header,
-.ai-notes-form,
-.ai-notes-item {
+.ai-notes-toolbar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+.theme-dark .ai-notes-toolbar {
+  background: rgba(28, 30, 33, 0.6);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.ai-notes-toolbar-context {
+  display: flex;
+  align-items: center;
   gap: 8px;
-}
-
-.ai-notes-header span {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-main, #0f172a);
-}
-
-.ai-notes-header button,
-.ai-notes-form button,
-.ai-notes-item button {
-  padding: 4px 9px;
-  border-radius: 7px;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  background: #ffffff;
-  color: var(--text-main, #334155);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.ai-notes-form input {
-  flex: 1;
   min-width: 0;
-  padding: 6px 10px;
-  border-radius: 8px;
+  flex: 1 1 200px;
+  font-size: 12px;
+}
+.ai-notes-toolbar-context > i { color: var(--accent-purple); flex-shrink: 0; }
+.ai-notes-toolbar-page { display: flex; flex-direction: column; min-width: 0; }
+.ai-notes-toolbar-label { font-size: 10px; opacity: 0.55; text-transform: uppercase; letter-spacing: 0.04em; }
+.ai-notes-toolbar-page strong {
+  font-size: 12.5px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.ai-notes-toolbar-nopage { opacity: 0.55; font-style: italic; }
+
+.ai-notes-toolbar-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.ai-notes-gen-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px;
+  border-radius: 10px;
   border: 1px solid rgba(15, 23, 42, 0.14);
-  background: #ffffff;
-  color: var(--text-main);
-  font-family: inherit;
-  font-size: 12px;
+  background: #fff;
+  color: var(--text-main, #0f172a);
+  font-size: 12px; font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s, transform 0.05s;
+}
+.ai-notes-gen-btn:hover:not(:disabled) { background: rgba(15, 23, 42, 0.05); }
+.ai-notes-gen-btn:active:not(:disabled) { transform: translateY(1px); }
+.ai-notes-gen-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.ai-notes-gen-save {
+  background: var(--accent-purple);
+  color: #fff;
+  border-color: var(--accent-purple);
+}
+.ai-notes-gen-save:hover:not(:disabled) { background: var(--accent-purple); }
+.theme-dark .ai-notes-gen-btn { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.12); color: #e2e8f0; }
+
+.ai-notes-split {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 10px;
+}
+@media (max-width: 560px) {
+  .ai-notes-split { flex-direction: column; }
+  .ai-notes-rail { max-height: 200px; }
 }
 
-.ai-notes-empty {
-  font-size: 12px;
-  color: var(--text-muted, #64748b);
-  padding: 4px 0;
+/* ── Left rail: list of notes ───────────────────────────────────────── */
+.ai-notes-rail {
+  flex: 0 0 180px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.03);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  overflow: hidden;
 }
 
-.ai-notes-list {
+
+.theme-dark .ai-notes-rail {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.ai-notes-rail-head {
+  flex-shrink: 0;
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.65;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ai-notes-rail-empty {
+  padding: 14px 10px;
+  font-size: 12px;
+  opacity: 0.5;
+  text-align: center;
+   flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 0;
+  
+}
+.ai-notes-rail-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 2px 4px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+}
+.ai-notes-rail-item { width: 100%; }
+.ai-notes-rail-card {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.ai-notes-rail-card:hover { background: rgba(15, 23, 42, 0.05); }
+.theme-dark .ai-notes-rail-card:hover { background: rgba(255, 255, 255, 0.05); }
+.ai-notes-rail-item.active .ai-notes-rail-card {
+  background: var(--accent-light);
+  box-shadow: inset 0 0 0 1px var(--accent-purple);
+}
+.theme-dark .ai-notes-rail-item.active .ai-notes-rail-card {
+  background: color-mix(in srgb, var(--accent-purple) 22%, transparent);
+}
+.ai-notes-rail-title {
+  font-size: 12px; font-weight: 600;
+  color: var(--text-main, #0f172a);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ai-notes-rail-source {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  opacity: 0.75;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ai-notes-rail-meta { font-size: 10px; color: var(--text-muted); opacity: 0.65; }
+
+/* ── Right pane: reading area ───────────────────────────────────────── */
+.ai-notes-reader {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+.theme-dark .ai-notes-reader {
+  background: rgba(28, 30, 33, 0.6);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.ai-notes-reader-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  opacity: 0.7;
+}
+.ai-notes-reader-empty i { font-size: 30px; color: var(--accent-purple); opacity: 0.7; }
+.ai-notes-reader-empty h3 { font-size: 14px; margin: 0; }
+.ai-notes-reader-empty p { font-size: 12px; opacity: 0.7; margin: 0; max-width: 240px; }
+
+.ai-notes-reader-article { display: flex; flex-direction: column; gap: 10px; }
+.ai-notes-reader-head {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
 }
-
-.ai-notes-item {
-  padding: 7px 9px;
-  border-radius: 8px;
-  background: #ffffff;
-}
-
-.ai-notes-item p {
-  margin: 0;
-  font-size: 12.5px;
-}
-
-.ai-notes-item small {
+.theme-dark .ai-notes-reader-head { border-color: rgba(255, 255, 255, 0.08); }
+.ai-notes-reader-head h2 { font-size: 16px; font-weight: 700; margin: 0; color: var(--text-main, #0f172a); line-height: 1.3; word-break: break-word; overflow-wrap: anywhere; }
+.theme-dark .ai-notes-reader-head h2 { color: #f1f5f9; }
+.ai-notes-reader-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
   opacity: 0.7;
-  font-size: 10.5px;
 }
+.ai-notes-reader-source {
+  display: inline-flex; align-items: center; gap: 4px;
+  color: var(--accent-purple); text-decoration: none;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ai-notes-reader-source:hover { text-decoration: underline; }
+.ai-notes-reader-time { opacity: 0.7; flex-shrink: 0; }
+.ai-notes-reader-state { padding: 1px 7px; border-radius: 8px; font-size: 10px; font-weight: 600; flex-shrink: 0; }
+.ai-notes-reader-state.is-saved { background: rgba(22, 163, 74, 0.12); color: #15803d; }
+.ai-notes-reader-state.is-unsaved { background: rgba(234, 179, 8, 0.14); color: #a16207; }
+.ai-notes-reader-actions { display: flex; gap: 8px; }
+.ai-notes-reader-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 10px; font-size: 11.5px; font-weight: 600;
+  border-radius: 8px; border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #fff; cursor: pointer;
+  transition: background 0.12s;
+}
+.ai-notes-reader-btn:hover { background: rgba(15, 23, 42, 0.05); }
+.theme-dark .ai-notes-reader-btn { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.12); color: #e2e8f0; }
+.ai-notes-reader-save { color: #1d4ed8; }
+.ai-notes-reader-delete { color: #b91c1c; }
 
-.ai-pdf-card {
+.ai-notes-reader-loading,
+.ai-notes-reader-error {
+  padding: 20px; text-align: center; font-size: 13px;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.ai-notes-reader-loading i { font-size: 22px; color: var(--accent-purple); }
+.ai-notes-reader-error { color: #b91c1c; white-space: pre-wrap; }
+
+.ai-notes-reader-body { font-size: 13px; line-height: 1.6; color: var(--text-main, #0f172a); }
+.ai-notes-reader-body :is(h1, h2, h3) { margin: 14px 0 6px; line-height: 1.3; }
+.ai-notes-reader-body h1 { font-size: 18px; }
+.ai-notes-reader-body h2 { font-size: 15px; }
+.ai-notes-reader-body h3 { font-size: 13.5px; }
+.ai-notes-reader-body h1:first-child,
+.ai-notes-reader-body h2:first-child,
+.ai-notes-reader-body h3:first-child { margin-top: 0; }
+.ai-notes-reader-body p { margin: 8px 0; }
+.ai-notes-reader-body ul, .ai-notes-reader-body ol { margin: 8px 0; padding-left: 22px; }
+.ai-notes-reader-body li { margin: 3px 0; }
+.ai-notes-reader-body code {
+  background: rgba(15, 23, 42, 0.06); padding: 1px 5px; border-radius: 5px;
+  font-size: 12px;
+}
+.ai-notes-reader-body pre {
+  background: rgba(15, 23, 42, 0.05); padding: 10px 12px; border-radius: 8px;
+  overflow-x: auto; font-size: 12px;
+}
+.ai-notes-reader-body blockquote {
+  margin: 8px 0; padding: 6px 12px; border-left: 3px solid var(--accent-purple);
+  opacity: 0.85;
+}
+.ai-notes-reader-body a { color: var(--accent-purple); }
+.theme-dark .ai-notes-reader-body { color: #e2e8f0; }
+.theme-dark .ai-notes-reader-body code { background: rgba(255, 255, 255, 0.1); }
+.theme-dark .ai-notes-reader-body pre { background: rgba(255, 255, 255, 0.06); }
+
+
+/* ── AI PDF — full-page layout ──────────────────────────────────────── */
+.ai-pdf-page {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: 12px;
+  padding: 4px 2px 0 0;
+  /* The PDF page scrolls internally so the chat thread (which can grow much
+     taller than the sidebar) stays scrollable. overflow:auto + min-height:0
+     make this a proper scroll container; the file card + suggestions stay
+     visible at the top while the thread scrolls beneath them. */
+  overflow-y: auto;
+}
+
+/* Empty state: large drop / click zone */
+.ai-pdf-dropzone {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 10px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.03);
-  font-size: 12px;
-  text-align: left;
-}
-
-.ai-pdf-upload-btn {
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: none;
-  background: var(--accent-purple, #7c5cfc);
-  color: #ffffff;
-  font-family: inherit;
-  font-weight: 600;
-  font-size: 12px;
+  text-align: center;
+  padding: 28px 18px;
+  border: 2px dashed color-mix(in srgb, var(--accent-purple) 45%, rgba(15, 23, 42, 0.18));
+  border-radius: 16px;
+  background:
+    color-mix(in srgb, var(--accent-purple) 6%, rgba(255, 255, 255, 0.6));
   cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.05s;
+  color: var(--text-main, #2d3748);
+  font: inherit;
+}
+.ai-pdf-dropzone:hover {
+  border-color: var(--accent-purple);
+  background: color-mix(in srgb, var(--accent-purple) 10%, rgba(255, 255, 255, 0.7));
+}
+.ai-pdf-dropzone:active { transform: translateY(1px); }
+.theme-dark .ai-pdf-dropzone {
+  background: color-mix(in srgb, var(--accent-purple) 8%, rgba(28, 30, 33, 0.5));
+  border-color: color-mix(in srgb, var(--accent-purple) 40%, rgba(255, 255, 255, 0.18));
+}
+.theme-dark .ai-pdf-dropzone:hover {
+  background: color-mix(in srgb, var(--accent-purple) 14%, rgba(28, 30, 33, 0.6));
+}
+.ai-pdf-dropzone-icon {
+  width: 56px; height: 56px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent-purple) 16%, transparent);
+  color: var(--accent-purple);
+  font-size: 26px;
+  margin-bottom: 4px;
+}
+.ai-pdf-dropzone h3 { font-size: 16px; font-weight: 700; margin: 0; }
+.ai-pdf-dropzone p { font-size: 12.5px; opacity: 0.7; margin: 0; max-width: 320px; line-height: 1.45; }
+.ai-pdf-dropzone-hint { font-size: 11px; opacity: 0.5; margin-top: 2px; }
+
+/* Loaded state */
+.ai-pdf-loaded { display: flex; flex-direction: column; gap: 14px; }
+
+.ai-pdf-file-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+.theme-dark .ai-pdf-file-card {
+  background: rgba(28, 30, 33, 0.6);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.ai-pdf-file-icon {
+  flex-shrink: 0;
+  width: 40px; height: 40px;
+  display: grid; place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent-purple) 14%, transparent);
+  color: var(--accent-purple);
+  font-size: 20px;
+}
+.ai-pdf-file-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ai-pdf-file-info strong {
+  font-size: 13px; font-weight: 600; color: var(--text-main, #2d3748);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.theme-dark .ai-pdf-file-info strong { color: #f1f5f9; }
+.ai-pdf-file-status { font-size: 11px; display: inline-flex; align-items: center; gap: 5px; }
+.ai-pdf-file-status.is-ready { color: #15803d; }
+.ai-pdf-file-status.is-busy { color: var(--accent-purple); }
+.ai-pdf-file-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+.ai-pdf-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent-purple) 5%, rgba(255, 255, 255, 0.55));
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+.theme-dark .ai-pdf-suggestions {
+  background: color-mix(in srgb, var(--accent-purple) 8%, rgba(28, 30, 33, 0.45));
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.ai-pdf-suggestions-label {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+  opacity: 0.55; width: 100%; margin-bottom: 2px;
 }
 
-.ai-pdf-meta {
+/* Themed PDF action chips */
+.ai-pdf-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 12px; font-weight: 600;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.05s, opacity 0.15s;
+  font-family: inherit;
+  white-space: nowrap;
+}
+.ai-pdf-chip:active { transform: translateY(1px); }
+.ai-pdf-chip:disabled { opacity: 0.45; cursor: not-allowed; }
+.ai-pdf-chip-solid {
+  background: var(--accent-purple);
+  color: #fff;
+}
+.ai-pdf-chip-solid:hover { background: color-mix(in srgb, var(--accent-purple) 85%, #000); }
+.ai-pdf-chip-ghost {
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--text-main, #2d3748);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+.ai-pdf-chip-ghost:hover { background: rgba(15, 23, 42, 0.05); }
+.ai-pdf-chip-danger {
+  background: transparent;
+  color: #b91c1c;
+  border-color: rgba(185, 28, 28, 0.3);
+}
+.ai-pdf-chip-danger:hover { background: rgba(185, 28, 28, 0.08); }
+.theme-dark .ai-pdf-chip-ghost {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+}
+
+.ai-pdf-hint {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11.5px; opacity: 0.6; margin: 0;
+}
+.ai-pdf-hint i { color: var(--accent-purple); }
+
+/* The PDF's own conversation thread (separate from the Chat tab). It reuses
+   the shared .ai-message-row / .ai-message-bubble styling so messages look
+   the same as in the Chat tab, but is its own scrollable list so a long PDF
+   Q&A doesn't push the file card + suggestions out of view. */
+.ai-pdf-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 4px 8px 0;
+  margin-top: 4px;
+}
+
+/* ── Chat input area (was inline-styled; now classed + theme-dynamic) ── */
+.ai-input-area {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+.theme-dark .ai-input-area {
+  background: rgba(24, 26, 29, 0.85);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+.ai-input-field {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--text-main, #2d3748);
+  padding: 2px 0;
+}
+.theme-dark .ai-input-field { color: #f1f5f9; }
+.ai-input-field::placeholder { color: var(--text-muted, #94a3b8); }
+
+.ai-input-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.ai-tools-left { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+
+.ai-model-pill {
+  display: inline-flex;
+  align-items: center;
   font-size: 11px;
-  color: var(--text-muted, #64748b);
-  word-break: break-word;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent-purple) 14%, transparent);
+  color: var(--accent-purple);
+  white-space: nowrap;
+}
+
+.ai-bottom-web-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  font-family: inherit;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(248, 250, 252, 0.9);
+  color: #475569;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.ai-bottom-web-search-btn:hover { background: rgba(15, 23, 42, 0.05); }
+.ai-bottom-web-search-btn.active {
+  border-color: var(--accent-purple);
+  background: var(--accent-purple);
+  color: #fff;
+}
+.theme-dark .ai-bottom-web-search-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+}
+.theme-dark .ai-bottom-web-search-btn:hover { background: rgba(255, 255, 255, 0.1); }
+
+.ai-send-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  flex-shrink: 0;
+  cursor: default;
+  background: #e2e8f0;
+  color: #94a3b8;
+  font-family: inherit;
+  transition: background 0.15s, color 0.15s, transform 0.05s;
+}
+.ai-send-btn.can-send {
+  cursor: pointer;
+  background: var(--accent-purple);
+  color: #fff;
+}
+.ai-send-btn.can-send:hover { background: color-mix(in srgb, var(--accent-purple) 88%, #000); }
+.ai-send-btn.can-send:active { transform: translateY(1px); }
+.ai-send-btn:disabled { cursor: not-allowed; }
+.theme-dark .ai-send-btn { background: rgba(255, 255, 255, 0.1); color: #64748b; }
+
+/* ── Hide scrollbars in the AI chat, notes and PDF panels ───────────────
+   The user wants the panels to scroll but with no visible scrollbar. We
+   keep overflow scrolling on the content areas (chat list, notes rail,
+   notes reader, and the shared content body that the PDF view uses) and
+   strip the scrollbar in both Chromium (::-webkit-scrollbar) and Firefox
+   (scrollbar-width: none). Scrolling still works via wheel/trackpad/touch. */
+.ai-content-body,
+.ai-pdf-page,
+.ai-notes-rail-list,
+.ai-notes-reader {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE/Edge legacy */
+}
+.ai-content-body::-webkit-scrollbar,
+.ai-pdf-page::-webkit-scrollbar,
+.ai-notes-rail-list::-webkit-scrollbar,
+.ai-notes-reader::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
