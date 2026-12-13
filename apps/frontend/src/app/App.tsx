@@ -97,9 +97,17 @@ function App() {
 
   const {
     bookmarks,
+    folders: bookmarkFolders,
     isBookmarked,
     addBookmark,
-    removeBookmark,
+    updateBookmark,
+    moveBookmarks,
+    removeBookmarks,
+    restoreBookmarks,
+    addFolder,
+    renameFolder,
+    removeFolder,
+    importBookmarks,
     toggleBookmark,
   } = useBookmarks();
 
@@ -533,8 +541,17 @@ function App() {
           onClose={() => setIsBookmarksOpen(false)}
           onNavigate={(url) => { navigateTo(url); setIsBookmarksOpen(false); }}
           onToggleCurrent={() => toggleBookmark(activeTab?.title || activeTab?.url || '', activeTab?.url || '', activeTab?.favicon)}
-          onRemoveBookmark={removeBookmark}
+          onOpenInNewTab={(url) => { addTab(url); setIsBookmarksOpen(false); }}
+          folders={bookmarkFolders}
           onAddBookmark={addBookmark}
+          onUpdateBookmark={updateBookmark}
+          onMoveBookmarks={moveBookmarks}
+          onRemoveBookmarks={removeBookmarks}
+          onRestoreBookmarks={restoreBookmarks}
+          onAddFolder={addFolder}
+          onRenameFolder={renameFolder}
+          onRemoveFolder={removeFolder}
+          onImportBookmarks={importBookmarks}
         />
 
         {/* History & Personalization Overlay */}
