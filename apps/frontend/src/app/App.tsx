@@ -126,25 +126,26 @@ function App() {
 
   // Find bookmark for the active page.
   const normalizeBookmarkUrl = (url?: string) => {
-  if (!url) return "";
+    if (!url) return "";
 
-  try {
-    const parsed = new URL(url);
-    return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, "")}${parsed.search}${parsed.hash}`.toLowerCase();
-  } catch {
-    return url.trim().replace(/\/+$/, "").toLowerCase();
-  }
-};
+    try {
+      const parsed = new URL(url);
+      return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, "")}${parsed.search}${parsed.hash}`.toLowerCase();
+    } catch {
+      return url.trim().replace(/\/+$/, "").toLowerCase();
+    }
+  };
 
-const currentBookmark = bookmarks.find(
-  (bookmark) =>
-    normalizeBookmarkUrl(bookmark.url) ===
-    normalizeBookmarkUrl(activeTab?.url)
-);
+  const currentBookmark = bookmarks.find(
+    (bookmark) =>
+      normalizeBookmarkUrl(bookmark.url) ===
+      normalizeBookmarkUrl(activeTab?.url)
+  );
 
   const { engineId: searchEngineId, setEngineId: setSearchEngineId } =
     useSearchEngine();
 
+  // Downloads manager
   const {
     downloads,
     activeCount: downloadsActiveCount,
@@ -152,6 +153,7 @@ const currentBookmark = bookmarks.find(
     clearCompleted: clearCompletedDownloads,
     pauseDownload,
     cancelDownload,
+    retryDownload,
     openFile: openDownloadedFile,
     showInFolder: showDownloadedInFolder,
   } = useDownloads();
@@ -194,12 +196,11 @@ const currentBookmark = bookmarks.find(
     localStorage.setItem(AI_OPEN_KEY, aiOpen ? "1" : "0");
   }, [aiOpen]);
 
-  // Keep address bar synchronized with the active tab.
+ // Keep address bar synchronized with the active tab.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setAddressQuery(activeTab?.url ?? "");
   }, [activeTabId, activeTab?.url]);
-
   // AI assistant Escape handling.
   useEffect(() => {
     if (
@@ -933,6 +934,7 @@ const currentBookmark = bookmarks.find(
           onClearCompleted={clearCompletedDownloads}
           onPause={pauseDownload}
           onCancel={cancelDownload}
+          onRetry={retryDownload}
           onOpenFile={openDownloadedFile}
           onShowInFolder={showDownloadedInFolder}
         />

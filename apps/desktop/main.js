@@ -17,6 +17,7 @@ const DEV_URL = 'http://localhost:5173'
 let mainWindow = null
 
 // ── Application menu ────────────────────────────────────────────────────
+
 function installMenu() {
   const isMac = process.platform === 'darwin'
 
@@ -85,6 +86,8 @@ function installMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
+// ── Create window ───────────────────────────────────────────────────────
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -137,6 +140,13 @@ function createWindow() {
   win.loadURL(DEV_URL)
 
   mainWindow = win
+
+  win.on('closed', () => {
+    if (mainWindow === win) {
+      mainWindow = null
+    }
+  })
+
   return win
 }
 
@@ -146,27 +156,31 @@ function getTargetWindow() {
   return BrowserWindow.getFocusedWindow() || mainWindow
 }
 
-ipcMain.on('window-minimize', () => getTargetWindow()?.minimize())
-
-ipcMain.on('window-maximize', () => {
-  const w = getTargetWindow()
-  if (!w) return
-
-  if (w.isMaximized()) w.unmaximize()
-  else w.maximize()
+ipcMain.on('window-minimize', () => {
+  getTargetWindow()?.minimize()
 })
 
-ipcMain.on('window-close', () => getTargetWindow()?.close())
+ipcMain.on('window-maximize', () => {
+  const win = getTargetWindow()
+  if (!win) return
+
+  if (win.isMaximized()) win.unmaximize()
+  else win.maximize()
+})
+
+ipcMain.on('window-close', () => {
+  getTargetWindow()?.close()
+})
 
 // Toggle DevTools
 ipcMain.on('toggle-devtools', () => {
-  const w = getTargetWindow()
-  if (!w) return
+  const win = getTargetWindow()
+  if (!win) return
 
-  if (w.webContents.isDevToolsOpened()) {
-    w.webContents.closeDevTools()
+  if (win.webContents.isDevToolsOpened()) {
+    win.webContents.closeDevTools()
   } else {
-    w.webContents.openDevTools({ mode: 'detach' })
+    win.webContents.openDevTools({ mode: 'detach' })
   }
 })
 
@@ -174,14 +188,26 @@ ipcMain.on('toggle-devtools', () => {
 
 let nextDownloadId = 1
 
-/** @type {Map<number, { item: Electron.DownloadItem, fileName: string }>} */
 const activeDownloads = new Map()
+const downloadHistory = new Map()
+
+const MAX_DOWNLOAD_HISTORY = 200
 
 function sendToRenderer(channel, payload) {
-  const w = getTargetWindow()
+  const win = getTargetWindow()
 
-  if (w && !w.isDestroyed()) {
-    w.webContents.send(channel, payload)
+  if (win && !win.isDestroyed()) {
+    win.webContents.send(channel, payload)
+  }
+}
+
+function saveDownloadHistory(id, data) {
+  downloadHistory.set(id, data)
+
+  // Keep the history map from growing indefinitely.
+  while (downloadHistory.size > MAX_DOWNLOAD_HISTORY) {
+    const oldestId = downloadHistory.keys().next().value
+    downloadHistory.delete(oldestId)
   }
 }
 
@@ -189,124 +215,246 @@ function setupDownloads() {
   session.defaultSession.on('will-download', (_event, item) => {
     const id = nextDownloadId++
     const fileName = item.getFilename()
-    const totalBytes = item.getTotalBytes()
+    const url = item.getURL()
 
-    const defaultPath = path.join(app.getPath('downloads'), fileName)
+    let lastBytes = 0
+    let lastTime = Date.now()
+    let speed = 0
 
-    dialog.showSaveDialog(getTargetWindow(), {
-      title: 'Save Download',
-      defaultPath,
-    }).then((result) => {
-      if (result.canceled || !result.filePath) {
-        item.cancel()
+    saveDownloadHistory(id, {
+      url,
+      fileName,
+      savePath: undefined,
+    })
 
-        sendToRenderer('download-update', {
-          id,
-          state: 'cancelled',
-          fileName,
-          receivedBytes: 0,
-          totalBytes,
-        })
+    function sendProgress(state) {
+      const receivedBytes = item.getReceivedBytes()
+      const totalBytes = item.getTotalBytes()
+      const currentTime = Date.now()
+      const elapsed = (currentTime - lastTime) / 1000
 
-        return
+      if (elapsed > 0) {
+        const currentSpeed =
+          (receivedBytes - lastBytes) / elapsed
+
+        speed = Math.max(0, currentSpeed)
       }
 
-      item.setSavePath(result.filePath)
+      lastBytes = receivedBytes
+      lastTime = currentTime
 
-      activeDownloads.set(id, { item, fileName })
+      const remainingBytes = Math.max(
+        0,
+        totalBytes - receivedBytes
+      )
+
+      const timeRemaining =
+        speed > 0 && totalBytes > 0
+          ? remainingBytes / speed
+          : undefined
 
       sendToRenderer('download-update', {
         id,
-        state: 'progressing',
+        state,
         fileName,
-        savePath: result.filePath,
-        receivedBytes: 0,
+        receivedBytes,
         totalBytes,
-        url: item.getURL(),
+        speed,
+        timeRemaining,
+        url,
         mimeType: item.getMimeType(),
+        savePath: item.getSavePath() || undefined,
       })
-    }).catch((err) => {
-      console.error('Download save dialog error:', err)
-      item.cancel()
-    })
+    }
 
-    item.on('updated', (_e, state) => {
+    const defaultPath = path.join(
+      app.getPath('downloads'),
+      fileName
+    )
+
+    const owner = getTargetWindow()
+
+    const saveDialog = owner
+      ? dialog.showSaveDialog(owner, {
+          title: 'Save Download',
+          defaultPath,
+        })
+      : dialog.showSaveDialog({
+          title: 'Save Download',
+          defaultPath,
+        })
+
+    saveDialog
+      .then((result) => {
+        if (result.canceled || !result.filePath) {
+          item.cancel()
+          return
+        }
+
+        item.setSavePath(result.filePath)
+
+        saveDownloadHistory(id, {
+          url,
+          fileName,
+          savePath: result.filePath,
+        })
+
+        activeDownloads.set(id, {
+          item,
+          fileName,
+        })
+
+        lastBytes = item.getReceivedBytes()
+        lastTime = Date.now()
+        speed = 0
+
+        sendProgress('progressing')
+      })
+      .catch((error) => {
+        console.error('Download save dialog error:', error)
+        item.cancel()
+      })
+
+    item.on('updated', (_event, state) => {
+      if (!activeDownloads.has(id)) return
+
       if (state === 'progressing') {
-        sendToRenderer('download-update', {
-          id,
-          state: 'progressing',
-          fileName,
-          receivedBytes: item.getReceivedBytes(),
-          totalBytes: item.getTotalBytes(),
-        })
+        sendProgress(
+          item.isPaused() ? 'paused' : 'progressing'
+        )
       } else if (state === 'interrupted') {
-        sendToRenderer('download-update', {
-          id,
-          state: 'interrupted',
-          fileName,
-          receivedBytes: item.getReceivedBytes(),
-          totalBytes: item.getTotalBytes(),
-        })
+        sendProgress('interrupted')
       }
     })
 
-    item.once('done', (_e, state) => {
+    item.once('done', (_event, state) => {
       activeDownloads.delete(id)
 
-      if (state === 'completed') {
-        sendToRenderer('download-update', {
-          id,
-          state: 'completed',
-          fileName,
-          savePath: item.getSavePath(),
-          receivedBytes: item.getReceivedBytes(),
-          totalBytes: item.getTotalBytes(),
-          url: item.getURL(),
-          mimeType: item.getMimeType(),
-        })
-      } else {
-        sendToRenderer('download-update', {
-          id,
-          state: state === 'cancelled' ? 'cancelled' : 'interrupted',
-          fileName,
-          receivedBytes: item.getReceivedBytes(),
-          totalBytes: item.getTotalBytes(),
-        })
-      }
+      const finalState =
+        state === 'completed'
+          ? 'completed'
+          : state === 'cancelled'
+            ? 'cancelled'
+            : 'interrupted'
+
+      const history = downloadHistory.get(id)
+
+      saveDownloadHistory(id, {
+        ...history,
+        url,
+        fileName,
+        savePath: item.getSavePath() || history?.savePath,
+      })
+
+      sendProgress(finalState)
     })
   })
 }
 
 // Open downloaded file
-ipcMain.handle('downloads:open', (_e, filePath) => {
-  if (filePath) shell.openPath(filePath)
+ipcMain.handle('downloads:open', async (_event, filePath) => {
+  if (!filePath) return false
+
+  const error = await shell.openPath(filePath)
+
+  if (error) {
+    console.error('Open downloaded file failed:', error)
+    return false
+  }
+
+  return true
 })
 
 // Reveal downloaded file
-ipcMain.handle('downloads:show-in-folder', (_e, filePath) => {
-  if (filePath) shell.showItemInFolder(filePath)
+ipcMain.handle('downloads:show-in-folder', (_event, filePath) => {
+  if (!filePath) return false
+
+  shell.showItemInFolder(filePath)
+  return true
 })
 
-// Pause / resume / cancel downloads
-ipcMain.on('downloads:pause', (_e, id) => {
-  const d = activeDownloads.get(id)
+// Pause / Resume
+ipcMain.on('downloads:pause', (_event, id) => {
+  const download = activeDownloads.get(Number(id))
 
-  if (d && d.item.isPaused()) {
-    d.item.resume()
-  } else if (d) {
-    d.item.pause()
+  if (!download) {
+    console.error('Download not found:', id)
+    return
+  }
+
+  const item = download.item
+
+  try {
+    if (item.isPaused()) {
+      item.resume()
+    } else {
+      item.pause()
+    }
+
+    // Reset speed sampling to avoid incorrect speed calculations.
+    download.lastBytes = item.getReceivedBytes()
+    download.lastTime = Date.now()
+
+    sendToRenderer('download-update', {
+      id: Number(id),
+      state: item.isPaused() ? 'paused' : 'progressing',
+      fileName: download.fileName,
+      receivedBytes: item.getReceivedBytes(),
+      totalBytes: item.getTotalBytes(),
+      url: item.getURL(),
+      mimeType: item.getMimeType(),
+      savePath: item.getSavePath() || undefined,
+    })
+  } catch (error) {
+    console.error('Pause/resume failed:', error)
   }
 })
 
-ipcMain.on('downloads:cancel', (_e, id) => {
-  const d = activeDownloads.get(id)
-  if (d) d.item.cancel()
+// Cancel
+ipcMain.on('downloads:cancel', (_event, id) => {
+  const download = activeDownloads.get(Number(id))
+
+  if (!download) {
+    console.error('Download not found:', id)
+    return
+  }
+
+  try {
+    download.item.cancel()
+  } catch (error) {
+    console.error('Cancel download failed:', error)
+  }
 })
 
-// ── Theme handling ──────────────────────────────────────────────────────
-// Receives { isDark, tabBarColor } from the renderer.
+// Retry
+ipcMain.handle('downloads:retry', async (_event, id, url) => {
+  if (
+    typeof url !== 'string' ||
+    !/^https?:\/\//i.test(url)
+  ) {
+    console.error('Retry failed: invalid download URL', id);
+    return false;
+  }
 
-ipcMain.on('theme-changed', (_e, payload) => {
+  const win = getTargetWindow();
+
+  if (!win || win.isDestroyed()) {
+    return false;
+  }
+
+  try {
+    win.webContents.downloadURL(url);
+    console.log('Retry started:', id, url);
+    return true;
+  } catch (error) {
+    console.error('Retry download failed:', error);
+    return false;
+  }
+});
+
+// ── Theme handling ──────────────────────────────────────────────────────
+
+ipcMain.on('theme-changed', (_event, payload) => {
   const isDark = typeof payload === 'boolean'
     ? payload
     : payload?.isDark
@@ -316,23 +464,26 @@ ipcMain.on('theme-changed', (_e, payload) => {
       ? payload.tabBarColor
       : (isDark ? '#0e121a' : '#dce4f7')
 
-  // Tell Chromium and embedded webviews which color scheme is active.
-  // Websites that support prefers-color-scheme can now use their dark theme.
   nativeTheme.themeSource = isDark ? 'dark' : 'light'
-  console.log('Axiom theme:', nativeTheme.themeSource, nativeTheme.shouldUseDarkColors)
+
+  console.log(
+    'Axiom theme:',
+    nativeTheme.themeSource,
+    nativeTheme.shouldUseDarkColors
+  )
 
   try {
-    const w = getTargetWindow()
+    const win = getTargetWindow()
 
-    if (w && typeof w.setTitleBarOverlay === 'function') {
-      w.setTitleBarOverlay({
+    if (win && typeof win.setTitleBarOverlay === 'function') {
+      win.setTitleBarOverlay({
         color: tabBarColor,
         symbolColor: isDark ? '#cbd5e1' : '#4a5568',
         height: 32,
       })
     }
-  } catch (err) {
-    console.warn('Failed to update titleBarOverlay:', err)
+  } catch (error) {
+    console.warn('Failed to update titleBarOverlay:', error)
   }
 })
 

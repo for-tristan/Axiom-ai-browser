@@ -1,71 +1,75 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
+
+export type DownloadState =
+  | "progressing"
+  | "paused"
+  | "completed"
+  | "cancelled"
+  | "interrupted";
 
 export interface DownloadItem {
-  /** Unique id assigned by the main process. */
   id: number;
   fileName: string;
-  state: "progressing" | "completed" | "cancelled" | "interrupted";
-  /** Absolute path where the file was saved (set once the save dialog closes). */
+  state: DownloadState;
   savePath?: string;
   receivedBytes: number;
   totalBytes: number;
   url?: string;
   mimeType?: string;
-  /** Timestamp the download started (ms since epoch). */
   startedAt: number;
-  /** Timestamp the download completed (ms since epoch). */
   completedAt?: number;
+  speed?: number;
+  timeRemaining?: number;
 }
 
 const STORAGE_KEY = "axiom-downloads";
 const MAX_STORED = 100;
 
-/** Load completed downloads from localStorage so they survive restarts. */
 function loadStored(): DownloadItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
+
     if (raw) {
       const parsed = JSON.parse(raw);
+
       if (Array.isArray(parsed)) return parsed;
     }
-  } catch { /* ignore */ }
+  } catch {
+    // Ignore invalid stored data.
+  }
+
   return [];
 }
 
-/**
- * Manages the download list.
- *
- * - Active downloads (state="progressing") live only in memory.
- * - Completed/cancelled downloads are persisted to localStorage so the
- *   user sees their history after restarting the app.
- * - Subscribes to the Electron 'download-update' IPC channel on mount.
- *
- * The hook works even when not running in Electron (e.g. in a plain
- * browser preview) — it just never receives any updates.
- */
 export function useDownloads() {
-  const [downloads, setDownloads] = useState<DownloadItem[]>(() => loadStored());
+  const [downloads, setDownloads] = useState<DownloadItem[]>(loadStored);
 
-  // Persist only completed/cancelled downloads to localStorage. Active
-  // downloads are transient and shouldn't survive a restart.
+  // Persist download history.
   useEffect(() => {
     try {
-      const toStore = downloads
-        .filter((d) => d.state === "completed" || d.state === "cancelled" || d.state === "interrupted")
+      const stored = downloads
+        .filter((d) =>
+          ["completed", "cancelled", "interrupted"].includes(d.state)
+        )
         .slice(0, MAX_STORED);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(toStore));
-    } catch { /* ignore quota errors */ }
+
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    } catch {
+      // Ignore storage errors.
+    }
   }, [downloads]);
 
-  // Subscribe to download updates from the main process.
+  // Receive updates from Electron.
   useEffect(() => {
     const api = window.electronAPI;
+
     if (!api?.onDownloadUpdate) return;
+
     const unsubscribe = api.onDownloadUpdate((update) => {
       setDownloads((prev) => {
         const existing = prev.find((d) => d.id === update.id);
+
         if (existing) {
-          // Update an existing download (progress change or completion).
           return prev.map((d) =>
             d.id === update.id
               ? {
@@ -76,12 +80,18 @@ export function useDownloads() {
                   savePath: update.savePath ?? d.savePath,
                   url: update.url ?? d.url,
                   mimeType: update.mimeType ?? d.mimeType,
-                  completedAt: update.state === "completed" ? Date.now() : d.completedAt,
+                  speed: update.speed ?? d.speed,
+                  timeRemaining:
+                    update.timeRemaining ?? d.timeRemaining,
+                  completedAt:
+                    update.state === "completed"
+                      ? Date.now()
+                      : d.completedAt,
                 }
-              : d,
+              : d
           );
         }
-        // New download — add it to the front of the list.
+
         return [
           {
             id: update.id,
@@ -92,13 +102,17 @@ export function useDownloads() {
             totalBytes: update.totalBytes,
             url: update.url,
             mimeType: update.mimeType,
+            speed: update.speed,
+            timeRemaining: update.timeRemaining,
             startedAt: Date.now(),
-            completedAt: update.state === "completed" ? Date.now() : undefined,
+            completedAt:
+              update.state === "completed" ? Date.now() : undefined,
           },
           ...prev,
         ];
       });
     });
+
     return unsubscribe;
   }, []);
 
@@ -107,7 +121,11 @@ export function useDownloads() {
   }, []);
 
   const clearCompleted = useCallback(() => {
-    setDownloads((prev) => prev.filter((d) => d.state === "progressing"));
+    setDownloads((prev) =>
+      prev.filter(
+        (d) => d.state === "progressing" || d.state === "paused"
+      )
+    );
   }, []);
 
   const pauseDownload = useCallback((id: number) => {
@@ -118,6 +136,42 @@ export function useDownloads() {
     window.electronAPI?.cancelDownload?.(id);
   }, []);
 
+  // Retry using the original download URL.
+  const retryDownload = useCallback(
+    async (id: number) => {
+      const download = downloads.find((d) => d.id === id);
+
+      if (!download?.url) {
+        console.error("Retry failed: download URL not found.", id);
+        return false;
+      }
+
+      if (
+        download.state !== "cancelled" &&
+        download.state !== "interrupted"
+      ) {
+        return false;
+      }
+
+      try {
+        const result = await window.electronAPI.retryDownload(
+          id,
+          download.url
+        );
+
+        if (!result) {
+          console.error("Retry request was rejected:", id);
+        }
+
+        return result;
+      } catch (error) {
+        console.error("Retry download failed:", error);
+        return false;
+      }
+    },
+    [downloads]
+  );
+
   const openFile = useCallback((filePath: string) => {
     window.electronAPI?.openFile?.(filePath);
   }, []);
@@ -126,7 +180,13 @@ export function useDownloads() {
     window.electronAPI?.showInFolder?.(filePath);
   }, []);
 
-  const activeCount = downloads.filter((d) => d.state === "progressing").length;
+  const activeCount = useMemo(
+    () =>
+      downloads.filter(
+        (d) => d.state === "progressing" || d.state === "paused"
+      ).length,
+    [downloads]
+  );
 
   return {
     downloads,
@@ -135,6 +195,7 @@ export function useDownloads() {
     clearCompleted,
     pauseDownload,
     cancelDownload,
+    retryDownload,
     openFile,
     showInFolder,
   };
