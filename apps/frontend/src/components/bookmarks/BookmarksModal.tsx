@@ -67,17 +67,42 @@ function hostOf(url: string) {
   catch { return url; }
 }
 
+function faviconCandidates(bm: BookmarkEntry): string[] {
+  const list: string[] = [];
+  if (bm.favicon) list.push(bm.favicon);
+  try {
+    const { origin, hostname } = new URL(bm.url);
+    list.push(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=64`);
+    list.push(`${origin}/favicon.ico`);
+  } catch {
+    /* ignore invalid URL */
+  }
+  return Array.from(new Set(list));
+}
+
 function fmtDate(ts: number) {
   return new Date(ts).toLocaleDateString("en-US", { month: "short", day: "2-digit" });
 }
 
 function BookmarkIcon({ bm }: { bm: BookmarkEntry }) {
-  const [failed, setFailed] = useState(false);
+  const sources = useMemo(() => faviconCandidates(bm), [bm.favicon, bm.url]);
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    setIdx(0);
+  }, [sources]);
+
+  const currentSrc = sources[idx];
   const letter = (bm.title || hostOf(bm.url)).trim().charAt(0).toUpperCase() || "?";
+
   return (
     <span className="bm-icon">
-      {bm.favicon && !failed ? (
-        <img src={bm.favicon} alt="" onError={() => setFailed(true)} />
+      {currentSrc ? (
+        <img
+          src={currentSrc}
+          alt=""
+          onError={() => setIdx((prev) => prev + 1)}
+        />
       ) : (
         <span className="bm-icon-letter">{letter}</span>
       )}
