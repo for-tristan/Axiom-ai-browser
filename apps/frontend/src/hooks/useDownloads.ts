@@ -20,6 +20,7 @@ export interface DownloadItem {
   completedAt?: number;
   speed?: number;
   timeRemaining?: number;
+  error?: string;
 }
 
 const STORAGE_KEY = "axiom-downloads";
@@ -74,19 +75,12 @@ export function useDownloads() {
             d.id === update.id
               ? {
                   ...d,
-                  state: update.state,
-                  receivedBytes: update.receivedBytes,
-                  totalBytes: update.totalBytes,
-                  savePath: update.savePath ?? d.savePath,
-                  url: update.url ?? d.url,
-                  mimeType: update.mimeType ?? d.mimeType,
-                  speed: update.speed ?? d.speed,
-                  timeRemaining:
-                    update.timeRemaining ?? d.timeRemaining,
+                  ...update,
+                  startedAt: d.startedAt,
                   completedAt:
-                    update.state === "completed"
-                      ? Date.now()
-                      : d.completedAt,
+                    ["completed", "cancelled", "interrupted"].includes(update.state)
+                      ? (d.completedAt ?? Date.now())
+                      : undefined,
                 }
               : d
           );
@@ -104,6 +98,7 @@ export function useDownloads() {
             mimeType: update.mimeType,
             speed: update.speed,
             timeRemaining: update.timeRemaining,
+            error: update.error,
             startedAt: Date.now(),
             completedAt:
               update.state === "completed" ? Date.now() : undefined,

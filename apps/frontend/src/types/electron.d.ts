@@ -1,13 +1,16 @@
 /** A download progress/state update sent from the main process. */
 export interface DownloadUpdate {
   id: number;
-  state: "progressing" | "completed" | "cancelled" | "interrupted";
+  state: "progressing" | "paused" | "completed" | "cancelled" | "interrupted";
   fileName: string;
   savePath?: string;
   receivedBytes: number;
   totalBytes: number;
   url?: string;
   mimeType?: string;
+  speed?: number;
+  timeRemaining?: number;
+  error?: string;
 }
 
 export interface IElectronAPI {
@@ -34,6 +37,8 @@ export interface IElectronAPI {
   pauseDownload: (id: number) => void;
   /** Cancel an active download. */
   cancelDownload: (id: number) => void;
+  /** Retry a failed or interrupted download from its original URL. */
+  retryDownload: (id: number, url: string) => Promise<boolean>;
   /** Read a local PDF file's bytes (Buffer→ArrayBuffer) for in-app viewing
    *  and AI text extraction. Used by the in-app PDF viewer. */
   readPdfBytes: (filePath: string) => Promise<ArrayBuffer>;

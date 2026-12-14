@@ -140,6 +140,7 @@ function App() {
     addBookmark,
     removeBookmark,
     toggleBookmark,
+    updateBookmark,
   } = useBookmarks();
 
   const { engineId: searchEngineId, setEngineId: setSearchEngineId } = useSearchEngine();
@@ -150,6 +151,7 @@ function App() {
     clearCompleted: clearCompletedDownloads,
     pauseDownload,
     cancelDownload,
+    retryDownload,
     openFile: openDownloadedFile,
     showInFolder: showDownloadedInFolder,
   } = useDownloads();
@@ -685,6 +687,7 @@ function App() {
                 }
               }}
               onShowInFolder={showDownloadedInFolder}
+              onRetry={(id) => { void retryDownload(id); }}
             />
           )}
 
@@ -834,6 +837,7 @@ function App() {
           onToggleCurrent={() => toggleBookmark(activeTab?.title || activeTab?.url || '', activeTab?.url || '', activeTab?.favicon)}
           onRemoveBookmark={removeBookmark}
           onAddBookmark={addBookmark}
+          onUpdateBookmark={updateBookmark}
         />
 
         {/* History & Personalization Overlay — now an in-tab page

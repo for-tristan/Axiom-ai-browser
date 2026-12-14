@@ -14,9 +14,10 @@
 }
 
 .downloads-panel {
-  width: 100%;
+  width: min(100%, 960px);
   min-height: 100%;
-  padding: 30px clamp(20px, 3.2vw, 48px) 44px;
+  margin: 0 auto;
+  padding: 34px clamp(20px, 3.2vw, 42px) 44px;
   display: flex;
   flex-direction: column;
   background: transparent;
@@ -38,36 +39,18 @@
 .downloads-title {
   display: flex;
   align-items: center;
-  gap: 14px;
   flex-shrink: 0;
-}
-
-.downloads-title > i {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border-radius: 13px;
-  background: var(--accent-light);
-  color: var(--accent-purple);
-  font-size: 18px;
 }
 
 .downloads-title > div {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-}
-
-.downloads-title .internal-page-route {
-  font-size: 11px;
-  color: var(--text-muted);
-  letter-spacing: .2px;
+  gap: 6px;
 }
 
 .downloads-title h3 {
   margin: 0;
-  font-size: 21px;
+  font-size: 23px;
   font-weight: 700;
   letter-spacing: -.4px;
 }
@@ -300,15 +283,15 @@
 /* File status colors */
 
 .download-icon.completed {
-  color: #16a34a;
-  background: rgba(34,197,94,.12);
+  color: #a78bfa;
+  background: rgba(139,92,246,.13);
 }
 
 .download-icon.failed,
 .download-icon.interrupted,
 .download-icon.cancelled {
-  color: #ef4444;
-  background: rgba(239,68,68,.11);
+  color: #f0a36b;
+  background: rgba(240,163,107,.12);
 }
 
 .download-info {
@@ -363,13 +346,13 @@
 }
 
 .download-state.completed {
-  color: #16a34a;
+  color: #a78bfa;
 }
 
 .download-state.failed,
 .download-state.interrupted,
 .download-state.cancelled {
-  color: #ef4444;
+  color: #f0a36b;
 }
 
 .download-state.progressing {
@@ -394,7 +377,7 @@
 .download-progress-fill {
   height: 100%;
   border-radius: inherit;
-  background: var(--accent-purple);
+  background: #9b7cff;
   transition: width .3s ease;
 }
 
@@ -438,11 +421,23 @@
   background: rgba(239,68,68,.1);
 }
 
+.download-action-btn.retry {
+  color: #a78bfa;
+  border-color: rgba(167,139,250,.28);
+  background: rgba(139,92,246,.10);
+}
+
+.download-action-btn.retry:hover {
+  color: #c4b5fd;
+  border-color: #a78bfa;
+  background: rgba(139,92,246,.2);
+}
+
 /* Empty state */
 
 .downloads-empty {
   width: 100%;
-  min-height: 300px;
+  min-height: 360px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -550,6 +545,7 @@
 
 @media (max-width: 760px) {
   .downloads-panel {
+    width: 100%;
     padding: 20px 16px 35px;
   }
 

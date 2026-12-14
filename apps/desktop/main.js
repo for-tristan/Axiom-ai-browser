@@ -5,7 +5,6 @@ const {
   ipcMain,
   session,
   shell,
-  dialog,
   net,
   nativeTheme,
 } = require('electron')
@@ -191,149 +190,129 @@ ipcMain.on('toggle-devtools', () => {
 
 // ── Downloads ────────────────────────────────────────────────────────────
 
-let nextDownloadId = 1
+let nextDownloadId = Date.now() * 1000
 
 /** @type {Map<number, { item: Electron.DownloadItem, fileName: string }>} */
 const activeDownloads = new Map()
+/** Keep the originating session so Retry uses the same partition. */
+const downloadSessions = new Map()
+const observedSessions = new WeakSet()
 
-function sendToRenderer(channel, payload) {
-  const w = getTargetWindow()
-
-  if (w && !w.isDestroyed()) {
-    w.webContents.send(channel, payload)
+function sendDownloadUpdate(payload) {
+  const w = mainWindow
+  if (w && !w.isDestroyed() && !w.webContents.isDestroyed()) {
+    w.webContents.send('download-update', payload)
   }
 }
 
-function setupDownloads() {
-  session.defaultSession.on('will-download', async (_event, item) => {
+function observeDownloadSession(downloadSession) {
+  if (!downloadSession || observedSessions.has(downloadSession)) return
+  observedSessions.add(downloadSession)
+
+  downloadSession.on('will-download', (_event, item) => {
     const id = nextDownloadId++
-    const fileName = item.getFilename()
+    const fileName = item.getFilename() || 'download'
     const url = item.getURL()
     const mimeType = item.getMimeType()
-    const totalBytes = item.getTotalBytes()
 
-    try {
-      const defaultPath = path.join(
-        app.getPath('downloads'),
-        fileName
-      )
+    activeDownloads.set(id, { item, fileName })
+    downloadSessions.set(id, downloadSession)
 
-      const result = await dialog.showSaveDialog(getTargetWindow(), {
-        title: 'Save Download',
-        defaultPath,
+    // Let Electron show its own Save As dialog exactly once.
+    // Do NOT call dialog.showSaveDialog here: that creates a second dialog.
+    item.setSaveDialogOptions({
+      title: 'Save Download',
+      defaultPath: path.join(app.getPath('downloads'), fileName),
+      buttonLabel: 'Save',
+    })
+
+    let lastBytes = 0
+    let lastSampleAt = Date.now()
+    let speed = 0
+    let savePath = ''
+
+    const emitUpdate = (state, extra = {}) => {
+      const receivedBytes = item.getReceivedBytes()
+      const totalBytes = item.getTotalBytes()
+      const now = Date.now()
+      const elapsed = Math.max(1, now - lastSampleAt)
+      const delta = Math.max(0, receivedBytes - lastBytes)
+
+      if (delta > 0) speed = (delta * 1000) / elapsed
+      lastBytes = receivedBytes
+      lastSampleAt = now
+
+      const remainingBytes = Math.max(0, totalBytes - receivedBytes)
+      sendDownloadUpdate({
+        id,
+        state,
+        fileName,
+        savePath: item.getSavePath() || savePath || undefined,
+        receivedBytes,
+        totalBytes,
+        url: item.getURL() || url,
+        mimeType: item.getMimeType() || mimeType,
+        speed: speed > 0 ? speed : undefined,
+        timeRemaining:
+          speed > 0 && totalBytes > 0 ? remainingBytes / speed : undefined,
+        ...extra,
       })
+    }
 
-      if (result.canceled || !result.filePath) {
-        item.cancel()
-
-        sendToRenderer('download-update', {
-          id,
-          state: 'cancelled',
-          fileName,
-          receivedBytes: 0,
-          totalBytes,
-          url,
-          mimeType,
+    item.on('updated', (_updateEvent, state) => {
+      if (state === 'interrupted') {
+        activeDownloads.delete(id)
+        emitUpdate('interrupted', {
+          error: 'Network interrupted or the server stopped the download.',
         })
-
         return
       }
 
-      item.setSavePath(result.filePath)
-
-      activeDownloads.set(id, {
-        item,
-        fileName,
-      })
-
-      sendToRenderer('download-update', {
-        id,
-        state: 'progressing',
-        fileName,
-        savePath: result.filePath,
-        receivedBytes: item.getReceivedBytes(),
-        totalBytes: item.getTotalBytes(),
-        url,
-        mimeType,
-      })
-    } catch (error) {
-      console.error('Download setup failed:', error)
-
-      item.cancel()
-
-      sendToRenderer('download-update', {
-        id,
-        state: 'interrupted',
-        fileName,
-        receivedBytes: item.getReceivedBytes(),
-        totalBytes: item.getTotalBytes(),
-        url,
-        mimeType,
-      })
-
-      return
-    }
-
-    item.on('updated', (_event, state) => {
-      const receivedBytes = item.getReceivedBytes()
-      const currentTotalBytes = item.getTotalBytes()
-
       if (state === 'progressing') {
-        sendToRenderer('download-update', {
-          id,
-          state: item.isPaused() ? 'paused' : 'progressing',
-          fileName,
-          savePath: item.getSavePath(),
-          receivedBytes,
-          totalBytes: currentTotalBytes,
-          url: item.getURL(),
-          mimeType: item.getMimeType(),
-        })
-      } else if (state === 'interrupted') {
-        activeDownloads.delete(id)
-
-        sendToRenderer('download-update', {
-          id,
-          state: 'interrupted',
-          fileName,
-          receivedBytes,
-          totalBytes: currentTotalBytes,
-          url: item.getURL(),
-          mimeType: item.getMimeType(),
-        })
+        savePath = item.getSavePath() || savePath
+        emitUpdate(item.isPaused() ? 'paused' : 'progressing')
       }
     })
 
-    item.once('done', (_event, state) => {
+    item.once('done', (_doneEvent, state) => {
       activeDownloads.delete(id)
+      savePath = item.getSavePath() || savePath
 
-      sendToRenderer('download-update', {
-        id,
-        state:
-          state === 'completed'
-            ? 'completed'
-            : state === 'cancelled'
-              ? 'cancelled'
-              : 'interrupted',
-        fileName,
-        savePath: item.getSavePath(),
-        receivedBytes: item.getReceivedBytes(),
-        totalBytes: item.getTotalBytes(),
-        url: item.getURL(),
-        mimeType: item.getMimeType(),
-      })
+      if (state === 'completed') {
+        emitUpdate('completed')
+      } else if (state === 'cancelled') {
+        emitUpdate('cancelled', { error: 'Download cancelled.' })
+      } else {
+        emitUpdate('interrupted', { error: 'Download interrupted.' })
+      }
     })
+
+    // Initial row: the UI can show the item as soon as Electron reports it.
+    emitUpdate('progressing')
   })
 }
 
-// Retry a direct HTTP/HTTPS download.
-ipcMain.handle('downloads:retry', async (_event, { url } = {}) => {
+function setupDownloads() {
+  observeDownloadSession(session.defaultSession)
+
+  // WebContents (including webviews) normally share the default session,
+  // but observe custom partitions too. WeakSet prevents duplicate listeners.
+  app.on('web-contents-created', (_event, contents) => {
+    try {
+      observeDownloadSession(contents.session)
+    } catch (error) {
+      console.warn('[Downloads] Could not observe session:', error)
+    }
+  })
+}
+
+// Retry a failed/interrupted direct HTTP(S) download in its original session.
+ipcMain.handle('downloads:retry', async (_event, { id, url } = {}) => {
   if (typeof url !== 'string' || !url.trim()) {
     throw new Error('A valid download URL is required.')
   }
 
   let parsedUrl
-
   try {
     parsedUrl = new URL(url)
   } catch {
@@ -344,47 +323,42 @@ ipcMain.handle('downloads:retry', async (_event, { url } = {}) => {
     throw new Error('Only HTTP and HTTPS downloads are supported.')
   }
 
-  try {
-    session.defaultSession.downloadURL(parsedUrl.toString())
-    return true
-  } catch (error) {
-    console.error('Retry download failed:', error)
-    throw new Error('Could not start the download again.')
-  }
+  const originatingSession =
+    downloadSessions.get(id) || session.defaultSession
+
+  originatingSession.downloadURL(parsedUrl.toString())
+  return true
 })
 
 // Open a downloaded file.
-ipcMain.handle('downloads:open', (_event, filePath) => {
-  if (filePath) {
-    return shell.openPath(filePath)
+ipcMain.handle('downloads:open', async (_event, filePath) => {
+  if (typeof filePath !== 'string' || !filePath) {
+    throw new Error('Invalid file path.')
   }
+  const error = await shell.openPath(filePath)
+  if (error) throw new Error(error)
 })
 
-// Reveal a downloaded file in the file manager.
+// Reveal a downloaded file in the OS file manager.
 ipcMain.handle('downloads:show-in-folder', (_event, filePath) => {
-  if (filePath) {
-    shell.showItemInFolder(filePath)
+  if (typeof filePath !== 'string' || !filePath) {
+    throw new Error('Invalid file path.')
   }
+  shell.showItemInFolder(filePath)
 })
 
-// Pause or resume a download.
+// Pause or resume an active download.
 ipcMain.on('downloads:pause', (_event, id) => {
   const download = activeDownloads.get(id)
   if (!download) return
-
-  if (download.item.isPaused()) {
-    download.item.resume()
-  } else {
-    download.item.pause()
-  }
+  if (download.item.isPaused()) download.item.resume()
+  else download.item.pause()
 })
 
-// Cancel a download.
+// Cancel an active download.
 ipcMain.on('downloads:cancel', (_event, id) => {
   const download = activeDownloads.get(id)
-  if (download) {
-    download.item.cancel()
-  }
+  if (download) download.item.cancel()
 })
 
 // ── PDF handlers ────────────────────────────────────────────────────────

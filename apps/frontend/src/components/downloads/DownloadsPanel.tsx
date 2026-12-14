@@ -10,6 +10,7 @@ interface DownloadsPanelProps {
   onCancel: (id: number) => void;
   onOpenFile: (filePath: string) => void;
   onShowInFolder: (filePath: string) => void;
+  onRetry: (id: number) => void;
 }
 
 type FilterType = "all" | "downloading" | "completed" | "failed";
@@ -62,13 +63,21 @@ function formatBytes(bytes: number): string {
 }
 
 function formatTime(ts: number): string {
-  const diff = Date.now() - ts;
+  const diff = Math.max(0, Date.now() - ts);
 
   if (diff < 60_000) return "just now";
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
 
   return new Date(ts).toLocaleDateString();
+}
+
+function formatRemaining(seconds?: number): string {
+  if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return "";
+  const value = Math.ceil(seconds);
+  if (value < 60) return `${value}s left`;
+  if (value < 3600) return `${Math.floor(value / 60)}m ${value % 60}s left`;
+  return `${Math.floor(value / 3600)}h ${Math.floor((value % 3600) / 60)}m left`;
 }
 
 function isActive(state: string): boolean {
@@ -91,6 +100,7 @@ export function DownloadsPanel({
   onCancel,
   onOpenFile,
   onShowInFolder,
+  onRetry,
 }: DownloadsPanelProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<FilterType>("all");
@@ -213,10 +223,14 @@ export function DownloadsPanel({
                 <span className={`download-state ${statusClass}`}>
                   {d.state === "paused" ? "Paused" : "Downloading"}
                 </span>
-
-                <span className="download-time">
-                  {Math.round(pct)}%
-                </span>
+                {d.state !== "paused" && d.speed !== undefined && d.speed > 0 && (
+                  <span className="download-time">{formatBytes(d.speed)}/s</span>
+                )}
+                {d.state !== "paused" && d.timeRemaining !== undefined && (
+                  <span className="download-time">{formatRemaining(d.timeRemaining)}</span>
+                )}
+                <span className="download-time">{Math.round(pct)}%</span>
+                <span className="download-time">{formatTime(d.startedAt)}</span>
               </div>
 
               <div className="download-progress-bar">
@@ -243,6 +257,10 @@ export function DownloadsPanel({
                       ? "Failed"
                       : d.state}
               </span>
+
+              {d.error && failed && (
+                <span className="download-time">{d.error}</span>
+              )}
 
               {d.completedAt && (
                 <span className="download-time">
@@ -280,6 +298,18 @@ export function DownloadsPanel({
             </>
           ) : (
             <>
+              {failed && d.url && (
+                <button
+                  type="button"
+                  className="download-action-btn retry"
+                  title="Retry download"
+                  aria-label={`Retry ${d.fileName}`}
+                  onClick={() => onRetry(d.id)}
+                >
+                  <i className="fa-solid fa-rotate-right" />
+                </button>
+              )}
+
               {completed && d.savePath && (
                 <>
                   <button
@@ -364,18 +394,9 @@ export function DownloadsPanel({
         {/* Header */}
         <div className="downloads-header">
           <div className="downloads-title">
-            <i className="fa-solid fa-download" />
-
             <div>
-              <span className="internal-page-route">
-                axiom://downloads
-              </span>
-
               <h3>Downloads</h3>
-
-              <span>
-                {downloads.length} files
-              </span>
+              <span>{downloads.length} files</span>
             </div>
           </div>
 

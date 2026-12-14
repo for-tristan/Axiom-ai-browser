@@ -6,6 +6,6 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    strictPort: false, // <--- هذه الخاصية تجعله ينتقل تلقائياً لمنفذ آخر إذا كان 5173 مشغولاً
+    strictPort: true,
   },
 })
