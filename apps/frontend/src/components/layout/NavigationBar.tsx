@@ -53,7 +53,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onAddressSearch,
   setAddressQuery,
   setAiOpen,
-  onToggleBookmark,
   onOpenBookmarks,
   onOpenHistory,
   onOpenSettings,
@@ -69,8 +68,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
 
-  // Close the more-menu on outside click / Escape (mirrors the
-  // suggestions-dropdown handler below, kept separate for clarity).
   useEffect(() => {
     if (!menuOpen) return;
     const handleOutsideClick = (e: globalThis.MouseEvent) => {
@@ -94,10 +91,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
     action();
   };
 
-  // Live autocomplete, debounced. It is fetched by the Electron main process
-  // (see main.js) because a renderer fetch to Google's suggestion endpoint
-  // is blocked by CORS. When offline the request fails silently and the
-  // purely local suggestions still work.
   useEffect(() => {
     const trimmed = addressQuery.trim();
     if (trimmed.length < 2) return;
@@ -138,7 +131,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
 
   const showSuggestions = suggestionsOpen && suggestions.length > 0;
 
-  // Close the list when the user clicks anywhere outside the address bar.
   useEffect(() => {
     if (!showSuggestions) return;
     const handlePointerDown = (event: PointerEvent) => {
@@ -276,9 +268,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onKeyDown={handleInputKeyDown}
           placeholder="Search or enter address"
         />
-        {/* Page-aware "Ask AI" is only offered when a real page is open. On a
-            new tab the "Ask AI" sparkle button in the search bar opens the
-            AI chat sidebar instead. */}
         {activeTab?.url && (
           <button
             type="button"
@@ -345,16 +334,14 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
       </form>
 
       <div className="browser-tools">
-        {/* Bookmark this page — toggles a bookmark on the current page.
-            It does NOT open the Bookmarks page (that's in the 3-dot menu
-            below); the star's only job is save/un-save the current URL. */}
+        {/* Star button opens the Bookmarks modal */}
         <button
           type="button"
           className={`tool-btn ${isCurrentBookmarked ? "bookmarked-active" : ""}`}
-          title={isCurrentBookmarked ? "Bookmarked (Click to remove)" : "Bookmark this page"}
-          aria-label="Bookmark this page"
+          title="Bookmarks"
+          aria-label="Bookmarks"
           aria-pressed={isCurrentBookmarked}
-          onClick={onToggleBookmark}
+          onClick={onOpenBookmarks}
         >
           <i className={isCurrentBookmarked ? "fa-solid fa-star text-gold" : "fa-regular fa-star"} aria-hidden="true"></i>
         </button>

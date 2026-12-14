@@ -55,13 +55,14 @@ function loadBookmarks(): BookmarkEntry[] {
     const stored: BookmarkEntry[] | null = saved
       ? (JSON.parse(saved) as BookmarkEntry[]).map((b) => ({ ...b, folderId: b.folderId || BAR_ID }))
       : null;
-    if (!stored) return DEFAULT_BOOKMARKS;
+    if (!stored || stored.length === 0) return DEFAULT_BOOKMARKS;
     // one-time: swap the old 4 starter bookmarks for the 9 sample ones
     if (!localStorage.getItem(SEED_KEY)) {
       const base = stored.filter((b) => !OLD_DEFAULT_IDS.includes(b.id));
       const have = new Set(base.map((b) => cleanUrl(b.url)));
       const extra = DEFAULT_BOOKMARKS.filter((d) => !have.has(cleanUrl(d.url)));
-      return [...extra, ...base].sort((a, b) => b.createdAt - a.createdAt);
+      const merged = [...extra, ...base].sort((a, b) => b.createdAt - a.createdAt);
+      return merged.length > 0 ? merged : DEFAULT_BOOKMARKS;
     }
     return stored;
   } catch (e) {
@@ -73,7 +74,10 @@ function loadBookmarks(): BookmarkEntry[] {
 function loadFolders(): BookmarkFolder[] {
   try {
     const saved = localStorage.getItem(FOLDERS_KEY);
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      const parsed = JSON.parse(saved) as BookmarkFolder[];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
   } catch (e) {
     console.error("Failed to parse bookmark folders", e);
   }
