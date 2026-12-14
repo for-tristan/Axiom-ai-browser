@@ -1,20 +1,26 @@
 /* ── navigation.css ────────────────────────────────────────────────────
-   Navigation controls, address bar, bookmark popup anchor and loading bar.
-*/
+   Back/Forward/Reload buttons, the address bar (with the Ask AI pill),
+   and the top loading progress bar. */
 
-/* Navigation Bar */
+/* Navigation Bar — also a window drag region (gives users a large
+   draggable area below the tab strip). Same backdrop-filter rule
+   applies: the blur goes on a ::before pseudo-element, NOT on the
+   drag element itself, or Chromium silently disables dragging. */
 .navigation-bar {
   display: flex;
   align-items: center;
   gap: 10px;
   height: 48px;
   padding: 0 14px;
-  background: var(--surface-color);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+  background: var(--chrome-bg, var(--surface-color));
   flex-shrink: 0;
   -webkit-app-region: drag;
   position: relative;
-  isolation: isolate;
+  /* Above .browser-body so the address suggestions can float over the page. */
+  z-index: 20;
+  /* No background-color transition: must stay in sync with the native
+     window controls (titleBarOverlay), which update instantly via IPC.
+     Easing here made the nav bar lag behind the controls on theme change. */
 }
 
 .navigation-bar::before {
@@ -27,16 +33,13 @@
   z-index: 0;
 }
 
-/* Interactive areas inside the drag region */
-.nav-arrows,
-.browser-tools {
+.nav-arrows, .browser-tools {
   display: flex;
-  align-items: center;
   gap: 2px;
+  /* Interactive islands inside the drag region. */
   -webkit-app-region: no-drag;
   position: relative;
-  z-index: 2;
-  flex-shrink: 0;
+  z-index: 1;
 }
 
 .address-bar-form {
@@ -45,9 +48,7 @@
   z-index: 1;
 }
 
-/* Navigation and toolbar buttons */
-.nav-arrow-btn,
-.tool-btn {
+.nav-arrow-btn, .tool-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -56,37 +57,30 @@
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: #4a5568;
+  color: var(--chrome-fg, #4a5568);
   font-size: 13px;
   cursor: pointer;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease,
-    transform 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
-.nav-arrow-btn:hover,
-.tool-btn:hover {
-  background: rgba(255, 255, 255, 0.6);
+.nav-arrow-btn:hover, .tool-btn:hover {
+  background: var(--chrome-hover, rgba(255, 255, 255, 0.6));
   transform: scale(1.06);
 }
 
-.nav-arrow-btn:active,
-.tool-btn:active {
+.nav-arrow-btn:active, .tool-btn:active {
   transform: scale(0.94);
 }
 
 .nav-arrow-btn:disabled {
-  color: #a0aec0;
+  color: var(--chrome-muted, #a0aec0);
   cursor: default;
 }
 
-.nav-arrow-btn:disabled:hover {
-  background: transparent;
-  transform: none;
-}
-
-/* Reload spinner */
+.nav-arrow-btn:disabled:hover { background: transparent; transform: none; }
+/* Reload button: while loading, show a polished ring spinner instead
+   of the reload icon. The spinner is a small circle with a transparent
+   gap that rotates — the same pattern used by modern browsers. */
 .nav-arrow-btn.is-loading {
   cursor: progress;
 }
@@ -96,37 +90,27 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid color-mix(
-    in srgb,
-    var(--accent-purple) 25%,
-    transparent
-  );
+  border: 2px solid color-mix(in srgb, var(--accent-purple) 25%, transparent);
   border-top-color: var(--accent-purple);
   animation: ax-ring-spin 0.7s linear infinite;
 }
 
 @keyframes ax-ring-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  to { transform: rotate(360deg); }
 }
 
-/* Address Bar */
 .address-bar-form {
   display: flex;
   align-items: center;
   flex: 1;
-  min-width: 0;
   gap: 8px;
   height: 34px;
   padding: 0 6px 0 12px;
-  background: var(--surface-active);
-  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: var(--chrome-surface, var(--surface-active));
+  border: 1px solid var(--chrome-border, rgba(255, 255, 255, 0.7));
   border-radius: 17px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
-  transition:
-    box-shadow 0.2s ease,
-    border-color 0.2s ease;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.25s ease;
 }
 
 .address-bar-form:focus-within {
@@ -134,20 +118,19 @@
   box-shadow: 0 0 0 3px var(--accent-light);
 }
 
-.address-lock {
-  color: #a0aec0;
-  font-size: 11px;
-  flex-shrink: 0;
-}
+.address-lock { color: var(--chrome-muted, #a0aec0); font-size: 11px; }
 
 .address-input {
   flex: 1;
-  min-width: 0;
   border: none;
   outline: none;
   background: transparent;
-  color: var(--text-main);
+  color: var(--chrome-fg, var(--text-main));
   font-size: 13px;
+}
+
+.address-input::placeholder {
+  color: var(--chrome-muted, var(--text-muted));
 }
 
 .address-ai-btn {
@@ -163,20 +146,11 @@
   font-weight: 500;
   cursor: pointer;
   font-family: inherit;
-  white-space: nowrap;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease,
-    transform 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
-.address-ai-btn:hover {
-  transform: scale(1.04);
-}
-
-.address-ai-btn:active {
-  transform: scale(0.96);
-}
+.address-ai-btn:hover { transform: scale(1.04); }
+.address-ai-btn:active { transform: scale(0.96); }
 
 .address-ai-btn.active {
   background: var(--accent-purple);
@@ -184,41 +158,142 @@
   color: #ffffff;
 }
 
-/* Bookmark Popup Anchor */
-.bookmark-tool-wrapper {
+/* ── Address suggestions ───────────────────────────────────────────────
+   Chrome-style autocomplete dropdown. It hangs below the address bar and
+   floats above the page content, using the same site-adaptive chrome
+   palette so it stays readable on light and dark sites. */
+.address-suggestions {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  max-height: 376px;
+  padding: 6px;
+  overflow-y: auto;
+  background: var(--chrome-surface, var(--surface-active));
+  border: 1px solid var(--chrome-border, rgba(120, 130, 150, 0.22));
+  border-radius: 14px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18), 0 3px 10px rgba(0, 0, 0, 0.08);
+  -webkit-app-region: no-drag;
+  animation: ax-suggest-in 0.13s ease;
+  scrollbar-width: thin;
+}
+
+@keyframes ax-suggest-in {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.address-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--chrome-fg, var(--text-main));
+  font-family: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.address-suggestion:hover,
+.address-suggestion.is-highlighted {
+  background: var(--chrome-hover, var(--surface-hover));
+}
+
+.address-suggestion-icon {
   position: relative;
   display: flex;
   align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  -webkit-app-region: no-drag;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--chrome-muted, var(--text-muted));
+  font-size: 11px;
 }
 
-/* Active bookmark */
-.tool-btn.bookmarked-active {
-  color: #eab308;
+.address-suggestion-favicon {
+  position: absolute;
+  inset: 0;
+  width: 16px;
+  height: 16px;
+  margin: auto;
+  border-radius: 3px;
+  object-fit: contain;
 }
 
-.tool-btn.bookmarked-active:hover {
-  color: #facc15;
+.address-suggestion-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
 }
 
-/* Loading Progress */
+.address-suggestion-title {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.address-suggestion-subtitle {
+  overflow: hidden;
+  color: var(--chrome-muted, var(--text-muted));
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Kind badge ("Search", "Bookmark"…) on the right, like Chrome's hint. */
+.address-suggestion-kind {
+  flex-shrink: 0;
+  color: var(--chrome-muted, var(--text-muted));
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+/* Loading progress line.
+   It takes no layout space: the 2px bar is drawn as an overlay so it can
+   never show the window gradient as a stray line between the toolbar and
+   the page when idle (which looked like a hard seam). */
 .load-progress {
   position: relative;
+  z-index: 25;
   flex-shrink: 0;
-  height: 2px;
-  overflow: hidden;
+  height: 0;
   background: transparent;
 }
 
 .load-progress::before {
   content: "";
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
   background: var(--accent-purple);
   opacity: 0;
   transform: scaleX(0);
   transform-origin: left center;
+  pointer-events: none;
 }
 
 .load-progress.active::before {
@@ -230,19 +305,17 @@
     opacity: 1;
     transform: scaleX(0);
   }
-
   60% {
     opacity: 1;
     transform: scaleX(0.85);
   }
-
   100% {
     opacity: 0;
     transform: scaleX(1);
   }
 }
 
-/* Downloads Badge */
+/* Downloads button badge: shows the number of active downloads. */
 .downloads-btn {
   position: relative;
 }
@@ -265,20 +338,84 @@
   animation: ax-fade-in 0.2s ease;
 }
 
-/* Responsive */
-@media (max-width: 600px) {
-  .navigation-bar {
-    gap: 5px;
-    padding: 0 8px;
-  }
 
-  .address-ai-btn {
-    padding: 4px 7px;
-  }
+/* -- 3-dot more dropdown menu --------------------------------------
+   Ported from Fatma's navigation.css so the ellipsis-vertical
+   button opens a styled vertical dropdown (History / Bookmarks /
+   Downloads / Settings) anchored to the toolbar. */
+.more-menu-wrapper {
+  position: relative;
+}
 
-  .nav-arrow-btn,
-  .tool-btn {
-    width: 29px;
-    height: 29px;
-  }
+.more-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 230px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(0, 0, 0, 0.10);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.theme-dark .more-dropdown-menu {
+  background: rgba(24, 26, 29, 0.96);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.more-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #15171a;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.theme-dark .more-menu-item {
+  color: #e6e8ec;
+}
+
+.more-menu-item:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.theme-dark .more-menu-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.more-menu-item i {
+  width: 16px;
+  text-align: center;
+  color: var(--accent-purple);
+  font-size: 13px;
+}
+
+.more-menu-divider {
+  height: 1px;
+  background: rgba(0, 0, 0, 0.08);
+  margin: 4px 6px;
+}
+
+.theme-dark .more-menu-divider {
+  background: rgba(255, 255, 255, 0.08);
 }

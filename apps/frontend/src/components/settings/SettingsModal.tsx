@@ -1,19 +1,19 @@
 import { useState } from "react";
 import type { ChangeEvent } from "react";
-import type { ColorTheme } from "../../types/browser";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
+import type { ThemeMode } from "../../hooks/useTheme";
 import "./SettingsModal.css";
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  availableThemes: ColorTheme[];
-  bgColor: string;
-  bgImage: string;
-  previewBackground: string;
+  /** Current light/dark/system theme mode. */
+  themeMode: ThemeMode;
+  /** Called when the user picks a new mode. */
+  onThemeModeChange: (mode: ThemeMode) => void;
+  /** Whether the effective theme is currently dark (mode + system). */
   isDark: boolean;
-  onToggleTheme: () => void;
-  onColorChoose: (id: string) => void;
+  bgImage: string;
   onBgChange: (e: ChangeEvent<HTMLInputElement>) => void;
   onResetTheme: () => void;
   historyCount: number;
@@ -30,13 +30,10 @@ type SettingsTab = "appearance" | "general" | "privacy";
 export function SettingsModal({
   isOpen,
   onClose,
-  availableThemes,
-  bgColor,
-  bgImage,
-  previewBackground,
+  themeMode,
+  onThemeModeChange,
   isDark,
-  onToggleTheme,
-  onColorChoose,
+  bgImage,
   onBgChange,
   onResetTheme,
   historyCount,
@@ -78,7 +75,6 @@ export function SettingsModal({
               <i className="fa-solid fa-palette"></i>
               <span>Appearance & Themes</span>
             </button>
-
             <button
               className={`settings-nav-btn ${activeTab === "general" ? "active" : ""}`}
               onClick={() => setActiveTab("general")}
@@ -86,7 +82,6 @@ export function SettingsModal({
               <i className="fa-solid fa-sliders"></i>
               <span>Search & General</span>
             </button>
-
             <button
               className={`settings-nav-btn ${activeTab === "privacy" ? "active" : ""}`}
               onClick={() => setActiveTab("privacy")}
@@ -105,12 +100,7 @@ export function SettingsModal({
               {activeTab === "general" && "Search & Browser Preferences"}
               {activeTab === "privacy" && "History & Privacy Data"}
             </h2>
-
-            <button
-              className="settings-close-btn"
-              onClick={onClose}
-              title="Close Settings"
-            >
+            <button className="settings-close-btn" onClick={onClose} title="Close Settings">
               <i className="fa-solid fa-xmark"></i>
             </button>
           </header>
@@ -119,73 +109,50 @@ export function SettingsModal({
             {/* Appearance Tab */}
             {activeTab === "appearance" && (
               <section className="settings-section">
-
-                {/* Light / Dark Mode */}
-                <div className="setting-card">
-                  <div className="setting-card-info">
-                    <div className="setting-card-icon">
-                      <i
-                        className={`fa-solid ${
-                          isDark ? "fa-moon" : "fa-sun"
-                        }`}
-                      ></i>
-                    </div>
-
-                    <div>
-                      <strong>Dark Mode</strong>
-                      <p>
-                        {isDark
-                          ? "Dark appearance is enabled"
-                          : "Light appearance is enabled"}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="settings-btn-outline"
-                    onClick={onToggleTheme}
-                  >
-                    Switch to {isDark ? "Light Mode" : "Dark Mode"}
-                  </button>
-                </div>
-
-                {/* Theme Preview */}
+                {/* Theme mode: Light / Dark / Follow system */}
                 <div className="settings-group">
-                  <h4>Theme Preview</h4>
-
-                  <div
-                    className="settings-theme-preview"
-                    style={{
-                      backgroundImage: previewBackground,
-                      backgroundSize: "cover",
-                      backgroundPosition: "center",
-                    }}
-                  >
-                    <div className="theme-preview-ui">
-                      <div className="preview-top-bar">
-                        <span className="dot dot-red"></span>
-                        <span className="dot dot-yellow"></span>
-                        <span className="dot dot-green"></span>
-                        <div className="preview-tab-pill">Axiom Home</div>
-                      </div>
-
-                      <div className="preview-nav-mock">
-                        <div className="preview-arrow"></div>
-                        <div className="preview-search-mock"></div>
-                      </div>
-                    </div>
+                  <h4>Theme</h4>
+                  <p className="settings-hint">Choose a plain light or dark appearance. The browser chrome (tab bar, navigation bar, and the native window controls) follows this setting — no gradients or color shifts.</p>
+                  <div className="settings-theme-options">
+                    <button
+                      type="button"
+                      className={`settings-theme-card ${themeMode === "light" ? "active" : ""}`}
+                      onClick={() => onThemeModeChange("light")}
+                      aria-pressed={themeMode === "light"}
+                    >
+                      <span className="settings-theme-icon"><i className="fa-solid fa-sun"></i></span>
+                      <span className="settings-theme-name">Light</span>
+                      <span className="settings-theme-desc">Grayish-white surfaces</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`settings-theme-card ${themeMode === "dark" ? "active" : ""}`}
+                      onClick={() => onThemeModeChange("dark")}
+                      aria-pressed={themeMode === "dark"}
+                    >
+                      <span className="settings-theme-icon"><i className="fa-solid fa-moon"></i></span>
+                      <span className="settings-theme-name">Dark</span>
+                      <span className="settings-theme-desc">Grayish-black surfaces</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`settings-theme-card ${themeMode === "system" ? "active" : ""}`}
+                      onClick={() => onThemeModeChange("system")}
+                      aria-pressed={themeMode === "system"}
+                    >
+                      <span className="settings-theme-icon"><i className="fa-solid fa-display"></i></span>
+                      <span className="settings-theme-name">Follow system</span>
+                      <span className="settings-theme-desc">Match your OS (currently {isDark ? "dark" : "light"})</span>
+                    </button>
                   </div>
                 </div>
 
                 {/* Wallpaper upload */}
                 <div className="settings-group">
                   <h4>Custom Background Wallpaper</h4>
-
                   <div className="wallpaper-actions">
                     <label className="settings-upload-btn">
                       <i className="fa-solid fa-image"></i> Choose Image Wallpaper
-
                       <input
                         type="file"
                         accept="image/*"
@@ -193,57 +160,11 @@ export function SettingsModal({
                         style={{ display: "none" }}
                       />
                     </label>
-
-                    {(bgImage || bgColor) && (
-                      <button
-                        type="button"
-                        className="settings-reset-btn"
-                        onClick={onResetTheme}
-                      >
-                        <i className="fa-solid fa-rotate-left"></i> Reset to Default Theme
+                    {bgImage && (
+                      <button type="button" className="settings-reset-btn" onClick={onResetTheme}>
+                        <i className="fa-solid fa-rotate-left"></i> Reset Wallpaper
                       </button>
                     )}
-                  </div>
-                </div>
-
-                {/* Color Schemes */}
-                <div className="settings-group">
-                  <h4>Color Schemes</h4>
-                  <p className="settings-hint">
-                    Select a color harmony for your browser:
-                  </p>
-
-                  <div className="settings-swatches-grid">
-                    {availableThemes.map((t) => {
-                      const selected =
-                        !bgImage &&
-                        (bgColor === t.id ||
-                          (!bgColor && t.id.includes("default")));
-
-                      return (
-                        <button
-                          key={t.id || "default"}
-                          className={`settings-swatch-card ${
-                            selected ? "active" : ""
-                          }`}
-                          onClick={() => onColorChoose(t.id)}
-                          title={t.name}
-                        >
-                          <span
-                            className="settings-swatch-circle"
-                            style={{ backgroundImage: t.gradient }}
-                          >
-                            {selected && (
-                              <i className="fa-solid fa-check"></i>
-                            )}
-                          </span>
-
-                          <span className="settings-swatch-name">
-                            {t.name}
-                          </span>
-                        </button>
-                      );
-                    })}
                   </div>
                 </div>
               </section>
@@ -257,19 +178,15 @@ export function SettingsModal({
                     <div className="setting-card-icon">
                       <i className="fa-solid fa-magnifying-glass"></i>
                     </div>
-
                     <div>
                       <strong>Search Engine</strong>
                       <p>Search engine used in address bar and new tab</p>
                     </div>
                   </div>
-
                   <select
                     className="settings-select"
                     value={searchEngineId}
-                    onChange={(e) =>
-                      onSearchEngineChange(e.target.value as SearchEngineId)
-                    }
+                    onChange={(e) => onSearchEngineChange(e.target.value as SearchEngineId)}
                   >
                     <option value="google">Google</option>
                     <option value="duckduckgo">DuckDuckGo</option>
@@ -283,20 +200,12 @@ export function SettingsModal({
                     <div className="setting-card-icon">
                       <i className="fa-solid fa-bookmark"></i>
                     </div>
-
                     <div>
                       <strong>Bookmarks</strong>
-                      <p>
-                        You have {bookmarksCount} saved bookmark
-                        {bookmarksCount === 1 ? "" : "s"}
-                      </p>
+                      <p>You have {bookmarksCount} saved bookmark{bookmarksCount === 1 ? "" : "s"}</p>
                     </div>
                   </div>
-
-                  <button
-                    className="settings-btn-outline"
-                    onClick={onOpenBookmarks}
-                  >
+                  <button className="settings-btn-outline" onClick={onOpenBookmarks}>
                     Manage Bookmarks
                   </button>
                 </div>
@@ -311,20 +220,12 @@ export function SettingsModal({
                     <div className="setting-card-icon">
                       <i className="fa-solid fa-clock-rotate-left"></i>
                     </div>
-
                     <div>
                       <strong>Browsing History</strong>
-                      <p>
-                        {historyCount} page visit
-                        {historyCount === 1 ? "" : "s"} recorded
-                      </p>
+                      <p>{historyCount} page visit{historyCount === 1 ? "" : "s"} recorded</p>
                     </div>
                   </div>
-
-                  <button
-                    className="settings-btn-outline"
-                    onClick={onOpenHistory}
-                  >
+                  <button className="settings-btn-outline" onClick={onOpenHistory}>
                     View History
                   </button>
                 </div>
@@ -334,15 +235,11 @@ export function SettingsModal({
                     <div className="setting-card-icon danger">
                       <i className="fa-solid fa-trash-can"></i>
                     </div>
-
                     <div>
                       <strong>Clear Browsing Data</strong>
-                      <p>
-                        Permanently remove browsing history and visited pages log
-                      </p>
+                      <p>Permanently remove browsing history and visited pages log</p>
                     </div>
                   </div>
-
                   {!confirmingClear ? (
                     <button
                       className="settings-danger-btn"
@@ -359,7 +256,6 @@ export function SettingsModal({
                       >
                         Cancel
                       </button>
-
                       <button
                         type="button"
                         className="settings-danger-btn"
@@ -373,8 +269,7 @@ export function SettingsModal({
 
                 {clearedNotice && (
                   <div className="settings-alert-success">
-                    <i className="fa-solid fa-circle-check"></i> Browsing history
-                    cleared successfully!
+                    <i className="fa-solid fa-circle-check"></i> Browsing history cleared successfully!
                   </div>
                 )}
               </section>

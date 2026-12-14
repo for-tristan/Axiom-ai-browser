@@ -34,7 +34,7 @@
 .greeting-section h1 {
   font-size: 40px;
   font-weight: 600;
-  color: #1a202c;
+  color: var(--text-main);
   margin-bottom: 6px;
   letter-spacing: -0.5px;
 }
@@ -43,11 +43,62 @@
   color: var(--accent-purple);
   font-size: 30px;
   display: inline-block;
-  animation: ax-sparkle 2.4s ease-in-out infinite;
+}
+
+.sparkle-symbol {
+  color: var(--accent-purple);
+  font-size: 30px;
+  display: inline-block;
+}
+
+/* The sparkle button at the left of the home search bar. It replaces the
+   old decorative ✦ glyph so the AI sidebar has an obvious entry point now
+   that the floating mascot is gone. Icon-only (a wand/sparkle glyph) so it
+   reads as a control, not as a labeled chip competing with the input. */
+.sparkle-ai-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent-purple);
+  color: #ffffff;
+  font-size: 15px;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.sparkle-ai-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(124, 92, 252, 0.35);
+}
+
+.sparkle-ai-btn:active {
+  transform: translateY(0);
+}
+
+.sparkle-ai-btn.active {
+  opacity: 0.85;
+}
+
+/* In dark mode --accent-purple is white; a white circle with a white icon
+   would be invisible, so give it the same light-pill / dark-text treatment
+   used by the other accent fills (see base.css filled-button overrides). */
+.theme-dark .sparkle-ai-btn {
+  background: #e8eaee;
+  color: #1a1a1a;
+}
+
+.theme-dark .sparkle-ai-btn:hover {
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgba(255, 255, 255, 0.18);
 }
 
 .greeting-section p {
-  color: #718096;
+  color: var(--text-muted);
   font-size: 15px;
 }
 
@@ -61,11 +112,13 @@
   width: 100%;
   max-width: 580px;
   height: 54px;
-  padding: 0 6px 0 18px;
+  /* Match the right padding (6px) on the left so the sparkle button tucks to
+     the left edge of the bar, symmetric with the submit button on the right.
+     The 10px flex gap still keeps the input text off the button. */
+  padding: 0 6px;
   background: var(--surface-active);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--border);
   border-radius: 27px;
-  box-shadow: 0 10px 25px -5px rgba(112, 127, 163, 0.15);
   backdrop-filter: blur(10px);
   transition: box-shadow 0.25s ease, border-color 0.25s ease, transform 0.2s ease;
   animation: ax-fade-up 0.45s ease;
@@ -73,7 +126,6 @@
 
 .search-bar:focus-within {
   border-color: var(--accent-purple);
-  box-shadow: 0 12px 30px -5px color-mix(in srgb, var(--accent-purple) 30%, transparent);
 }
 
 .search-bar input {
@@ -86,7 +138,8 @@
 }
 
 .search-bar input::placeholder {
-  color: #a0aec0;
+  color: var(--text-muted);
+  opacity: 0.8;
 }
 
 .sparkle-icon {
@@ -103,12 +156,12 @@
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: #718096;
+  color: var(--text-muted);
   cursor: pointer;
   transition: background 0.15s ease, transform 0.15s ease;
 }
 
-.icon-button:hover { background: rgba(0, 0, 0, 0.05); transform: scale(1.06); }
+.icon-button:hover { background: var(--ai-hover); transform: scale(1.06); }
 .icon-button:active { transform: scale(0.94); }
 
 .icon-button.submit-btn {
@@ -143,7 +196,7 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  color: #4a5568;
+  color: var(--text-muted);
   font-size: 12px;
   text-decoration: none;
   cursor: pointer;
@@ -169,8 +222,8 @@
   justify-content: center;
   width: 54px;
   height: 54px;
-  background: rgba(255, 255, 255, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.8);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 18px;
   font-size: 20px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
@@ -180,7 +233,7 @@
 }
 
 .shortcut-item:hover .shortcut-icon {
-  background: #ffffff;
+  background: var(--surface-active);
   transform: translateY(-2px);
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.08);
 }
@@ -205,29 +258,67 @@
   position: absolute;
   top: -4px;
   right: -4px;
-  display: none;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border);
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--surface-active);
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: 10px;
+  line-height: 1;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
-  transition: color 0.15s ease, transform 0.15s ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.85);
+  transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease,
+    border-color 0.15s ease, color 0.15s ease;
 }
-.shortcut-wrap:hover .shortcut-remove { display: flex; }
-.shortcut-remove:hover { color: #e53e3e; transform: scale(1.12); }
+/* Fade in instead of popping in, and stay reachable by keyboard. */
+.shortcut-wrap:hover .shortcut-remove,
+.shortcut-wrap:focus-within .shortcut-remove {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+}
+.shortcut-remove:hover {
+  background: #e53e3e;
+  border-color: #e53e3e;
+  color: #ffffff;
+  transform: scale(1.1);
+}
 
 .icon-youtube { color: #ff0000; }
 .icon-github { color: #181717; }
 .icon-google { color: #4285f4; }
 .icon-notion { color: #000000; }
-.notion-letter { font-weight: bold; font-family: sans-serif; font-size: 18px; }
-.icon-add, .icon-more { color: #a0aec0; background: rgba(255, 255, 255, 0.4); }
+.notion-letter {
+  font-weight: bold;
+  font-family: inherit;
+  font-size: 18px;
+  color: var(--text-main);
+}
+/* Brand marks that are literally black would vanish on the dark surface. */
+html.theme-dark .icon-github,
+html.theme-dark .icon-notion {
+  color: var(--text-main);
+}
+/* "Add" and "More" are affordances, not links: dashed outline reads as
+   "empty slot you can fill" and keeps them distinct from real shortcuts. */
+.icon-add, .icon-more {
+  color: var(--text-muted);
+  background: transparent;
+  border-style: dashed;
+  border-width: 1.5px;
+}
+.icon-add i, .icon-more i { font-size: 17px; }
+.shortcut-item:hover .icon-add,
+.shortcut-item:hover .icon-more {
+  background: var(--surface-active);
+}
 
 /* Shortcut "Add" modal */
 .shortcut-modal-backdrop {
@@ -236,7 +327,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(45, 55, 72, 0.25);
+  background: rgba(15, 23, 42, 0.32);
   backdrop-filter: blur(3px);
   z-index: 30;
   animation: ax-fade-in 0.18s ease;
@@ -247,29 +338,35 @@
   flex-direction: column;
   width: 340px;
   padding: 20px;
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  /* Theme tokens only: this card used to hard-code white / #e2e8f0 / #1a202c,
+     which is why it stayed light in dark mode. */
+  background: var(--ai-surface);
+  border: 1px solid var(--ai-border);
   border-radius: 18px;
-  box-shadow: 0 20px 50px -10px rgba(80, 90, 130, 0.35);
+  box-shadow: 0 20px 50px -10px rgba(15, 23, 42, 0.28);
   animation: ax-pop-in 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.shortcut-modal h3 { margin-bottom: 14px; font-size: 16px; font-weight: 600; color: #1a202c; }
+html.theme-dark .shortcut-modal-backdrop { background: rgba(0, 0, 0, 0.55); }
+html.theme-dark .shortcut-modal { box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.7); }
+
+.shortcut-modal h3 { margin-bottom: 14px; font-size: 16px; font-weight: 600; color: var(--text-main); }
 
 .shortcut-modal label { margin-bottom: 6px; font-size: 12px; color: var(--text-muted); }
 
 .shortcut-modal input {
   margin-bottom: 14px;
   padding: 10px 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--ai-border);
   border-radius: 10px;
   outline: none;
-  background: #ffffff;
+  background: var(--surface);
   color: var(--text-main);
   font-family: inherit;
   font-size: 14px;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+.shortcut-modal input::placeholder { color: var(--text-muted); }
 .shortcut-modal input:focus { border-color: var(--accent-purple); box-shadow: 0 0 0 3px var(--accent-light); }
 
 .shortcut-error { margin: -6px 0 12px; font-size: 12px; color: #e53e3e; }
@@ -277,6 +374,9 @@
 .shortcut-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 
 .modal-cancel, .modal-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px 16px;
   border: none;
   border-radius: 10px;
@@ -287,9 +387,10 @@
   transition: background 0.15s ease, transform 0.15s ease;
 }
 .modal-cancel { background: transparent; color: var(--text-muted); }
-.modal-cancel:hover { background: rgba(0, 0, 0, 0.05); transform: scale(1.02); }
+.modal-cancel:hover { background: var(--ai-hover); transform: scale(1.02); }
 .modal-save { background: var(--accent-purple); color: #ffffff; }
 .modal-save:hover { background: color-mix(in srgb, var(--accent-purple) 80%, #000); transform: scale(1.02); }
+.modal-save i { font-size: 11px; }
 
 /* Bottom Bar */
 .footer-bar {

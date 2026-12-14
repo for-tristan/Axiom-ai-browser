@@ -1,0 +1,40 @@
+# Axiom backend — consolidated dependencies
+# Install everything in one command from the repo root:
+#
+#     pip install -r backend/requirements.txt
+#
+# This merges the per-service requirements (services/*/requirements.txt)
+# and adds the deps that services/ai_chat uses but never declared
+# (openai, python-dotenv). It is the single source of truth for "what
+# does the backend need to run".
+
+# ── Web framework & server ───────────────────────────────────────────────
+fastapi>=0.111.0
+uvicorn[standard]>=0.29.0
+python-multipart>=0.0.9      # lets FastAPI accept file uploads (POST /pdf/upload)
+
+# ── Data validation & config ────────────────────────────────────────────
+pydantic>=2.7.0
+pydantic-settings>=2.3.0
+python-dotenv>=1.0.0         # loads NVIDIA keys from services/ai_chat/.env
+
+# ── LLM + embeddings (NVIDIA via the OpenAI SDK) ────────────────────────
+openai>=1.30.0               # chat completions + embeddings client
+
+# ── Retrieval / vector store ───────────────────────────────────────────
+faiss-cpu>=1.7.4
+numpy>=1.24.0
+
+# ── PDF Chat ───────────────────────────────────────────────────────────
+pymupdf>=1.24.0              # read PDF text page by page (module name: pymupdf)
+
+# ── Web search & extraction ────────────────────────────────────────────
+requests>=2.31.0
+httpx>=0.27.0
+beautifulsoup4>=4.12.0
+lxml>=5.2.0
+trafilatura>=1.10.0
+
+# ── Testing ─────────────────────────────────────────────────────────────
+pytest>=8.2.0
+pytest-asyncio>=0.23.0

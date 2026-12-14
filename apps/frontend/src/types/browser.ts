@@ -7,17 +7,26 @@ export interface Shortcut {
   builtin?: boolean;
 }
 
+/** Internal browser pages rendered in place of a webview (axiom://...). */
+export type InternalPageId = "settings" | "history" | "bookmarks" | "downloads" | "pdf";
+
 export interface Tab {
   id: number;
   title: string;
   active: boolean;
   url: string;
   initialUrl?: string;
+  /** When set, the tab shows an internal page (Bookmarks/History/...) instead of a webview. */
+  internalPage?: InternalPageId;
   favicon?: string;
   loading?: boolean;
   error?: string;
   /** Set by closeTab() to trigger the exit animation before removal. */
   closing?: boolean;
+  /** Absolute local path of a PDF opened in-app (only when internalPage === "pdf").
+      The PDF is rendered by the in-app PdfViewer (via a file:// webview) and its
+      text is extracted for the AI exactly like a normal web page. */
+  pdfPath?: string;
 }
 
 export interface StoredTab {

@@ -12,6 +12,10 @@ declare global {
     isLoading(): boolean;
     getTitle(): string;
     getURL(): string;
+    /** Execute JavaScript in the webview's context. Returns the result. */
+    executeJavaScript(code: string): Promise<unknown>;
+    /** Inject CSS into the webview's page. Returns a key for removeInsertedCSS. */
+    insertCSS(css: string): Promise<string>;
   }
 }
 
