@@ -48,11 +48,19 @@ interface MenuState {
 
 interface ToastState {
   msg: string;
+  secondsLeft: number;
   undo?: () => void;
+}
+
+interface ConfirmDeleteState {
+  ids: string[];
+  all?: boolean;
+  label: string;
 }
 
 const LAYOUT_KEY = "axiom-bookmarks-layout";
 const RECENT_MS = 3 * 24 * 60 * 60 * 1000;
+const TOAST_SECONDS = 5;
 
 function hostOf(url: string) {
   try { return new URL(url).hostname.replace(/^www\./, ""); }
@@ -108,6 +116,7 @@ export function BookmarksModal({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<ConfirmDeleteState | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -119,18 +128,25 @@ export function BookmarksModal({
   const modalRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const toastTimer = useRef<number | undefined>(undefined);
+  const countdownInterval = useRef<number | undefined>(undefined);
 
-  // "now" is refreshed each time the modal opens (used for "Recently Added")
+  const clearToastTimers = () => {
+    if (countdownInterval.current !== undefined) {
+      window.clearInterval(countdownInterval.current);
+      countdownInterval.current = undefined;
+    }
+  };
+
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect */
     if (isOpen) {
       setNow(Date.now());
     } else {
-      // closing the modal clears any half-finished interaction
+      clearToastTimers();
       setMenu(null);
       setDialog(null);
+      setConfirmDelete(null);
       setToast(null);
       setSelected(new Set());
       setSearch("");
@@ -192,11 +208,22 @@ export function BookmarksModal({
 
   /* ---------- helpers ---------- */
   const showToast = (msg: string, undo?: () => void) => {
-    window.clearTimeout(toastTimer.current);
-    setToast({ msg, undo });
-    toastTimer.current = window.setTimeout(() => setToast(null), 4500);
+    clearToastTimers();
+    let remaining = TOAST_SECONDS;
+    setToast({ msg, secondsLeft: remaining, undo });
+
+    countdownInterval.current = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearToastTimers();
+        setToast(null);
+      } else {
+        setToast((prev) => (prev ? { ...prev, secondsLeft: remaining } : null));
+      }
+    }, 1000);
   };
-  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  useEffect(() => () => clearToastTimers(), []);
 
   const changeView = (v: ViewId) => {
     setView(v);
@@ -217,16 +244,48 @@ export function BookmarksModal({
       return n;
     });
 
-  const deleteMany = (ids: string[]) => {
+  const executeDeleteMany = (ids: string[], isAll = false) => {
     if (!ids.length) return;
     const removed = bookmarks.filter((b) => ids.includes(b.id));
     onRemoveBookmarks(ids);
     setSelected(new Set());
     setMenu(null);
+    setConfirmDelete(null);
     showToast(
-      removed.length === 1 ? "Bookmark deleted" : `${removed.length} bookmarks deleted`,
-      () => { onRestoreBookmarks(removed); setToast(null); }
+      isAll
+        ? "All bookmarks deleted"
+        : removed.length === 1
+          ? "Bookmark deleted"
+          : `${removed.length} bookmarks deleted`,
+      () => {
+        clearToastTimers();
+        onRestoreBookmarks(removed);
+        setToast(null);
+      }
     );
+  };
+
+  const requestDeleteMany = (ids: string[]) => {
+    if (!ids.length) return;
+    setMenu(null);
+    const label =
+      ids.length === 1
+        ? `Delete “${bookmarks.find((b) => b.id === ids[0])?.title || "this bookmark"}”?`
+        : `Delete ${ids.length} selected bookmarks?`;
+    setConfirmDelete({ ids, label });
+  };
+
+  const requestDeleteAll = () => {
+    if (!bookmarks.length) {
+      showToast("No bookmarks to delete");
+      return;
+    }
+    setMenu(null);
+    setConfirmDelete({
+      ids: bookmarks.map((b) => b.id),
+      all: true,
+      label: `Delete all ${bookmarks.length} bookmarks?`,
+    });
   };
 
   const copyLink = async (url: string) => {
@@ -254,7 +313,6 @@ export function BookmarksModal({
     setMenu({ id, right: mr.right - br.right, top: br.bottom - mr.top + 4, btnTop: br.top - mr.top });
   };
 
-  // keep the dropdown inside the modal
   useLayoutEffect(() => {
     if (!menu || !menuRef.current || !modalRef.current) return;
     const h = menuRef.current.offsetHeight;
@@ -264,18 +322,18 @@ export function BookmarksModal({
     menuRef.current.style.top = `${top}px`;
   }, [menu]);
 
-  // Escape closes the innermost thing first
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (dialog) { e.stopPropagation(); setDialog(null); }
+      if (confirmDelete) { e.stopPropagation(); setConfirmDelete(null); }
+      else if (dialog) { e.stopPropagation(); setDialog(null); }
       else if (menu) { e.stopPropagation(); setMenu(null); }
       else if (creatingFolder || renamingId) { e.stopPropagation(); setCreatingFolder(false); setRenamingId(null); }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [isOpen, dialog, menu, creatingFolder, renamingId]);
+  }, [isOpen, confirmDelete, dialog, menu, creatingFolder, renamingId]);
 
   /* ---------- add / edit dialog ---------- */
   const openAdd = () => {
@@ -504,6 +562,11 @@ export function BookmarksModal({
               <button type="button" className="bm-btn" onClick={handleExport} title="Export bookmarks as an .html file">
                 <i className="fa-solid fa-download"></i><span>Export</span>
               </button>
+              {bookmarks.length > 0 && (
+                <button type="button" className="bm-btn danger" onClick={requestDeleteAll} title="Delete all bookmarks">
+                  <i className="fa-solid fa-trash-can"></i><span>Delete All</span>
+                </button>
+              )}
               <button type="button" className="bm-btn primary" onClick={openAdd}>
                 <i className="fa-solid fa-plus"></i><span>Add Bookmark</span>
               </button>
@@ -629,7 +692,7 @@ export function BookmarksModal({
                 <option value="">Move to…</option>
                 {allLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select>
-              <button type="button" className="bm-mini danger" onClick={() => deleteMany(selectedIds)}>
+              <button type="button" className="bm-mini danger" onClick={() => requestDeleteMany(selectedIds)}>
                 <i className="fa-solid fa-trash-can"></i> Delete
               </button>
               <button type="button" className="bm-mini" onClick={() => setSelected(new Set())} aria-label="Clear selection">
@@ -677,7 +740,7 @@ export function BookmarksModal({
                 </button>
               ))}
               <div className="bm-menu-sep" />
-              <button type="button" role="menuitem" className="danger" onClick={() => deleteMany([menuBm.id])}>
+              <button type="button" role="menuitem" className="danger" onClick={() => requestDeleteMany([menuBm.id])}>
                 <i className="fa-solid fa-trash-can"></i> Delete
               </button>
             </div>
@@ -722,11 +785,37 @@ export function BookmarksModal({
           </div>
         )}
 
-        {/* ============ Toast ============ */}
+        {/* ============ Confirm delete dialog ============ */}
+        {confirmDelete && (
+          <div className="bm-dialog-backdrop" onClick={() => setConfirmDelete(null)}>
+            <div className="bm-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Confirm delete">
+              <h4>Confirm delete</h4>
+              <p style={{ margin: "8px 0 18px" }}>{confirmDelete.label}</p>
+              <div className="bm-dialog-actions">
+                <button type="button" className="bm-btn" onClick={() => setConfirmDelete(null)}>Cancel</button>
+                <button
+                  type="button"
+                  className="bm-btn danger"
+                  onClick={() => executeDeleteMany(confirmDelete.ids, confirmDelete.all)}
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ============ Toast / Snackbar (5s timer + Undo) ============ */}
         {toast && (
           <div className="bm-toast" role="status">
-            <span>{toast.msg}</span>
-            {toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}
+            <span>
+              {toast.msg} ({toast.secondsLeft}s)
+            </span>
+            {toast.undo && (
+              <button type="button" onClick={toast.undo}>
+                Undo
+              </button>
+            )}
           </div>
         )}
       </div>
