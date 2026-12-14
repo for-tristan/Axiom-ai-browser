@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import AIChat from "../features/assistant/AIChat";
@@ -5,7 +6,7 @@ import { TabBar } from "../components/layout/TabBar";
 import { NavigationBar } from "../components/layout/NavigationBar";
 import { ShortcutsGrid } from "../components/search/ShortcutsGrid";
 import { HistoryPage } from "../components/history/HistoryPage";
-import { BookmarksModal } from "../components/bookmarks/BookmarksModal";
+import { BookmarksPage } from "../components/bookmarks/BookmarksPage";
 import { SettingsModal } from "../components/settings/SettingsModal";
 import { SettingsPage } from "../components/settings/SettingsPage";
 import { DownloadsPanel } from "../components/downloads/DownloadsPanel";
@@ -53,7 +54,7 @@ const HIDE_SCROLLBAR_CSS = `
   *::-webkit-scrollbar-track,
   *::-webkit-scrollbar-thumb,
   *::-webkit-scrollbar-corner { background: transparent !important; display: none !important; }
-  * { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+- { scrollbar-width: none !important; -ms-overflow-style: none !important; }
   html { overflow-y: auto !important; }
 `;
 
@@ -537,7 +538,7 @@ function App() {
       }
       if (mod && key === "b") {
         event.preventDefault();
-        setIsBookmarksOpen(true);
+        s.openInternalPage("bookmarks");
         return;
       }
       if (mod && key === "j") {
@@ -664,7 +665,7 @@ function App() {
             activeTab?.favicon,
           )
         }
-        onOpenBookmarks={() => setIsBookmarksOpen(true)}
+        onOpenBookmarks={() => openInternalPage("bookmarks")}
         onOpenHistory={() => openInternalPage("history")}
         onOpenSettings={() => openInternalPage("settings")}
         onOpenDownloads={() => openInternalPage("downloads")}
@@ -719,7 +720,7 @@ function App() {
               bookmarksCount={bookmarks.length}
               onClearHistory={clearHistory}
               onOpenHistory={() => openInternalPage("history")}
-              onOpenBookmarks={() => setIsBookmarksOpen(true)}
+              onOpenBookmarks={() => openInternalPage("bookmarks")}
               searchEngineId={searchEngineId}
               onSearchEngineChange={setSearchEngineId}
             />
@@ -731,6 +732,17 @@ function App() {
               onOpen={(url: string) => navigateTo(url)}
               onRemove={removeHistoryEntries}
               onClearAll={clearHistory}
+            />
+          )}
+
+          {activeTab?.internalPage === "bookmarks" && (
+            <BookmarksPage
+              bookmarks={bookmarks}
+              onNavigate={(url: string) => navigateTo(url)}
+              onRemoveBookmark={(id: string) => removeBookmarks([id])}
+              onAddBookmark={(title, url, favicon) =>
+                addBookmark(title, url, favicon, bookmarkFolders[0]?.id ?? "all")
+              }
             />
           )}
 
@@ -835,42 +847,6 @@ function App() {
             </main>
           )}
         </div>
-
-        {/* Bookmarks Modal */}
-        <BookmarksModal
-          isOpen={isBookmarksOpen}
-          bookmarks={bookmarks}
-          currentUrl={activeTab?.url}
-          currentTitle={activeTab?.title}
-          currentFavicon={activeTab?.favicon}
-          isCurrentBookmarked={isBookmarked(activeTab?.url)}
-          onClose={() => setIsBookmarksOpen(false)}
-          onNavigate={(url) => {
-            navigateTo(url);
-            setIsBookmarksOpen(false);
-          }}
-          onToggleCurrent={() =>
-            toggleBookmark(
-              activeTab?.title || activeTab?.url || "",
-              activeTab?.url || "",
-              activeTab?.favicon,
-            )
-          }
-          onOpenInNewTab={(url) => {
-            addTab(url);
-            setIsBookmarksOpen(false);
-          }}
-          folders={bookmarkFolders}
-          onAddBookmark={addBookmark}
-          onUpdateBookmark={updateBookmark}
-          onMoveBookmarks={moveBookmarks}
-          onRemoveBookmarks={removeBookmarks}
-          onRestoreBookmarks={restoreBookmarks}
-          onAddFolder={addFolder}
-          onRenameFolder={renameFolder}
-          onRemoveFolder={removeFolder}
-          onImportBookmarks={importBookmarks}
-        />
 
         {/* Floating Robot Mascot & AI Chat */}
         <AIChat
