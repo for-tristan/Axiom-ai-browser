@@ -1,11 +1,3 @@
-/* ── navigation.css ────────────────────────────────────────────────────
-   Back/Forward/Reload buttons, the address bar (with the Ask AI pill),
-   and the top loading progress bar. */
-
-/* Navigation Bar — also a window drag region (gives users a large
-   draggable area below the tab strip). Same backdrop-filter rule
-   applies: the blur goes on a ::before pseudo-element, NOT on the
-   drag element itself, or Chromium silently disables dragging. */
 .navigation-bar {
   display: flex;
   align-items: center;
@@ -16,11 +8,7 @@
   flex-shrink: 0;
   -webkit-app-region: drag;
   position: relative;
-  /* Above .browser-body so the address suggestions can float over the page. */
   z-index: 20;
-  /* No background-color transition: must stay in sync with the native
-     window controls (titleBarOverlay), which update instantly via IPC.
-     Easing here made the nav bar lag behind the controls on theme change. */
 }
 
 .navigation-bar::before {
@@ -33,10 +21,11 @@
   z-index: 0;
 }
 
-.nav-arrows, .browser-tools {
+.nav-arrows,
+.browser-tools {
   display: flex;
+  align-items: center;
   gap: 2px;
-  /* Interactive islands inside the drag region. */
   -webkit-app-region: no-drag;
   position: relative;
   z-index: 1;
@@ -46,9 +35,29 @@
   -webkit-app-region: no-drag;
   position: relative;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  flex: 0 1 620px;
+  max-width: 620px;
+  width: 100%;
+  margin: 0 auto;
+  gap: 8px;
+  height: 34px;
+  padding: 0 8px 0 12px;
+  background: var(--chrome-surface, var(--surface-active));
+  border: 1px solid var(--chrome-border, rgba(255, 255, 255, 0.14));
+  border-radius: 17px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.25s ease;
 }
 
-.nav-arrow-btn, .tool-btn {
+.address-bar-form:focus-within {
+  border-color: var(--accent-purple);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-purple) 28%, transparent);
+}
+
+.nav-arrow-btn,
+.tool-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -63,12 +72,14 @@
   transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
-.nav-arrow-btn:hover, .tool-btn:hover {
+.nav-arrow-btn:hover,
+.tool-btn:hover {
   background: var(--chrome-hover, rgba(255, 255, 255, 0.6));
   transform: scale(1.06);
 }
 
-.nav-arrow-btn:active, .tool-btn:active {
+.nav-arrow-btn:active,
+.tool-btn:active {
   transform: scale(0.94);
 }
 
@@ -77,10 +88,11 @@
   cursor: default;
 }
 
-.nav-arrow-btn:disabled:hover { background: transparent; transform: none; }
-/* Reload button: while loading, show a polished ring spinner instead
-   of the reload icon. The spinner is a small circle with a transparent
-   gap that rotates — the same pattern used by modern browsers. */
+.nav-arrow-btn:disabled:hover {
+  background: transparent;
+  transform: none;
+}
+
 .nav-arrow-btn.is-loading {
   cursor: progress;
 }
@@ -96,37 +108,29 @@
 }
 
 @keyframes ax-ring-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-.address-bar-form {
-  display: flex;
+.address-lock {
+  display: inline-flex;
   align-items: center;
-  flex: 1;
-  gap: 8px;
-  height: 34px;
-  padding: 0 6px 0 12px;
-  background: var(--chrome-surface, var(--surface-active));
-  border: 1px solid var(--chrome-border, rgba(255, 255, 255, 0.7));
-  border-radius: 17px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
-  transition: box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.25s ease;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--chrome-muted, #9aa3b2);
 }
-
-.address-bar-form:focus-within {
-  border-color: var(--accent-purple);
-  box-shadow: 0 0 0 3px var(--accent-light);
-}
-
-.address-lock { color: var(--chrome-muted, #a0aec0); font-size: 11px; }
 
 .address-input {
   flex: 1;
+  min-width: 0;
   border: none;
   outline: none;
   background: transparent;
   color: var(--chrome-fg, var(--text-main));
   font-size: 13px;
+  line-height: 1.3;
+  font-family: inherit;
 }
 
 .address-input::placeholder {
@@ -134,23 +138,27 @@
 }
 
 .address-ai-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
-  background: var(--accent-light);
-  border: 1px solid var(--accent-light);
-  border-radius: 12px;
-  color: var(--accent-purple);
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 9px;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--chrome-fg, #cbd5e1) 18%, transparent);
+  border-radius: 10px;
+  color: var(--chrome-muted, #9aa3b2);
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
   font-family: inherit;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.address-ai-btn:hover { transform: scale(1.04); }
-.address-ai-btn:active { transform: scale(0.96); }
+.address-ai-btn:hover {
+  background: var(--chrome-hover, rgba(255, 255, 255, 0.08));
+  color: var(--chrome-fg, #e2e8f0);
+}
 
 .address-ai-btn.active {
   background: var(--accent-purple);
@@ -158,10 +166,6 @@
   color: #ffffff;
 }
 
-/* ── Address suggestions ───────────────────────────────────────────────
-   Chrome-style autocomplete dropdown. It hangs below the address bar and
-   floats above the page content, using the same site-adaptive chrome
-   palette so it stays readable on light and dark sites. */
 .address-suggestions {
   position: absolute;
   top: calc(100% + 8px);
@@ -259,7 +263,6 @@
   text-overflow: ellipsis;
 }
 
-/* Kind badge ("Search", "Bookmark"…) on the right, like Chrome's hint. */
 .address-suggestion-kind {
   flex-shrink: 0;
   color: var(--chrome-muted, var(--text-muted));
@@ -270,10 +273,6 @@
   opacity: 0.8;
 }
 
-/* Loading progress line.
-   It takes no layout space: the 2px bar is drawn as an overlay so it can
-   never show the window gradient as a stray line between the toolbar and
-   the page when idle (which looked like a hard seam). */
 .load-progress {
   position: relative;
   z-index: 25;
@@ -315,7 +314,6 @@
   }
 }
 
-/* Downloads button badge: shows the number of active downloads. */
 .downloads-btn {
   position: relative;
 }
@@ -338,11 +336,26 @@
   animation: ax-fade-in 0.2s ease;
 }
 
+.browser-tools .nav-puzzle-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
 
-/* -- 3-dot more dropdown menu --------------------------------------
-   Ported from Fatma's navigation.css so the ellipsis-vertical
-   button opens a styled vertical dropdown (History / Bookmarks /
-   Downloads / Settings) anchored to the toolbar. */
+.browser-tools .nav-puzzle-btn > svg {
+  width: 15px;
+  height: 15px;
+  max-width: 15px;
+  max-height: 15px;
+  flex-shrink: 0;
+}
+
 .more-menu-wrapper {
   position: relative;
 }
@@ -411,11 +424,13 @@
 }
 
 .more-menu-divider {
-  height: 1px;
-  background: rgba(0, 0, 0, 0.08);
-  margin: 4px 6px;
+  width: calc(100% - 12px);
+  height: 0;
+  margin: 5px 6px;
+  border: none;
+  border-top: 1px solid rgba(0, 0, 0, 0.12);
 }
 
 .theme-dark .more-menu-divider {
-  background: rgba(255, 255, 255, 0.08);
+  border-top-color: rgba(255, 255, 255, 0.14);
 }

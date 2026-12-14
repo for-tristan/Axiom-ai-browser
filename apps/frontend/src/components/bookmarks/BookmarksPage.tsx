@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BookmarkEntry } from "../../hooks/useBookmarks";
 import "./BookmarksPage.css";
 
@@ -36,9 +36,16 @@ type ViewFilter =
   | { kind: "all" }
   | { kind: "bar" }
   | { kind: "other" }
+  | { kind: "recent" }
   | { kind: "folder"; folderId: string };
 
 const LAST_DELETED_STORAGE_KEY = "axiom-bookmarks-last-deleted";
+const CUSTOM_META_STORAGE_KEY = "axiom-bookmarks-custom-meta";
+
+interface BookmarkLocalMeta {
+  folderId?: string;
+  addedDate?: string;
+}
 
 const DEFAULT_FOLDERS: BookmarkFolderItem[] = [
   { id: "design-systems", name: "Design Systems" },
@@ -46,6 +53,23 @@ const DEFAULT_FOLDERS: BookmarkFolderItem[] = [
   { id: "engineering", name: "Engineering" },
   { id: "reading-list", name: "Reading List" },
 ];
+
+function formatShortDate(input?: unknown): string {
+  if (typeof input === "number" && Number.isFinite(input)) {
+    const d = new Date(input);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
+    }
+  }
+  if (typeof input === "string" && input.trim()) {
+    const d = new Date(input);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
+    }
+    return input.trim();
+  }
+  return "Dec 12";
+}
 
 function getHostname(url: string): string {
   try {
@@ -60,29 +84,21 @@ function getFallbackLetter(title: string, url: string): string {
   return source.charAt(0).toUpperCase() || "?";
 }
 
-function getBookmarkFolderId(bookmark: BookmarkEntry): string | undefined {
-  const anyBm = bookmark as BookmarkEntry & {
-    folderId?: string;
-    folder?: string;
-    category?: string;
-  };
-  return anyBm.folderId || anyBm.folder || anyBm.category;
-}
-
 function BookmarkIcon({ bookmark }: { bookmark: BookmarkEntry }) {
-  const [stage, setStage] = useState<"custom" | "google" | "letter">(() =>
-    bookmark.favicon ? "custom" : "google"
-  );
-
-  useEffect(() => {
-    setStage(bookmark.favicon ? "custom" : "google");
-  }, [bookmark.id, bookmark.favicon, bookmark.url]);
-
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const itemKey = `${bookmark.id}|${bookmark.favicon || ""}|${bookmark.url}`;
   const host = useMemo(() => getHostname(bookmark.url), [bookmark.url]);
   const letter = useMemo(
     () => getFallbackLetter(bookmark.title, bookmark.url),
     [bookmark.title, bookmark.url]
   );
+
+  const stage: "custom" | "google" | "letter" = useMemo(() => {
+    if (failedKey === `${itemKey}|google`) return "letter";
+    if (failedKey === `${itemKey}|custom`) return host ? "google" : "letter";
+    if (bookmark.favicon) return "custom";
+    return host ? "google" : "letter";
+  }, [bookmark.favicon, failedKey, host, itemKey]);
 
   if (stage === "letter" || !host) {
     return (
@@ -106,11 +122,9 @@ function BookmarkIcon({ bookmark }: { bookmark: BookmarkEntry }) {
         alt=""
         className="bookmarks-page-fav"
         onError={() => {
-          if (stage === "custom") {
-            setStage("google");
-          } else {
-            setStage("letter");
-          }
+          setFailedKey(
+            stage === "custom" ? `${itemKey}|custom` : `${itemKey}|google`
+          );
         }}
       />
     </span>
@@ -128,6 +142,17 @@ function readStoredLastDeleted(): DeletedItemSnapshot[] {
   }
 }
 
+function readStoredMeta(): Record<string, BookmarkLocalMeta> {
+  try {
+    const raw = localStorage.getItem(CUSTOM_META_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 export function BookmarksPage({
   bookmarks,
   folders,
@@ -142,6 +167,12 @@ export function BookmarksPage({
   const [customFolders, setCustomFolders] = useState<BookmarkFolderItem[]>([]);
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
+
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [localMeta, setLocalMeta] = useState<Record<string, BookmarkLocalMeta>>(
+    () => readStoredMeta()
+  );
 
   const [isAddingNew, setIsAddingNew] = useState(false);
   const [customTitle, setCustomTitle] = useState("");
@@ -187,6 +218,55 @@ export function BookmarksPage({
     }
   }, [lastDeleted]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_META_STORAGE_KEY, JSON.stringify(localMeta));
+    } catch {
+      // ignore storage errors
+    }
+  }, [localMeta]);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const handleOutsideClick = () => setOpenMenuId(null);
+    window.addEventListener("click", handleOutsideClick);
+    return () => window.removeEventListener("click", handleOutsideClick);
+  }, [openMenuId]);
+
+  const getFolderIdForBookmark = useCallback(
+    (bookmark: BookmarkEntry): string | undefined => {
+      const anyBm = bookmark as BookmarkEntry & {
+        folderId?: string;
+        folder?: string;
+        category?: string;
+      };
+      return (
+        localMeta[bookmark.id]?.folderId ||
+        localMeta[bookmark.url]?.folderId ||
+        anyBm.folderId ||
+        anyBm.folder ||
+        anyBm.category
+      );
+    },
+    [localMeta]
+  );
+
+  const getDateLabelForBookmark = (bookmark: BookmarkEntry): string => {
+    const anyBm = bookmark as BookmarkEntry & {
+      createdAt?: string | number;
+      dateAdded?: string | number;
+      addedAt?: string | number;
+      date?: string;
+    };
+    return (
+      localMeta[bookmark.id]?.addedDate ||
+      localMeta[bookmark.url]?.addedDate ||
+      formatShortDate(
+        anyBm.dateAdded || anyBm.createdAt || anyBm.addedAt || anyBm.date
+      )
+    );
+  };
+
   const availableFolders = useMemo(() => {
     const base = folders && folders.length > 0 ? folders : DEFAULT_FOLDERS;
     const merged = [...base];
@@ -197,7 +277,7 @@ export function BookmarksPage({
     });
     return merged.map((folder) => {
       const count = bookmarks.filter((b) => {
-        const fid = getBookmarkFolderId(b);
+        const fid = getFolderIdForBookmark(b);
         return (
           fid === folder.id ||
           (fid && fid.toLowerCase() === folder.name.toLowerCase())
@@ -208,19 +288,20 @@ export function BookmarksPage({
         count: typeof folder.count === "number" ? folder.count : count,
       };
     });
-  }, [folders, customFolders, bookmarks]);
+  }, [folders, customFolders, bookmarks, getFolderIdForBookmark]);
 
   const activeFilterLabel = useMemo(() => {
     if (activeFilter.kind === "all") return "All Bookmarks";
     if (activeFilter.kind === "bar") return "Bookmarks Bar";
     if (activeFilter.kind === "other") return "Other Bookmarks";
+    if (activeFilter.kind === "recent") return "Recently Added";
     const found = availableFolders.find((f) => f.id === activeFilter.folderId);
     return found ? found.name : "Folder";
   }, [activeFilter, availableFolders]);
 
   const filteredBookmarks = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return bookmarks.filter((b) => {
+    const list = bookmarks.filter((b) => {
       const matchesSearch =
         !q ||
         b.title.toLowerCase().includes(q) ||
@@ -228,11 +309,12 @@ export function BookmarksPage({
       if (!matchesSearch) return false;
 
       if (activeFilter.kind === "all") return true;
+      if (activeFilter.kind === "recent") return true;
       if (activeFilter.kind === "bar") {
-        return getBookmarkFolderId(b) === "bookmarks-bar";
+        return getFolderIdForBookmark(b) === "bookmarks-bar";
       }
       if (activeFilter.kind === "other") {
-        const fid = getBookmarkFolderId(b);
+        const fid = getFolderIdForBookmark(b);
         return (
           !fid ||
           (!availableFolders.some(
@@ -245,7 +327,7 @@ export function BookmarksPage({
       const targetFolder = availableFolders.find(
         (f) => f.id === activeFilter.folderId
       );
-      const fid = getBookmarkFolderId(b);
+      const fid = getFolderIdForBookmark(b);
       return (
         fid === activeFilter.folderId ||
         Boolean(
@@ -255,7 +337,45 @@ export function BookmarksPage({
         )
       );
     });
-  }, [bookmarks, search, activeFilter, availableFolders]);
+
+    if (activeFilter.kind === "recent") {
+      return [...list].reverse().slice(0, 6);
+    }
+    return list;
+  }, [bookmarks, search, activeFilter, availableFolders, getFolderIdForBookmark]);
+
+  const toggleSelectBookmark = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const assignBookmarkFolder = (bookmark: BookmarkEntry, folderId?: string) => {
+    const todayLabel = new Date().toLocaleDateString("en-US", {
+      month: "short",
+      day: "2-digit",
+    });
+    setLocalMeta((prev) => ({
+      ...prev,
+      [bookmark.id]: {
+        ...prev[bookmark.id],
+        folderId,
+        addedDate: prev[bookmark.id]?.addedDate || todayLabel,
+      },
+      [bookmark.url]: {
+        ...prev[bookmark.url],
+        folderId,
+        addedDate: prev[bookmark.url]?.addedDate || todayLabel,
+      },
+    }));
+    setOpenMenuId(null);
+  };
 
   const handleCreateFolderSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -286,6 +406,16 @@ export function BookmarksPage({
     const targetFolder =
       selectedFolderId ||
       (activeFilter.kind === "folder" ? activeFilter.folderId : undefined);
+    const todayLabel = new Date().toLocaleDateString("en-US", {
+      month: "short",
+      day: "2-digit",
+    });
+    if (targetFolder) {
+      setLocalMeta((prev) => ({
+        ...prev,
+        [url]: { folderId: targetFolder, addedDate: todayLabel },
+      }));
+    }
     onAddBookmark(customTitle.trim() || fallbackTitle, url, undefined, targetFolder);
     setCustomTitle("");
     setCustomUrl("");
@@ -353,15 +483,33 @@ export function BookmarksPage({
 
     if (confirmTarget.type === "single") {
       const { bookmark, index } = confirmTarget;
+      const folderSnapshot = getFolderIdForBookmark(bookmark);
       onRemoveBookmark(bookmark.id);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(bookmark.id);
+        return next;
+      });
       startUndoToast(
-        [{ bookmark, index }],
+        [
+          {
+            bookmark: { ...bookmark, folderId: folderSnapshot } as BookmarkEntry,
+            index,
+          },
+        ],
         `Removed "${bookmark.title || bookmark.url}"`
       );
     } else if (confirmTarget.type === "all") {
-      const snapshot = bookmarks.map((bookmark, index) => ({ bookmark, index }));
+      const snapshot = bookmarks.map((bookmark, index) => ({
+        bookmark: {
+          ...bookmark,
+          folderId: getFolderIdForBookmark(bookmark),
+        } as BookmarkEntry,
+        index,
+      }));
       if (snapshot.length > 0) {
         snapshot.forEach(({ bookmark }) => onRemoveBookmark(bookmark.id));
+        setSelectedIds(new Set());
         startUndoToast(
           snapshot,
           `Deleted ${snapshot.length} bookmark${
@@ -378,13 +526,15 @@ export function BookmarksPage({
     const existingUrls = new Set(bookmarks.map((b) => b.url));
     const sorted = [...items].sort((a, b) => a.index - b.index);
     sorted.forEach(({ bookmark }) => {
+      const fid = getFolderIdForBookmark(bookmark);
+      if (fid) {
+        setLocalMeta((prev) => ({
+          ...prev,
+          [bookmark.url]: { ...prev[bookmark.url], folderId: fid },
+        }));
+      }
       if (!existingUrls.has(bookmark.url)) {
-        onAddBookmark(
-          bookmark.title,
-          bookmark.url,
-          bookmark.favicon,
-          getBookmarkFolderId(bookmark)
-        );
+        onAddBookmark(bookmark.title, bookmark.url, bookmark.favicon, fid);
         existingUrls.add(bookmark.url);
       }
     });
@@ -405,6 +555,8 @@ export function BookmarksPage({
     setPendingDelete(null);
     setLastDeleted([]);
   };
+
+  const recentCount = Math.min(bookmarks.length, 6);
 
   return (
     <div className="bookmarks-full-page">
@@ -439,7 +591,7 @@ export function BookmarksPage({
               <span className="bookmarks-nav-count">
                 {
                   bookmarks.filter(
-                    (b) => getBookmarkFolderId(b) === "bookmarks-bar"
+                    (b) => getFolderIdForBookmark(b) === "bookmarks-bar"
                   ).length
                 }
               </span>
@@ -456,6 +608,36 @@ export function BookmarksPage({
                 <i className="fa-regular fa-folder"></i>
                 <span>Other Bookmarks</span>
               </span>
+              <span className="bookmarks-nav-count">
+                {
+                  bookmarks.filter((b) => {
+                    const fid = getFolderIdForBookmark(b);
+                    return (
+                      !fid ||
+                      (!availableFolders.some(
+                        (f) =>
+                          f.id === fid ||
+                          f.name.toLowerCase() === fid.toLowerCase()
+                      ) &&
+                        fid !== "bookmarks-bar")
+                    );
+                  }).length
+                }
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={`bookmarks-nav-item ${
+                activeFilter.kind === "recent" ? "is-active" : ""
+              }`}
+              onClick={() => setActiveFilter({ kind: "recent" })}
+            >
+              <span className="bookmarks-nav-left">
+                <i className="fa-regular fa-clock"></i>
+                <span>Recently Added</span>
+              </span>
+              <span className="bookmarks-nav-count">{recentCount}</span>
             </button>
           </nav>
 
@@ -521,14 +703,11 @@ export function BookmarksPage({
 
         <main className="bookmarks-main-panel">
           <header className="bookmarks-page-header">
-            <div className="bookmarks-title-block">
-              <span className="internal-page-route">axiom://bookmarks</span>
-              <div className="bookmarks-title-row">
-                <h1>Bookmarks</h1>
-                <span className="bookmarks-saved-pill">
-                  {bookmarks.length} saved
-                </span>
-              </div>
+            <div className="bookmarks-title-row">
+              <h1>Bookmarks</h1>
+              <span className="bookmarks-saved-count">
+                {bookmarks.length} saved
+              </span>
             </div>
 
             <div className="bookmarks-page-search">
@@ -572,7 +751,21 @@ export function BookmarksPage({
                 className="bookmarks-btn-secondary"
                 onClick={handleExportBookmarks}
               >
-                <i className="fa-solid fa-arrow-down-to-line"></i>
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M8 2.5v7.5m0 0l-3-3m3 3l3-3M3 12.5h10"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
                 Export
               </button>
 
@@ -584,17 +777,6 @@ export function BookmarksPage({
                 >
                   <i className="fa-solid fa-rotate-left"></i>
                   Restore ({lastDeleted.length})
-                </button>
-              )}
-
-              {bookmarks.length > 0 && (
-                <button
-                  type="button"
-                  className="delete-all-bm-btn"
-                  onClick={() => setConfirmTarget({ type: "all" })}
-                >
-                  <i className="fa-solid fa-trash"></i>
-                  Delete All
                 </button>
               )}
 
@@ -659,7 +841,11 @@ export function BookmarksPage({
               </span>
             </div>
 
-            <div className="bookmarks-view-toggle" role="group" aria-label="View mode">
+            <div
+              className="bookmarks-view-toggle"
+              role="group"
+              aria-label="View mode"
+            >
               <button
                 type="button"
                 className={`bookmarks-view-btn ${
@@ -706,48 +892,116 @@ export function BookmarksPage({
                 const originalIndex = bookmarks.findIndex(
                   (item) => item.id === bm.id
                 );
-                const folderName = availableFolders.find((f) => {
-                  const fid = getBookmarkFolderId(bm);
-                  return (
-                    f.id === fid ||
-                    (fid && fid.toLowerCase() === f.name.toLowerCase())
-                  );
-                })?.name;
+                const fid = getFolderIdForBookmark(bm);
+                const folderName =
+                  fid === "bookmarks-bar"
+                    ? "Bookmarks Bar"
+                    : availableFolders.find(
+                        (f) =>
+                          f.id === fid ||
+                          (fid && fid.toLowerCase() === f.name.toLowerCase())
+                      )?.name || "Other Bookmarks";
+                const isChecked = selectedIds.has(bm.id);
+                const dateLabel = getDateLabelForBookmark(bm);
 
                 return (
-                  <div key={bm.id} className="bookmarks-page-card">
-                    <button
-                      type="button"
-                      className="bookmarks-page-item-btn"
-                      onClick={() => onNavigate(bm.url)}
-                      title={bm.url}
-                    >
-                      <BookmarkIcon bookmark={bm} />
-                      <div className="bookmarks-page-text">
-                        <strong>{bm.title}</strong>
-                        <span>{getHostname(bm.url) || bm.url}</span>
-                      </div>
-                    </button>
+                  <div
+                    key={bm.id}
+                    className={`bookmarks-page-card ${
+                      isChecked ? "is-selected" : ""
+                    }`}
+                  >
+                    <div className="bookmarks-card-top">
+                      <label className="bookmarks-card-check-wrap">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectBookmark(bm.id)}
+                          aria-label={`Select ${bm.title}`}
+                        />
+                        <span className="bookmarks-card-checkmark"></span>
+                      </label>
 
-                    <div className="bookmarks-card-footer">
-                      <span className="bookmarks-card-tag">
-                        {folderName || "All Bookmarks"}
-                      </span>
                       <button
                         type="button"
-                        className="bookmarks-page-delete"
-                        onClick={() =>
-                          setConfirmTarget({
-                            type: "single",
-                            bookmark: bm,
-                            index: originalIndex >= 0 ? originalIndex : 0,
-                          })
-                        }
-                        title="Remove bookmark"
-                        aria-label="Remove bookmark"
+                        className="bookmarks-page-item-btn"
+                        onClick={() => onNavigate(bm.url)}
+                        title={bm.url}
                       >
-                        <i className="fa-solid fa-trash-can"></i>
+                        <BookmarkIcon bookmark={bm} />
+                        <div className="bookmarks-page-text">
+                          <strong>{bm.title}</strong>
+                          <span>{getHostname(bm.url) || bm.url}</span>
+                        </div>
                       </button>
+
+                      <div
+                        className="bookmarks-card-menu-wrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          className="bookmarks-card-more-btn"
+                          onClick={() =>
+                            setOpenMenuId((prev) =>
+                              prev === bm.id ? null : bm.id
+                            )
+                          }
+                          aria-label="Bookmark options"
+                        >
+                          <i className="fa-solid fa-ellipsis-vertical"></i>
+                        </button>
+
+                        {openMenuId === bm.id && (
+                          <div className="bookmarks-card-menu" role="menu">
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onNavigate(bm.url);
+                              }}
+                            >
+                              Open link
+                            </button>
+                            <div className="bookmarks-menu-divider" />
+                            <span className="bookmarks-menu-label">
+                              Move to folder
+                            </span>
+                            {availableFolders.map((f) => (
+                              <button
+                                key={f.id}
+                                type="button"
+                                role="menuitem"
+                                onClick={() => assignBookmarkFolder(bm, f.id)}
+                              >
+                                {f.name}
+                              </button>
+                            ))}
+                            <div className="bookmarks-menu-divider" />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="is-danger"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setConfirmTarget({
+                                  type: "single",
+                                  bookmark: bm,
+                                  index: originalIndex >= 0 ? originalIndex : 0,
+                                });
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="bookmarks-card-footer">
+                      <span className="bookmarks-card-tag">{folderName}</span>
+                      <span className="bookmarks-card-date">{dateLabel}</span>
                     </div>
                   </div>
                 );

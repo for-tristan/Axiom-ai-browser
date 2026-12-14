@@ -245,7 +245,30 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onAddressSearch();
         }}
       >
-        <i className={`fa-solid ${activeTab?.url?.startsWith("https://") ? "fa-lock" : "fa-globe"} address-lock`}></i>
+        <span className="address-lock" aria-hidden="true">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+          >
+            <rect
+              x="3"
+              y="7"
+              width="10"
+              height="7"
+              rx="1.5"
+              stroke="currentColor"
+              strokeWidth="1.4"
+            />
+            <path
+              d="M5.5 7V4.75a2.5 2.5 0 0 1 5 0V7"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            />
+          </svg>
+        </span>
         <input
           ref={addressInputRef}
           type="text"
@@ -344,6 +367,31 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onClick={onOpenBookmarks}
         >
           <i className={isCurrentBookmarked ? "fa-solid fa-star text-gold" : "fa-regular fa-star"} aria-hidden="true"></i>
+        </button>
+
+        {/* Outline puzzle button right next to the Bookmarks button */}
+        <button
+          type="button"
+          className={`tool-btn nav-puzzle-btn ${aiOpen ? "active" : ""}`}
+          title="Extensions & Panel"
+          aria-label="Extensions and panel"
+          aria-pressed={aiOpen}
+          onClick={() => setAiOpen((open) => !open)}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M6.5 2.5a1.5 1.5 0 0 1 3 0V4h2A1.5 1.5 0 0 1 13 5.5v2h1.5a1.5 1.5 0 0 1 0 3H13v2a1.5 1.5 0 0 1-1.5 1.5h-2V12.5a1.5 1.5 0 0 0-3 0V14h-2A1.5 1.5 0 0 1 3 12.5v-2H1.5a1.5 1.5 0 0 1 0-3H3v-2A1.5 1.5 0 0 1 4.5 4h2V2.5Z"
+              stroke="currentColor"
+              strokeWidth="1.35"
+              strokeLinejoin="round"
+            />
+          </svg>
         </button>
 
         {/* History Button */}
