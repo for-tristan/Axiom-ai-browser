@@ -1,0 +1,102 @@
+.pdf-viewer-page {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.theme-dark .pdf-viewer-page {
+  background: rgba(21, 23, 26, 0.78);
+}
+
+.pdf-viewer-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 28px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+}
+
+.theme-dark .pdf-viewer-header {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.pdf-viewer-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-main);
+  min-width: 0;
+}
+
+.pdf-viewer-title i {
+  color: #ef4444;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.pdf-viewer-title span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pdf-viewer-path {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 50%;
+}
+
+.pdf-viewer-host {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: #525659; /* the gray Chrome/Chromium uses behind a PDF */
+}
+
+.theme-dark .pdf-viewer-host {
+  background: #3b3e40;
+}
+
+.pdf-viewer-webview {
+  width: 100%;
+  height: 100%;
+  display: inline-flex;
+}
+
+.pdf-viewer-loading,
+.pdf-viewer-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #ffffff;
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.pdf-viewer-loading i {
+  font-size: 26px;
+}
+
+.pdf-viewer-error {
+  pointer-events: auto;
+}
+
+.pdf-viewer-error i {
+  font-size: 30px;
+  color: #ef4444;
+}

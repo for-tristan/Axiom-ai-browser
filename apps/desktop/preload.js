@@ -18,6 +18,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── DevTools ───────────────────────────────────────────────────────
   toggleDevTools: () => ipcRenderer.send('toggle-devtools'),
 
+  // ── Address bar autocomplete ───────────────────────────────────────
+  getSearchSuggestions: (query) => ipcRenderer.invoke('search-suggestions', query),
+
   // ── Downloads ──────────────────────────────────────────────────────
   onDownloadUpdate: (callback) => {
     const subscription = (_event, payload) => callback(payload);
@@ -28,6 +31,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   showInFolder: (filePath) => ipcRenderer.invoke('downloads:show-in-folder', filePath),
   pauseDownload: (id) => ipcRenderer.send('downloads:pause', id),
   cancelDownload: (id) => ipcRenderer.send('downloads:cancel', id),
+
+  // ── In-app PDF viewing ──────────────────────────────────────────────
+  // Read a local PDF file's bytes so the renderer can render it in-app and
+  // send the bytes to the backend for text extraction ( getPageContent for
+  // PDF tabs). Returns an ArrayBuffer.
+  readPdfBytes: (filePath) => ipcRenderer.invoke('pdf:read-bytes', filePath),
+  // Save bytes dropped onto the window (drag-and-drop) to a temp file and
+  // return its absolute path, so the renderer can open the dropped PDF in an
+  // in-app tab (file:// webview) the same way it opens a downloaded PDF.
+  saveDroppedPdf: (name, bytes) => ipcRenderer.invoke('pdf:save-dropped', name, bytes),
 });
 
 // Keyboard shortcut for DevTools — listen at the window level so it

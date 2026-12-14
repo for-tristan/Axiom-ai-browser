@@ -1,318 +1,427 @@
-/* =====================================================================
-   mobile.css  -  Axiom Browser (Android WebView)
-   ملف واحد منظم: شريط التنقل + التابات + نافذة الإعدادات
-   ===================================================================== */
+/* ── mobile.css ─────────────────────────────────────────────────────────
+   Mobile-first overrides for the Axiom browser UI running inside the
+   Flutter WebView on Android.
 
-@media (max-width: 600px) {
+   The desktop CSS (tabs/navigation/home) was written for an Electron window
+   with native window controls and a pointer+hover interaction model. On a
+   phone this produced: a tab strip with 140px of dead right-padding, 32px
+   tool icons below the 44pt touch target, a 34px address bar, a 40px
+   greeting, fixed-width shortcut tiles, and an AI sidebar that hogged a third
+   of the screen.
 
-  /* ============================================================
-     1) شريط التنقل (صف واحد)
-     ============================================================ */
-  .navigation-bar {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    height: 52px;
-    padding: 0 10px;
-    gap: 8px;
+   This file overrides all of that for viewports up to 600px (phones) and
+   tablet widths up to 900px. It is imported LAST in App.css so it wins the
+   cascade against the per-concern desktop files.
+
+   Design rules followed:
+   - Every tappable control is ≥44px on its smallest dimension.
+   - Spacing uses the safe-area insets so the UI clears notches/home bars.
+   - Layouts collapse to a single column; the AI sidebar becomes a
+     full-width bottom sheet, not a side drawer.
+   - No `-webkit-app-region: drag` (meaningless on Android) and no
+     window-control right-padding. */
+
+/* Only apply the mobile layout on actual phone/tablet widths. The Flutter
+   WebView is always narrow, so this always kicks in for the mobile build. */
+@media (max-width: 900px) {
+
+  /* ── Root / safe areas ───────────────────────────────────────────────── */
+  .browser-window {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
   }
 
-  .nav-arrows {
-    display: none;
-  }
-
-  .address-bar-form {
-    flex: 1 1 auto;
-    min-width: 0;
-    height: 38px;
-  }
-
-  .address-input {
-    min-width: 0;
-    font-size: 14px;
-  }
-
-  .address-ai-btn {
-    font-size: 0;
-    padding: 6px 8px;
-  }
-  .address-ai-btn i {
-    font-size: 14px;
-  }
-
-  .browser-tools {
-    flex: 0 0 auto;
+  /* ── Tab strip ──────────────────────────────────────────────────────── */
+  /* Drop the 140px reserved for desktop window controls; let tabs breathe. */
+  .top-tab-bar {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+    padding: 0 6px 0 4px !important;
+    height: 44px !important;
     gap: 2px;
   }
-  .tool-btn {
-    width: 36px;
-    height: 36px;
-    font-size: 15px;
-  }
-
-  /* ============================================================
-     2) التابات: بتصغر تلقائيًا مع كل تاب جديد + الـ + ورا آخر تاب
-     ============================================================ */
-  .top-tab-bar {
-    padding: 0 6px;
-  }
-
-  .tabs-container,
-  .tabs-container.compact {
-    flex: 1 1 auto !important;
-    min-width: 0;
-    gap: 3px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-  }
-  .tabs-container::-webkit-scrollbar {
-    display: none;
-  }
-
-  /* كل التابات بتتقاسم العرض المتاح وبتصغر كل ما تزيد */
-  .tab-item,
-  .tabs-container.compact .tab-item {
+  .top-tab-bar .tab-item {
     flex: 1 1 0 !important;
-    min-width: 30px;
-    max-width: 140px;
-    padding: 0 8px;
-    gap: 6px;
-    justify-content: flex-start;
-    position: relative;
+    min-width: 64px !important;   /* was 30px — unusable on touch */
+    max-width: 180px !important;
+    height: 36px;
+    padding: 0 10px !important;
+    border-radius: 10px;
+    margin: 4px 1px;
   }
-
-  /* التاب النشط أعرض شوية */
-  .tab-item.active,
-  .tabs-container.compact .tab-item.active {
-    flex: 1.6 1 0 !important;
-    max-width: 170px;
-    min-width: 64px;
-    padding: 0 8px;
-  }
-
-  /* التابات غير النشطة: من غير زرار إغلاق (بيظهر لما تفتحيها) */
-  .tab-item:not(.active) .close-tab-btn {
-    display: none;
-  }
-  .tab-item.active .close-tab-btn {
-    display: flex;
-    opacity: 1;
-    pointer-events: auto;
-    flex-shrink: 0;
-  }
-  .tabs-container.compact .tab-item.active .close-tab-btn {
-    position: static;
-    transform: none;
-  }
-
-  /* لما التابات تكتر (أكتر من 5): الأيقونة بس للتابات غير النشطة */
-  .tabs-container.compact .tab-item:not(.active) {
-    justify-content: center;
-    padding: 0;
-  }
-  .tabs-container.compact .tab-item:not(.active) .tab-title {
-    display: none;
-  }
-  .tabs-container.compact .tab-item.active .tab-title {
-    display: block;
-  }
-
-  /* الـ + بحجم ثابت، ورا آخر تاب، ويثبت يمين لو التابات كترت أوي */
-  .add-tab-btn {
-    position: sticky;
-    right: 0;
-    flex: 0 0 30px;
-    width: 30px;
-    height: 30px;
-    margin-bottom: 1px;
-    background: transparent;
-    z-index: 2;
-  }
-
-  /* ============================================================
-     3) الإعدادات: شاشة كاملة + سكرول سليم
-     ============================================================ */
-  .settings-backdrop {
-    padding: 0;
-    align-items: stretch;
-    justify-content: stretch;
-  }
-
-  .settings-modal {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    max-width: 100%;
-    height: 100%;
-    max-height: 100%;
-    border-radius: 0;
-    overflow: hidden;
-  }
-
-  /* القائمة تبقى شريط أفقي فوق */
-  .settings-sidebar {
-    flex: 0 0 auto;
-    width: 100%;
-    flex-direction: row;
-    align-items: center;
-    padding: 10px 12px;
-    border-right: none;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-  }
-  .settings-sidebar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .settings-brand {
-    display: none;
-  }
-
-  .settings-nav {
-    flex-direction: row;
-    gap: 8px;
-  }
-
-  .settings-nav-btn {
-    flex: 0 0 auto;
-    white-space: nowrap;
-    padding: 10px 14px;
+  .top-tab-bar .tab-item .tab-title {
     font-size: 13px;
+  }
+  .top-tab-bar .close-tab-btn {
+    width: 24px !important;
+    height: 24px !important;
+    font-size: 14px !important;
+    /* Always visible on touch — no hover on phones. */
+    opacity: 0.85 !important;
+  }
+  .top-tab-bar .add-tab,
+  .top-tab-bar .add-tab-badge {
+    min-width: 44px !important;
+    min-height: 40px !important;
+    font-size: 18px !important;
+    border-radius: 10px;
+  }
+
+  /* ── Navigation bar (back/forward/reload + address + tools) ─────────── */
+  .navigation-bar {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+    height: auto !important;
+    padding: 8px 8px 8px 4px !important;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .nav-arrows {
+    gap: 4px;
+  }
+  .nav-arrow-btn,
+  .tool-btn {
+    width: 44px !important;
+    height: 44px !important;
+    font-size: 18px !important;
     border-radius: 12px;
-  }
-
-  /* منطقة المحتوى: الهيدر ثابت والباقي يسكرول */
-  .settings-content {
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  .settings-content-header {
     flex: 0 0 auto;
-    padding: 14px 16px;
   }
-  .settings-content-header h2 {
-    font-size: 17px;
+  /* The address bar takes the remaining width and is tall enough to tap. */
+  .address-bar-form {
+    flex: 1 1 auto !important;
+    height: 44px !important;
+    min-width: 0;
+    border-radius: 14px;
+    padding: 0 10px 0 12px !important;
   }
-
-  .settings-scroll-area {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior: contain;
-    touch-action: pan-y;
-    padding: 18px 16px 110px; /* مساحة تحت علشان زرار الروبوت */
-  }
-
-  /* ============================================================
-     4) الإعدادات: مسافات مريحة
-     ============================================================ */
-  .settings-section {
-    gap: 14px;
-  }
-
-  .settings-group {
-    margin-bottom: 26px !important;
-  }
-  .settings-group:last-child {
-    margin-bottom: 0 !important;
-  }
-  .settings-group h4 {
+  .address-bar-form .address-lock {
     font-size: 15px;
-    font-weight: 700;
-    margin: 0 0 6px !important;
   }
-  .settings-hint {
-    margin: 0 0 14px !important;
-    line-height: 1.5;
+  .address-bar-form .address-input {
+    font-size: 16px !important;   /* ≥16px stops iOS/WebView auto-zoom */
+    height: 44px;
+  }
+  /* The "Ask AI" pill inside the address bar: keep it tappable but compact. */
+  .address-ai-btn {
+    padding: 8px 12px !important;
+    font-size: 13px !important;
+    border-radius: 10px;
+    height: 36px;
+    white-space: nowrap;
+  }
+  .address-ai-btn i { font-size: 14px; }
+
+  /* Tool cluster: 4 round buttons. On a narrow phone the address bar can be
+     crowded, so hide the downloads tool (it's reachable via the 3-dot menu
+     and Ctrl+J anyway) and keep bookmarks/history/settings. */
+  .browser-tools {
+    gap: 4px !important;
+  }
+  .browser-tools .tool-btn[aria-label*="Download"],
+  .browser-tools .tool-btn[title*="Download"] {
+    display: none;
   }
 
-  /* معاينة الثيم */
-  .settings-theme-preview {
-    height: 100px;
-    border-radius: 16px;
-    margin-bottom: 4px;
-  }
-
-  /* أزرار الخلفية */
-  .wallpaper-actions {
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 4px;
-  }
-  .settings-upload-btn {
-    padding: 12px 16px;
-    min-height: 46px;
-    border-radius: 12px;
-    font-size: 14px;
-  }
-  .settings-reset-btn {
-    padding: 12px 14px;
-    min-height: 46px;
-    border-radius: 12px;
-  }
-
-  /* شبكة الألوان */
-  .settings-swatches-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
-  }
-  .settings-swatch-card {
-    padding: 12px;
-    gap: 12px;
-    min-height: 54px;
+  /* Suggestions dropdown: full width, tall rows. */
+  .address-suggestions {
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    width: 100% !important;
+    max-width: 100% !important;
     border-radius: 14px;
   }
-  .settings-swatch-circle {
-    width: 30px;
-    height: 30px;
+  .suggestion-item {
+    min-height: 52px;
+    padding: 10px 14px !important;
   }
-  .settings-swatch-name {
-    font-size: 13px;
+  .suggestion-item .suggestion-title { font-size: 15px; }
+  .suggestion-item .suggestion-subtitle { font-size: 13px; }
+  .suggestion-item .suggestion-kind {
+    padding: 4px 10px;
+    font-size: 12px;
+    border-radius: 8px;
   }
 
-  /* الكروت */
-  .setting-card {
-    flex-wrap: wrap;
-    padding: 16px;
-    gap: 14px;
-    border-radius: 16px;
+  /* ── Loading bar ────────────────────────────────────────────────────── */
+  .load-progress { top: 88px; }
+
+  /* ── Browser body / content / webview host ───────────────────────────── */
+  .browser-body {
+    flex-direction: column !important;
   }
-  .setting-card-info {
-    flex: 1 1 100%;
+  .browser-content {
+    flex: 1 1 auto;
     min-width: 0;
-    gap: 14px;
   }
-  .setting-card strong {
-    font-size: 15px;
-    margin-bottom: 4px;
+  .webview-host,
+  .browser-webview {
+    height: 100%;
   }
-  .setting-card p {
-    font-size: 13px;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
+  /* The native placeholder div must not paint over the real (Flutter) webview;
+     it just reserves the rect for bounds measurement. */
+  .native-webview-placeholder {
+    background: var(--bg, #15171a);
+    pointer-events: none;
   }
 
-  /* أزرار وقوائم */
-  .settings-select,
-  .settings-btn-outline,
-  .settings-danger-btn {
-    min-height: 44px;
-    padding: 10px 16px;
-    font-size: 14px;
+  /* Error page: larger tap target for the retry button. */
+  .error-retry-btn {
+    height: 48px;
+    padding: 0 24px;
+    font-size: 16px;
     border-radius: 12px;
   }
 
-  .about-features-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
+  /* ── Home / new-tab page ─────────────────────────────────────────────── */
+  .main-content {
+    padding: 24px 20px 32px;
+    overflow-y: auto;
+  }
+  .greeting-section h1 {
+    font-size: clamp(28px, 7vw, 40px) !important;
+  }
+  .search-bar {
+    max-width: 100% !important;
+    height: 56px !important;
+    border-radius: 18px;
+    padding: 0 8px 0 8px !important;
+  }
+  .search-bar .sparkle-ai-btn {
+    width: 44px !important;
+    height: 44px !important;
+    border-radius: 14px;
+    flex: 0 0 auto;
+  }
+  .search-bar input {
+    font-size: 16px !important;   /* ≥16px to prevent focus zoom */
+    height: 56px;
+  }
+  .search-bar .submit-btn {
+    width: 48px !important;
+    height: 48px !important;
+    font-size: 18px;
+    border-radius: 16px;
+    flex: 0 0 auto;
+  }
+
+  /* Shortcuts grid: responsive columns instead of fixed 70px tiles. */
+  .shortcuts-grid {
+    max-width: 100% !important;
+    gap: 14px !important;
+    row-gap: 18px !important;
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)) !important;
+    display: grid;
+  }
+  .shortcut-item {
+    width: 100% !important;
+  }
+  .shortcut-icon {
+    width: 60px !important;
+    height: 60px !important;
+    border-radius: 18px;
+    font-size: 26px;
+  }
+  .shortcut-label {
+    font-size: 12px;
+  }
+  /* The add-shortcut modal: clamp width so it never overflows a 320px phone. */
+  .shortcut-modal {
+    width: min(340px, 92vw) !important;
+    border-radius: 18px;
+    padding: 20px;
+  }
+  .shortcut-modal input {
+    height: 48px;
+    font-size: 16px;
+  }
+  .shortcut-modal button {
+    height: 44px;
+    font-size: 15px;
+    border-radius: 10px;
+  }
+
+  /* ── AI sidebar → full-width bottom sheet on mobile ─────────────────── */
+  .ai-sidebar {
+    position: fixed !important;
+    top: auto !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 82vh !important;
+    max-height: 82vh;
+    border-radius: 18px 18px 0 0;
+    border-right: none;
+    border-left: none;
+    border-bottom: none;
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.4);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  /* The drag-to-resize handle is meaningless on touch; hide it. */
+  .ai-resize-handle {
+    display: none !important;
+  }
+  .ai-sidebar-header {
+    height: 56px;
+    padding: 0 14px;
+  }
+  .ai-sidebar-header .ai-clear-btn,
+  .ai-sidebar-header .ai-close-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 18px;
+  }
+  /* Chat / Notes / PDF tabs: bigger touch targets. */
+  .ai-section-tabs {
+    height: 48px;
+  }
+  .ai-section-tab {
+    font-size: 15px;
+    padding: 12px 8px;
+  }
+  /* Input card: taller, with safe-area bottom padding. */
+  .ai-input-card {
+    border-radius: 18px;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  .ai-input-row input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .ai-send-btn {
+    width: 44px !important;
+    height: 44px !important;
+  }
+  /* The mascot FAB: lift it above the home indicator. */
+  .ai-mascot-fab {
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 56px !important;
+    height: 56px !important;
+  }
+
+  /* Notes two-pane layout: stack vertically on phones. */
+  .ai-notes-split {
+    flex-direction: column !important;
+  }
+  .ai-notes-rail {
+    max-height: 240px;
+    border-right: none;
+    border-bottom: 1px solid var(--ai-border, rgba(15,23,42,0.1));
+  }
+
+  /* PDF dropzone / chips: comfortable tap targets. */
+  .ai-pdf-dropzone {
+    min-height: 88px;
+    border-radius: 16px;
+  }
+  .ai-pdf-chip,
+  .ai-pdf-chip-solid {
+    height: 44px;
+    padding: 0 16px;
+    font-size: 14px;
+    border-radius: 12px;
+  }
+  .ai-suggestion-chip {
+    height: 40px;
+    padding: 0 14px;
+    font-size: 13px;
+    border-radius: 999px;
+  }
+
+  /* ── Internal pages (settings / bookmarks / history / downloads) ───── */
+  /* These render in-tab; make them scrollable and roomy on a phone. */
+  .bookmarks-page,
+  .history-page,
+  .downloads-panel,
+  .settings-page {
+    padding: 16px;
+    overflow-y: auto;
+  }
+  .bookmarks-page input,
+  .history-page input,
+  .settings-page input,
+  .settings-page select {
+    height: 44px;
+    font-size: 16px;
+    border-radius: 10px;
+  }
+  .bookmarks-row,
+  .history-row {
+    min-height: 56px;
+    padding: 10px 12px;
+  }
+  .bookmarks-row button,
+  .history-row button {
+    width: 44px;
+    height: 44px;
+    font-size: 16px;
+  }
+  /* Settings: collapse the side-nav to a top row of tabs on phones. */
+  .settings-page {
+    flex-direction: column !important;
+  }
+  .settings-nav {
+    flex-direction: row !important;
+    width: 100% !important;
+    border-right: none;
+    border-bottom: 1px solid var(--chrome-border, rgba(15,23,42,0.08));
+    overflow-x: auto;
+  }
+  .settings-nav button {
+    min-height: 48px;
+    padding: 12px 16px;
+    white-space: nowrap;
+  }
+
+  /* ── More-menu dropdown ──────────────────────────────────────────────── */
+  .more-menu {
+    min-width: 200px;
+    border-radius: 14px;
+  }
+  .more-menu button {
+    min-height: 48px;
+    padding: 12px 16px;
+    font-size: 15px;
+  }
+
+  /* ── Customization panel ────────────────────────────────────────────── */
+  .customize-panel {
+    width: min(360px, 92vw);
+    border-radius: 18px;
+    padding: 16px;
+  }
+}
+
+/* Very narrow phones (≤380px): trim the tool cluster further so the address
+   bar keeps usable width. Hide the bookmarks star tool too — it's in the
+   3-dot menu and Ctrl+B. */
+@media (max-width: 380px) {
+  .browser-tools .tool-btn[aria-label*="Bookmark"],
+  .browser-tools .tool-btn[title*="Bookmark"] {
+    display: none;
+  }
+  .navigation-bar {
+    gap: 4px;
+  }
+  .address-ai-btn span,
+  .address-ai-btn .ai-label {
+    display: none;
+  }
+}
+
+/* Landscape phones: a bit more room for the address bar + tools, but keep
+   touch targets large. */
+@media (max-width: 900px) and (orientation: landscape) and (max-height: 480px) {
+  .ai-sidebar {
+    height: 100vh !important;
+    max-height: 100vh;
+    border-radius: 0;
+  }
+  .main-content {
+    padding: 16px 20px;
   }
 }

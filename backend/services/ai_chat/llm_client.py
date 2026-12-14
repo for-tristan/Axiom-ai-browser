@@ -8,7 +8,7 @@ from openai import OpenAI
 # بيقرا ملف .env ويحمّل NVIDIA_API_KEY، عشان الـ key ما يتكتبش جوه الكود
 load_dotenv()
 
-MODEL_NAME = "nvidia/nemotron-3-ultra-550b-a55b"
+MODEL_NAME = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
 # إعدادات الموديل ثابتة هنا في مكان واحد بدل ما تبقى parameters،
 # لأن كل الفريق هيستخدم نفس القيم ومفيش داعي حد يغيرها من برة.

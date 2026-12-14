@@ -9,7 +9,6 @@
      1. base.css        — tokens + reset + root layout (must come first)
      2. animations.css  — @keyframes referenced by the files below
      3. component files — tabs / navigation / webview / home / customize
-     4. dark-theme.css  — overrides last so it can win specificity ties
 
    Each component CSS file documents itself at the top. */
 
@@ -20,4 +19,6 @@
 @import "./styles/webview.css";
 @import "./styles/home.css";
 @import "./styles/customize.css";
-@import "./styles/dark-theme.css";
+/* Mobile-first overrides — imported LAST so it wins the cascade on phones.
+   No-op above 900px (the desktop/Electron layout is untouched there). */
+@import "./mobile.css";
