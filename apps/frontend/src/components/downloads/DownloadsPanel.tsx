@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { DownloadItem } from "../../hooks/useDownloads";
 import "./DownloadsPanel.css";
 
@@ -12,56 +12,75 @@ interface DownloadsPanelProps {
   onShowInFolder: (filePath: string) => void;
 }
 
+type FilterType = "all" | "downloading" | "completed" | "failed";
+
+interface PendingAction {
+  message: string;
+  action: () => void;
+}
+
 function fileIcon(fileName: string, mimeType?: string): string {
   const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
-  if (
-    mimeType?.startsWith("image/") ||
-    ["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp"].includes(ext)
-  )
+
+  if (mimeType?.startsWith("image/") ||
+    ["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp"].includes(ext))
     return "fa-solid fa-image";
-  if (mimeType?.startsWith("video/") || ["mp4", "webm", "avi", "mov", "mkv"].includes(ext))
+
+  if (mimeType?.startsWith("video/") ||
+    ["mp4", "webm", "avi", "mov", "mkv"].includes(ext))
     return "fa-solid fa-film";
-  if (mimeType?.startsWith("audio/") || ["mp3", "wav", "ogg", "flac", "m4a"].includes(ext))
+
+  if (mimeType?.startsWith("audio/") ||
+    ["mp3", "wav", "ogg", "flac", "m4a"].includes(ext))
     return "fa-solid fa-music";
-  if (["pdf"].includes(ext)) return "fa-solid fa-file-pdf";
-  if (["zip", "rar", "7z", "tar", "gz"].includes(ext)) return "fa-solid fa-file-zipper";
+
+  if (ext === "pdf") return "fa-solid fa-file-pdf";
+  if (["zip", "rar", "7z", "tar", "gz"].includes(ext))
+    return "fa-solid fa-file-zipper";
   if (["doc", "docx"].includes(ext)) return "fa-solid fa-file-word";
-  if (["xls", "xlsx", "csv"].includes(ext)) return "fa-solid fa-file-excel";
-  if (["ppt", "pptx"].includes(ext)) return "fa-solid fa-file-powerpoint";
-  if (["txt", "md", "rtf"].includes(ext)) return "fa-solid fa-file-lines";
-  if (
-    [
-      "js",
-      "ts",
-      "tsx",
-      "jsx",
-      "py",
-      "java",
-      "c",
-      "cpp",
-      "html",
-      "css",
-      "json",
-      "xml",
-    ].includes(ext)
-  )
+  if (["xls", "xlsx", "csv"].includes(ext))
+    return "fa-solid fa-file-excel";
+  if (["ppt", "pptx"].includes(ext))
+    return "fa-solid fa-file-powerpoint";
+  if (["txt", "md", "rtf"].includes(ext))
+    return "fa-solid fa-file-lines";
+
+  if (["js", "ts", "tsx", "jsx", "py", "java", "c", "cpp",
+    "html", "css", "json", "xml"].includes(ext))
     return "fa-solid fa-file-code";
+
   return "fa-solid fa-file";
 }
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0 B";
+
   const units = ["B", "KB", "MB", "GB", "TB"];
   const i = Math.floor(Math.log(bytes) / Math.log(1024));
+
   return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
 function formatTime(ts: number): string {
   const diff = Date.now() - ts;
+
   if (diff < 60_000) return "just now";
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+
   return new Date(ts).toLocaleDateString();
+}
+
+function isActive(state: string): boolean {
+  return state === "progressing" || state === "paused";
+}
+
+function isCompleted(state: string): boolean {
+  return state === "completed";
+}
+
+function isFailed(state: string): boolean {
+  return ["failed", "interrupted", "cancelled"].includes(state);
 }
 
 export function DownloadsPanel({
@@ -73,152 +92,413 @@ export function DownloadsPanel({
   onOpenFile,
   onShowInFolder,
 }: DownloadsPanelProps) {
-  const hasCompleted = useMemo(
-    () =>
-      downloads.some(
-        (d) => d.state === "completed" || d.state === "cancelled" || d.state === "interrupted"
-      ),
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState<FilterType>("all");
+
+  const [pendingAction, setPendingAction] =
+    useState<PendingAction | null>(null);
+
+  const [remainingSeconds, setRemainingSeconds] = useState(5);
+
+  const activeDownloads = useMemo(
+    () => downloads.filter((d) => isActive(d.state)),
     [downloads]
   );
+
+  const completedDownloads = useMemo(
+    () => downloads.filter((d) => isCompleted(d.state)),
+    [downloads]
+  );
+
+  const failedDownloads = useMemo(
+    () => downloads.filter((d) => isFailed(d.state)),
+    [downloads]
+  );
+
+  const filteredDownloads = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
+    return downloads.filter((d) => {
+      const matchesSearch = d.fileName.toLowerCase().includes(query);
+
+      const matchesFilter =
+        activeFilter === "all" ||
+        (activeFilter === "downloading" && isActive(d.state)) ||
+        (activeFilter === "completed" && isCompleted(d.state)) ||
+        (activeFilter === "failed" && isFailed(d.state));
+
+      return matchesSearch && matchesFilter;
+    });
+  }, [downloads, searchQuery, activeFilter]);
+
+  const filteredActive = filteredDownloads.filter(
+    (d) => isActive(d.state)
+  );
+
+  const filteredCompleted = filteredDownloads.filter(
+    (d) => isCompleted(d.state)
+  );
+
+  const filteredFailed = filteredDownloads.filter(
+    (d) => isFailed(d.state)
+  );
+
+  // Show confirmation snackbar before deleting.
+  const showDeleteSnackbar = (message: string, action: () => void) => {
+    setPendingAction({ message, action });
+    setRemainingSeconds(5);
+  };
+
+  // Cancel the pending deletion.
+  const undoDelete = () => {
+    setPendingAction(null);
+    setRemainingSeconds(5);
+  };
+
+  // Execute deletion after the countdown finishes.
+  useEffect(() => {
+    if (!pendingAction) return;
+
+    if (remainingSeconds <= 0) {
+      pendingAction.action();
+      setPendingAction(null);
+      setRemainingSeconds(5);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setRemainingSeconds((seconds) => seconds - 1);
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [pendingAction, remainingSeconds]);
+
+  const renderDownload = (d: DownloadItem) => {
+    const pct = d.totalBytes > 0
+      ? Math.min(100, (d.receivedBytes / d.totalBytes) * 100)
+      : 0;
+
+    const active = isActive(d.state);
+    const completed = isCompleted(d.state);
+    const failed = isFailed(d.state);
+
+    const statusClass = completed
+      ? "completed"
+      : failed
+        ? "failed"
+        : d.state;
+
+    return (
+      <div key={d.id} className={`download-row ${statusClass}`}>
+        <div className={`download-icon ${statusClass}`}>
+          <i className={fileIcon(d.fileName, d.mimeType)} />
+        </div>
+
+        <div className="download-info">
+          <div className="download-name-row">
+            <strong className="download-name" title={d.fileName}>
+              {d.fileName}
+            </strong>
+
+            <span className="download-size">
+              {formatBytes(d.receivedBytes)}
+              {d.totalBytes > 0 &&
+                ` / ${formatBytes(d.totalBytes)}`}
+            </span>
+          </div>
+
+          {active ? (
+            <>
+              <div className="download-meta">
+                <span className={`download-state ${statusClass}`}>
+                  {d.state === "paused" ? "Paused" : "Downloading"}
+                </span>
+
+                <span className="download-time">
+                  {Math.round(pct)}%
+                </span>
+              </div>
+
+              <div className="download-progress-bar">
+                <div
+                  className="download-progress-fill"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="download-meta">
+              <span className={`download-state ${statusClass}`}>
+                <i className={
+                  completed
+                    ? "fa-solid fa-circle-check"
+                    : "fa-solid fa-circle-xmark"
+                } />
+
+                {completed
+                  ? "Completed"
+                  : d.state === "cancelled"
+                    ? "Cancelled"
+                    : failed
+                      ? "Failed"
+                      : d.state}
+              </span>
+
+              {d.completedAt && (
+                <span className="download-time">
+                  {formatTime(d.completedAt)}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="download-actions">
+          {active ? (
+            <>
+              <button
+                type="button"
+                className="download-action-btn"
+                title={d.state === "paused" ? "Resume" : "Pause"}
+                onClick={() => onPause(d.id)}
+              >
+                <i className={
+                  d.state === "paused"
+                    ? "fa-solid fa-play"
+                    : "fa-solid fa-pause"
+                } />
+              </button>
+
+              <button
+                type="button"
+                className="download-action-btn danger"
+                title="Cancel"
+                onClick={() => onCancel(d.id)}
+              >
+                <i className="fa-solid fa-xmark" />
+              </button>
+            </>
+          ) : (
+            <>
+              {completed && d.savePath && (
+                <>
+                  <button
+                    type="button"
+                    className="download-action-btn"
+                    title="Open"
+                    onClick={() => onOpenFile(d.savePath!)}
+                  >
+                    <i className="fa-solid fa-folder-open" />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="download-action-btn"
+                    title="Show in folder"
+                    onClick={() => onShowInFolder(d.savePath!)}
+                  >
+                    <i className="fa-solid fa-folder" />
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                className="download-action-btn danger"
+                title="Remove from list"
+                onClick={() =>
+                  showDeleteSnackbar(
+                    `File will be removed: ${d.fileName}`,
+                    () => onRemove(d.id)
+                  )
+                }
+              >
+                <i className="fa-solid fa-trash-can" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderSection = (
+    title: string,
+    items: DownloadItem[]
+  ) => {
+    if (items.length === 0) return null;
+
+    return (
+      <section className="downloads-section">
+        <div className="downloads-section-header">
+          <h4>{title}</h4>
+          <span>
+            {items.length} {items.length === 1 ? "item" : "items"}
+          </span>
+        </div>
+
+        <div className="downloads-list">
+          {items.map(renderDownload)}
+        </div>
+      </section>
+    );
+  };
+
+  const filters: {
+    id: FilterType;
+    label: string;
+    count: number;
+  }[] = [
+    { id: "all", label: "All", count: downloads.length },
+    { id: "downloading", label: "Downloading", count: activeDownloads.length },
+    { id: "completed", label: "Completed", count: completedDownloads.length },
+    { id: "failed", label: "Failed", count: failedDownloads.length },
+  ];
+
+  const hasSearch = searchQuery.trim().length > 0;
 
   return (
     <div className="downloads-full-page">
       <div className="downloads-panel">
+
+        {/* Header */}
         <div className="downloads-header">
           <div className="downloads-title">
-            <i className="fa-solid fa-download"></i>
+            <i className="fa-solid fa-download" />
+
             <div>
-              <span className="internal-page-route">axiom://downloads</span>
+              <span className="internal-page-route">
+                axiom://downloads
+              </span>
+
               <h3>Downloads</h3>
+
               <span>
-                {downloads.length} item{downloads.length === 1 ? "" : "s"}
+                {downloads.length} files
               </span>
             </div>
           </div>
 
-          {hasCompleted && (
-            <button type="button" className="downloads-clear-btn" onClick={onClearCompleted}>
-              <i className="fa-solid fa-broom"></i> Clear completed
-            </button>
-          )}
+          <div className="downloads-header-actions">
+            {/* Search */}
+            <div className="downloads-search">
+              <i className="fa-solid fa-magnifying-glass" />
+
+              <input
+                type="text"
+                placeholder="Search downloads..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search downloads"
+              />
+
+              {searchQuery && (
+                <button
+                  type="button"
+                  title="Clear search"
+                  onClick={() => setSearchQuery("")}
+                >
+                  <i className="fa-solid fa-xmark" />
+                </button>
+              )}
+            </div>
+
+            {/* Clear completed */}
+            {completedDownloads.length > 0 && (
+              <button
+                type="button"
+                className="downloads-clear-btn"
+                onClick={() =>
+                  showDeleteSnackbar(
+                    "Completed downloads will be removed",
+                    onClearCompleted
+                  )
+                }
+              >
+                <i className="fa-solid fa-broom" />
+                Clear completed
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="downloads-list">
-          {downloads.length === 0 ? (
-            <div className="downloads-empty">
-              <i className="fa-solid fa-download"></i>
-              <p>No downloads yet</p>
-              <span>Files you download will appear here with live progress.</span>
-            </div>
-          ) : (
-            downloads.map((d) => {
-              const pct =
-                d.totalBytes > 0 ? Math.min(100, (d.receivedBytes / d.totalBytes) * 100) : 0;
-              const isActive = d.state === "progressing";
-              return (
-                <div key={d.id} className={`download-row ${d.state}`}>
-                  <div className="download-icon">
-                    <i className={fileIcon(d.fileName, d.mimeType)}></i>
-                  </div>
-                  <div className="download-info">
-                    <div className="download-name-row">
-                      <strong className="download-name" title={d.fileName}>
-                        {d.fileName}
-                      </strong>
-                      <span className="download-size">
-                        {formatBytes(d.receivedBytes)}
-                        {d.totalBytes > 0 && ` / ${formatBytes(d.totalBytes)}`}
-                      </span>
-                    </div>
-                    {isActive ? (
-                      <div className="download-progress-bar">
-                        <div
-                          className="download-progress-fill"
-                          style={{ width: `${pct}%` }}
-                        ></div>
-                      </div>
-                    ) : (
-                      <div className="download-meta">
-                        <span className={`download-state ${d.state}`}>
-                          {d.state === "completed" && (
-                            <i className="fa-solid fa-circle-check"></i>
-                          )}
-                          {d.state === "cancelled" && (
-                            <i className="fa-solid fa-circle-xmark"></i>
-                          )}
-                          {d.state === "interrupted" && (
-                            <i className="fa-solid fa-triangle-exclamation"></i>
-                          )}
-                          {d.state === "completed"
-                            ? "Completed"
-                            : d.state === "cancelled"
-                              ? "Cancelled"
-                              : "Interrupted"}
-                        </span>
-                        {d.completedAt && (
-                          <span className="download-time">{formatTime(d.completedAt)}</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  <div className="download-actions">
-                    {isActive ? (
-                      <>
-                        <button
-                          type="button"
-                          className="download-action-btn"
-                          title="Pause / Resume"
-                          onClick={() => onPause(d.id)}
-                        >
-                          <i className="fa-solid fa-pause"></i>
-                        </button>
-                        <button
-                          type="button"
-                          className="download-action-btn danger"
-                          title="Cancel"
-                          onClick={() => onCancel(d.id)}
-                        >
-                          <i className="fa-solid fa-xmark"></i>
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        {d.state === "completed" && d.savePath && (
-                          <>
-                            <button
-                              type="button"
-                              className="download-action-btn"
-                              title="Open"
-                              onClick={() => onOpenFile(d.savePath!)}
-                            >
-                              <i className="fa-solid fa-folder-open"></i>
-                            </button>
-                            <button
-                              type="button"
-                              className="download-action-btn"
-                              title="Show in folder"
-                              onClick={() => onShowInFolder(d.savePath!)}
-                            >
-                              <i className="fa-solid fa-folder"></i>
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          className="download-action-btn danger"
-                          title="Remove from list"
-                          onClick={() => onRemove(d.id)}
-                        >
-                          <i className="fa-solid fa-trash-can"></i>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
+        {/* Filters */}
+        <div className="downloads-filters">
+          {filters.map((filter) => (
+            <button
+              key={filter.id}
+              type="button"
+              className={`downloads-filter-btn ${
+                activeFilter === filter.id ? "active" : ""
+              }`}
+              onClick={() => setActiveFilter(filter.id)}
+            >
+              {filter.label}
+              <span>{filter.count}</span>
+            </button>
+          ))}
         </div>
+
+        {/* Downloads content */}
+        {downloads.length === 0 ? (
+          <div className="downloads-empty">
+            <i className="fa-solid fa-download" />
+            <p>No downloads yet</p>
+            <span>
+              Files you download will appear here with live progress.
+            </span>
+          </div>
+        ) : filteredDownloads.length === 0 ? (
+          <div className="downloads-empty">
+            <i className="fa-solid fa-magnifying-glass" />
+            <p>No matching downloads</p>
+            <span>
+              {hasSearch
+                ? "Try another file name or clear your search."
+                : "There are no downloads in this category."}
+            </span>
+          </div>
+        ) : (
+          <>
+            {(activeFilter === "all" ||
+              activeFilter === "downloading") &&
+              renderSection("Active Downloads", filteredActive)}
+
+            {(activeFilter === "all" ||
+              activeFilter === "completed") &&
+              renderSection("Completed Downloads", filteredCompleted)}
+
+            {(activeFilter === "all" ||
+              activeFilter === "failed") &&
+              renderSection("Failed Downloads", filteredFailed)}
+          </>
+        )}
+
+        {/* Undo Snackbar */}
+        {pendingAction && (
+          <div
+            className="downloads-snackbar"
+            role="status"
+            aria-live="polite"
+          >
+            <span className="snackbar-message">
+              <i className="fa-solid fa-trash-can" />
+              {pendingAction.message}
+            </span>
+
+            <button
+              type="button"
+              onClick={undoDelete}
+            >
+              Undo
+            </button>
+
+            <span className="snackbar-timer">
+              {remainingSeconds}s
+            </span>
+          </div>
+        )}
+
       </div>
     </div>
   );

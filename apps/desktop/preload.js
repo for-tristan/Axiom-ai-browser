@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // ── Window controls ────────────────────────────────────────────────
@@ -6,12 +6,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   maximize: () => ipcRenderer.send('window-maximize'),
   close: () => ipcRenderer.send('window-close'),
 
-  // ── Generic IPC (on/send/invoke) ───────────────────────────────────
+  // ── Generic IPC ────────────────────────────────────────────────────
   on: (channel, callback) => {
-    const subscription = (_event, ...args) => callback(...args);
-    ipcRenderer.on(channel, subscription);
-    return () => ipcRenderer.removeListener(channel, subscription);
+    const subscription = (_event, ...args) => callback(...args)
+
+    ipcRenderer.on(channel, subscription)
+
+    return () => {
+      ipcRenderer.removeListener(channel, subscription)
+    }
   },
+
   send: (channel, data) => ipcRenderer.send(channel, data),
   invoke: (channel, data) => ipcRenderer.invoke(channel, data),
 
@@ -19,38 +24,58 @@ contextBridge.exposeInMainWorld('electronAPI', {
   toggleDevTools: () => ipcRenderer.send('toggle-devtools'),
 
   // ── Address bar autocomplete ───────────────────────────────────────
-  getSearchSuggestions: (query) => ipcRenderer.invoke('search-suggestions', query),
+  getSearchSuggestions: (query) =>
+    ipcRenderer.invoke('search-suggestions', query),
 
   // ── Downloads ──────────────────────────────────────────────────────
   onDownloadUpdate: (callback) => {
-    const subscription = (_event, payload) => callback(payload);
-    ipcRenderer.on('download-update', subscription);
-    return () => ipcRenderer.removeListener('download-update', subscription);
+    const subscription = (_event, payload) => callback(payload)
+
+    ipcRenderer.on('download-update', subscription)
+
+    return () => {
+      ipcRenderer.removeListener('download-update', subscription)
+    }
   },
-  openFile: (filePath) => ipcRenderer.invoke('downloads:open', filePath),
-  showInFolder: (filePath) => ipcRenderer.invoke('downloads:show-in-folder', filePath),
-  pauseDownload: (id) => ipcRenderer.send('downloads:pause', id),
-  cancelDownload: (id) => ipcRenderer.send('downloads:cancel', id),
+
+  openFile: (filePath) =>
+    ipcRenderer.invoke('downloads:open', filePath),
+
+  showInFolder: (filePath) =>
+    ipcRenderer.invoke('downloads:show-in-folder', filePath),
+
+  pauseDownload: (id) =>
+    ipcRenderer.send('downloads:pause', id),
+
+  cancelDownload: (id) =>
+    ipcRenderer.send('downloads:cancel', id),
+
+  retryDownload: (id, url) =>
+    ipcRenderer.invoke('downloads:retry', { id, url }),
 
   // ── In-app PDF viewing ──────────────────────────────────────────────
-  // Read a local PDF file's bytes so the renderer can render it in-app and
-  // send the bytes to the backend for text extraction ( getPageContent for
-  // PDF tabs). Returns an ArrayBuffer.
-  readPdfBytes: (filePath) => ipcRenderer.invoke('pdf:read-bytes', filePath),
-  // Save bytes dropped onto the window (drag-and-drop) to a temp file and
-  // return its absolute path, so the renderer can open the dropped PDF in an
-  // in-app tab (file:// webview) the same way it opens a downloaded PDF.
-  saveDroppedPdf: (name, bytes) => ipcRenderer.invoke('pdf:save-dropped', name, bytes),
-});
+  readPdfBytes: (filePath) =>
+    ipcRenderer.invoke('pdf:read-bytes', filePath),
 
-// Keyboard shortcut for DevTools — listen at the window level so it
-// works even when focus is inside a webview. This runs in the renderer
-// process (the preload script), so it can intercept keys before the page.
-window.addEventListener('keydown', (e) => {
-  // F12 or Ctrl+Shift+I
-  if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'i'))) {
-    e.preventDefault();
-    e.stopPropagation();
-    ipcRenderer.send('toggle-devtools');
-  }
-}, true); // useCapture=true so we catch it before the page
+  saveDroppedPdf: (name, bytes) =>
+    ipcRenderer.invoke('pdf:save-dropped', name, bytes),
+})
+
+// ── DevTools keyboard shortcut ─────────────────────────────────────────
+
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (
+      e.key === 'F12' ||
+      (e.ctrlKey &&
+        e.shiftKey &&
+        (e.key === 'I' || e.key === 'i'))
+    ) {
+      e.preventDefault()
+      e.stopPropagation()
+      ipcRenderer.send('toggle-devtools')
+    }
+  },
+  true
+)
