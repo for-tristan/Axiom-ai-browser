@@ -3,13 +3,10 @@ import 'package:flutter/material.dart';
 import 'theme.dart';
 import 'common.dart';
 import 'main_menu_sheet.dart';
-import 'bookmarks_page.dart';
-import 'history_page.dart';
-import 'downloads_page.dart';
-import 'settings_page.dart';
-import 'browser_page.dart';
+import 'tabs_manager.dart';
 import 'data.dart';
 import 'store.dart';
+import 'site_icon.dart';
 
 String _domainForUrl(String url) {
   final clean = url.replaceFirst(RegExp(r'^https?://'), '');
@@ -35,8 +32,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openUrl(String input) {
-    Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => BrowserPage(address: input)));
+    TabRouter.openWeb(context, input);
+  }
+
+  void _openHistoryPage() {
+    TabRouter.openPage(context, TabKind.history);
   }
 
   void _toggleBookmark() {
@@ -86,6 +86,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _snack(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
     );
@@ -100,28 +101,12 @@ class _HomePageState extends State<HomePage> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => MainMenuSheet(
-        onNewTab: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => const BrowserPage(address: 'browser://newtab'),
-          ),
-        ),
-        onPrivateTab: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => const BrowserPage(address: 'browser://private'),
-          ),
-        ),
-        onBookmarks: () =>
-            Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const BookmarksPage())),
-        onHistory: () =>
-            Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const HistoryPage())),
-        onDownloads: () =>
-            Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const DownloadsPage())),
-        onSettings: () =>
-            Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const SettingsPage())),
+        onNewTab: () => TabRouter.openWeb(context, 'browser://newtab'),
+        onPrivateTab: () => TabRouter.openWeb(context, 'browser://private'),
+        onBookmarks: () => TabRouter.openPage(context, TabKind.bookmarks),
+        onHistory: () => TabRouter.openPage(context, TabKind.history),
+        onDownloads: () => TabRouter.openPage(context, TabKind.downloads),
+        onSettings: () => TabRouter.openPage(context, TabKind.settings),
         onClearData: _clearData,
       ),
     );
@@ -169,6 +154,30 @@ class _HomePageState extends State<HomePage> {
     _snack('Shortcut added');
   }
 
+  Future<void> _editShortcut(Shortcut shortcut) async {
+    final result = await showDialog<_ShortcutDraft>(
+      context: context,
+      builder: (context) => AddShortcutDialog(
+        initialTitle: shortcut.title,
+        initialUrl: shortcut.url,
+        dialogTitle: 'Edit Shortcut',
+        confirmLabel: 'Save',
+      ),
+    );
+    if (result == null) return;
+    await AppStore.instance.updateShortcut(
+      shortcut.id,
+      title: result.title,
+      url: result.url,
+    );
+    _snack('Shortcut updated');
+  }
+
+  Future<void> _deleteShortcut(Shortcut shortcut) async {
+    await AppStore.instance.deleteShortcut(shortcut.id);
+    _snack('Shortcut deleted');
+  }
+
   void _showAi() {
     showModalBottomSheet(
       context: context,
@@ -205,7 +214,7 @@ class _HomePageState extends State<HomePage> {
               onSearch: _openAddress,
               onBookmark: _toggleBookmark,
               bookmarked:
-                  _isWebUrl(_address.text.trim()) &&
+              _isWebUrl(_address.text.trim()) &&
                   AppStore.instance.bookmarkByUrl(_address.text.trim()) != null,
               onMenu: _showMenu,
               onAi: _showAi,
@@ -226,11 +235,22 @@ class _HomePageState extends State<HomePage> {
                         const SizedBox(height: BSpace.xl),
                         _SearchBar(onSubmit: (value) => _openAddress(value)),
                         const SizedBox(height: BSpace.xl),
-                        _QuickAccess(onOpen: _openUrl, onAdd: _addShortcut),
+                        _QuickAccess(
+                          onOpen: _openUrl,
+                          onAdd: _addShortcut,
+                          onEdit: _editShortcut,
+                          onDelete: _deleteShortcut,
+                        ),
                         const SizedBox(height: BSpace.xl),
-                        _ContinueBrowsing(onOpen: _openUrl),
+                        _ContinueBrowsing(
+                          onOpen: _openUrl,
+                          onSeeAll: _openHistoryPage,
+                        ),
                         const SizedBox(height: BSpace.xl),
-                        _RecentActivity(onOpen: _openUrl),
+                        _RecentActivity(
+                          onOpen: _openUrl,
+                          onSeeAll: _openHistoryPage,
+                        ),
                         const SizedBox(height: BSpace.xl + BSpace.sm),
                       ],
                     ),
@@ -242,9 +262,7 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
       bottomNavigationBar: BrowserBottomBar(
-        onBookmarks: () =>
-            Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const BookmarksPage())),
+        onBookmarks: () => TabRouter.openPage(context, TabKind.bookmarks),
         onMenu: _showMenu,
         onRefresh: () {
           ScaffoldMessenger.of(context)
@@ -366,10 +384,69 @@ class _SearchBarState extends State<_SearchBar> {
 }
 
 class _QuickAccess extends StatelessWidget {
-  const _QuickAccess({required this.onOpen, required this.onAdd});
+  const _QuickAccess({
+    required this.onOpen,
+    required this.onAdd,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   final ValueChanged<String> onOpen;
   final VoidCallback onAdd;
+  final ValueChanged<Shortcut> onEdit;
+  final ValueChanged<Shortcut> onDelete;
+
+  Future<void> _showShortcutMenu(
+      BuildContext tileContext,
+      Shortcut shortcut,
+      ) async {
+    final box = tileContext.findRenderObject() as RenderBox;
+    final overlay =
+    Overlay.of(tileContext).context.findRenderObject() as RenderBox;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final position = RelativeRect.fromRect(
+      topLeft & box.size,
+      Offset.zero & overlay.size,
+    );
+
+    final choice = await showMenu<String>(
+      context: tileContext,
+      position: position,
+      color: BColors.surfaceContainer,
+      items: [
+        PopupMenuItem<String>(
+          value: 'edit',
+          child: Row(
+            children: [
+              const Icon(Icons.edit, size: 18, color: BColors.onSurfaceVariant),
+              const SizedBox(width: BSpace.sm),
+              Text('Edit', style: BTypography.bodySmall()),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'delete',
+          child: Row(
+            children: [
+              const Icon(
+                Icons.delete_outline,
+                size: 18,
+                color: BColors.onSurfaceVariant,
+              ),
+              const SizedBox(width: BSpace.sm),
+              Text('Delete', style: BTypography.bodySmall()),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (choice == 'edit') {
+      onEdit(shortcut);
+    } else if (choice == 'delete') {
+      onDelete(shortcut);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -394,9 +471,12 @@ class _QuickAccess extends StatelessWidget {
               _QuickTile(
                 icon: _iconForShortcut(shortcut.icon),
                 label: shortcut.title,
+                url: shortcut.url,
                 color: _colorForShortcut(shortcut.url),
                 backgroundColor: BColors.surfaceContainer,
                 onTap: () => onOpen(shortcut.url),
+                onLongPress: (tileContext) =>
+                    _showShortcutMenu(tileContext, shortcut),
               ),
             _QuickTile(
               icon: Icons.add,
@@ -440,21 +520,26 @@ class _QuickTile extends StatelessWidget {
     required this.label,
     required this.color,
     required this.backgroundColor,
+    this.url,
     this.dashed = false,
     this.onTap,
+    this.onLongPress,
   });
 
   final IconData icon;
   final String label;
   final Color color;
   final Color backgroundColor;
+  final String? url;
   final bool dashed;
   final VoidCallback? onTap;
+  final void Function(BuildContext context)? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress == null ? null : () => onLongPress!(context),
       borderRadius: BRadius.md,
       child: Container(
         decoration: BoxDecoration(
@@ -465,21 +550,31 @@ class _QuickTile extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: dashed ? null : BColors.surface,
-                border: dashed
-                    ? null
-                    : Border.all(color: BColors.outlineSubtle),
-                borderRadius: BorderRadius.circular(10),
+            if (dashed || url == null)
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: dashed ? null : BColors.surface,
+                  border: dashed
+                      ? null
+                      : Border.all(color: BColors.outlineSubtle),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 22, color: color),
+              )
+            else
+              SiteIcon(
+                url: url!,
+                fallbackIcon: icon,
+                fallbackColor: color,
+                size: 40,
               ),
-              child: Icon(icon, size: 22, color: color),
-            ),
             const SizedBox(height: BSpace.sm),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: BTypography.labelSmall(color: BColors.onSurface),
             ),
           ],
@@ -489,10 +584,43 @@ class _QuickTile extends StatelessWidget {
   }
 }
 
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, required this.onSeeAll});
+
+  final String title;
+  final VoidCallback onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Text(
+          title,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+        ),
+        const Spacer(),
+        InkWell(
+          onTap: onSeeAll,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.all(BSpace.xs),
+            child: Icon(
+              Icons.arrow_forward,
+              size: 18,
+              color: BColors.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _ContinueBrowsing extends StatelessWidget {
-  const _ContinueBrowsing({required this.onOpen});
+  const _ContinueBrowsing({required this.onOpen, required this.onSeeAll});
 
   final ValueChanged<String> onOpen;
+  final VoidCallback onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -500,20 +628,7 @@ class _ContinueBrowsing extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Text(
-              'Continue Browsing',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-            ),
-            const Spacer(),
-            Icon(
-              Icons.arrow_forward,
-              size: 18,
-              color: BColors.onSurfaceVariant,
-            ),
-          ],
-        ),
+        _SectionHeader(title: 'Continue Browsing', onSeeAll: onSeeAll),
         const SizedBox(height: BSpace.sm),
         if (recent.isEmpty)
           Container(
@@ -579,21 +694,23 @@ class _BrowseRowCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: card.color.withValues(alpha: 30),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(card.icon, size: 22, color: card.color),
+            SiteIcon(
+              url: card.url,
+              fallbackIcon: card.icon,
+              fallbackColor: card.color,
+              size: 40,
             ),
             const SizedBox(width: BSpace.sm),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(card.title, style: BTypography.bodySmall()),
+                  Text(
+                    card.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: BTypography.bodySmall(),
+                  ),
                   const SizedBox(height: 2),
                   Text(card.domain, style: BTypography.bodySmallMuted()),
                 ],
@@ -612,9 +729,10 @@ class _BrowseRowCard extends StatelessWidget {
 }
 
 class _RecentActivity extends StatelessWidget {
-  const _RecentActivity({required this.onOpen});
+  const _RecentActivity({required this.onOpen, required this.onSeeAll});
 
   final ValueChanged<String> onOpen;
+  final VoidCallback onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -622,20 +740,7 @@ class _RecentActivity extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Text(
-              'Recent Activity',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-            ),
-            const Spacer(),
-            Icon(
-              Icons.arrow_forward,
-              size: 18,
-              color: BColors.onSurfaceVariant,
-            ),
-          ],
-        ),
+        _SectionHeader(title: 'Recent Activity', onSeeAll: onSeeAll),
         const SizedBox(height: BSpace.sm),
         Container(
           decoration: BoxDecoration(
@@ -645,24 +750,25 @@ class _RecentActivity extends StatelessWidget {
           ),
           child: recent.isEmpty
               ? Padding(
-                  padding: const EdgeInsets.all(BSpace.md),
-                  child: Text(
-                    'No recent activity. Pages you visit will appear here.',
-                    style: BTypography.bodySmallMuted(),
-                  ),
-                )
+            padding: const EdgeInsets.all(BSpace.md),
+            child: Text(
+              'No recent activity. Pages you visit will appear here.',
+              style: BTypography.bodySmallMuted(),
+            ),
+          )
               : Column(
-                  children: [
-                    for (final entry in recent)
-                      _ActivityRow(
-                        entry.title,
-                        _relativeTime(entry.timestamp),
-                        historyIcon(entry.icon),
-                        bookmarkColor(_domainForUrl(entry.url)),
-                        () => onOpen(entry.url),
-                      ),
-                  ],
+            children: [
+              for (final entry in recent)
+                _ActivityRow(
+                  entry.title,
+                  _relativeTime(entry.timestamp),
+                  historyIcon(entry.icon),
+                  bookmarkColor(_domainForUrl(entry.url)),
+                  entry.url,
+                      () => onOpen(entry.url),
                 ),
+            ],
+          ),
         ),
       ],
     );
@@ -686,17 +792,19 @@ class _RecentActivity extends StatelessWidget {
 
 class _ActivityRow extends StatelessWidget {
   const _ActivityRow(
-    this.title,
-    this.subtitle,
-    this.icon,
-    this.color,
-    this.onTap,
-  );
+      this.title,
+      this.subtitle,
+      this.icon,
+      this.color,
+      this.url,
+      this.onTap,
+      );
 
   final String title;
   final String subtitle;
   final IconData icon;
   final Color color;
+  final String url;
   final VoidCallback onTap;
 
   @override
@@ -711,21 +819,24 @@ class _ActivityRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 25),
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Icon(icon, size: 18, color: color),
+            SiteIcon(
+              url: url,
+              fallbackIcon: icon,
+              fallbackColor: color,
+              size: 32,
+              radius: 9,
             ),
             const SizedBox(width: BSpace.sm),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: BTypography.bodySmall()),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: BTypography.bodySmall(),
+                  ),
                   const SizedBox(height: 2),
                   Text(subtitle, style: BTypography.bodySmallMuted()),
                 ],
@@ -745,15 +856,30 @@ class _ShortcutDraft {
 }
 
 class AddShortcutDialog extends StatefulWidget {
-  const AddShortcutDialog({super.key});
+  const AddShortcutDialog({
+    super.key,
+    this.initialTitle = '',
+    this.initialUrl = '',
+    this.dialogTitle = 'Add Shortcut',
+    this.confirmLabel = 'Add',
+  });
+
+  final String initialTitle;
+  final String initialUrl;
+  final String dialogTitle;
+  final String confirmLabel;
 
   @override
   State<AddShortcutDialog> createState() => _AddShortcutDialogState();
 }
 
 class _AddShortcutDialogState extends State<AddShortcutDialog> {
-  final _title = TextEditingController();
-  final _url = TextEditingController();
+  late final TextEditingController _title = TextEditingController(
+    text: widget.initialTitle,
+  );
+  late final TextEditingController _url = TextEditingController(
+    text: widget.initialUrl,
+  );
 
   @override
   void dispose() {
@@ -772,7 +898,7 @@ class _AddShortcutDialogState extends State<AddShortcutDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Add Shortcut'),
+      title: Text(widget.dialogTitle),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -795,7 +921,7 @@ class _AddShortcutDialogState extends State<AddShortcutDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('Add')),
+        FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
       ],
     );
   }

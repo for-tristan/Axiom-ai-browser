@@ -27,20 +27,22 @@ class AppStore extends ChangeNotifier {
   static const _bookmarksKey = 'axiom.bookmarks.v1';
   static const _historyKey = 'axiom.history.v1';
   static const _downloadsKey = 'axiom.downloads.v1';
+  // Old key: only custom shortcuts. Kept for migration.
   static const _shortcutsKey = 'axiom.shortcuts.v1';
+  // New key: ALL shortcuts (defaults + custom), so any of them can be edited/deleted.
+  static const _allShortcutsKey = 'axiom.shortcuts.v2';
 
   List<Bookmark> _bookmarks = <Bookmark>[];
   List<HistoryEntry> _history = <HistoryEntry>[];
   List<Download> _downloads = <Download>[];
-  List<Shortcut> _customShortcuts = <Shortcut>[];
+  List<Shortcut> _shortcuts = List<Shortcut>.of(_defaultShortcuts);
 
   bool _loaded = false;
 
   List<Bookmark> get bookmarks => List.unmodifiable(_bookmarks);
   List<HistoryEntry> get history => List.unmodifiable(_history);
   List<Download> get downloads => List.unmodifiable(_downloads);
-  List<Shortcut> get shortcuts =>
-      List.unmodifiable([..._defaultShortcuts, ..._customShortcuts]);
+  List<Shortcut> get shortcuts => List.unmodifiable(_shortcuts);
 
   bool get loaded => _loaded;
 
@@ -49,7 +51,16 @@ class AppStore extends ChangeNotifier {
     _bookmarks = _decodeBookmarks(prefs.getString(_bookmarksKey));
     _history = _decodeHistory(prefs.getString(_historyKey));
     _downloads = _decodeDownloads(prefs.getString(_downloadsKey));
-    _customShortcuts = _decodeShortcuts(prefs.getString(_shortcutsKey));
+
+    final storedAll = prefs.getString(_allShortcutsKey);
+    if (storedAll != null) {
+      _shortcuts = _decodeShortcuts(storedAll);
+    } else {
+      _shortcuts = [
+        ..._defaultShortcuts,
+        ..._decodeShortcuts(prefs.getString(_shortcutsKey)),
+      ];
+    }
     _loaded = true;
     notifyListeners();
   }
@@ -69,8 +80,8 @@ class AppStore extends ChangeNotifier {
       jsonEncode(_downloads.map((d) => d.toJson()).toList()),
     );
     await prefs.setString(
-      _shortcutsKey,
-      jsonEncode(_customShortcuts.map((s) => s.toJson()).toList()),
+      _allShortcutsKey,
+      jsonEncode(_shortcuts.map((s) => s.toJson()).toList()),
     );
     notifyListeners();
   }
@@ -144,6 +155,14 @@ class AppStore extends ChangeNotifier {
     await _save();
   }
 
+  /// Removes EVERY visit of the given URLs (the History page groups visits
+  /// by URL, so deleting a row must delete all of its visits).
+  Future<void> deleteHistoryByUrls(Iterable<String> urls) async {
+    final urlsToDelete = urls.toSet();
+    _history.removeWhere((entry) => urlsToDelete.contains(entry.url));
+    await _save();
+  }
+
   Future<void> clearHistory() async {
     _history = <HistoryEntry>[];
     await _save();
@@ -176,13 +195,35 @@ class AppStore extends ChangeNotifier {
   // --------------------------------------------------------------- shortcuts
 
   Future<void> addShortcut(Shortcut shortcut) async {
-    _customShortcuts.removeWhere((s) => s.url == shortcut.url);
-    _customShortcuts.insert(0, shortcut);
+    _shortcuts.removeWhere((s) => s.url == shortcut.url);
+    _shortcuts.add(shortcut);
+    await _save();
+  }
+
+  Future<void> updateShortcut(
+      String id, {
+        required String title,
+        required String url,
+      }) async {
+    final index = _shortcuts.indexWhere((s) => s.id == id);
+    if (index < 0) return;
+    final old = _shortcuts[index];
+    _shortcuts[index] = Shortcut(
+      id: old.id,
+      title: title,
+      url: url,
+      icon: old.icon,
+    );
+    await _save();
+  }
+
+  Future<void> deleteShortcut(String id) async {
+    _shortcuts.removeWhere((s) => s.id == id);
     await _save();
   }
 
   Future<void> clearShortcuts() async {
-    _customShortcuts = <Shortcut>[];
+    _shortcuts = List<Shortcut>.of(_defaultShortcuts);
     await _save();
   }
 

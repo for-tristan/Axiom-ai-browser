@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'home_page.dart';
 import 'store.dart';
+import 'tabs_manager.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -19,6 +20,7 @@ class BrowserApp extends StatelessWidget {
       title: 'Browser',
       debugShowCheckedModeBanner: false,
       theme: browserTheme(),
+      navigatorObservers: [TabsObserver()],
       home: const HomePage(),
     );
   }

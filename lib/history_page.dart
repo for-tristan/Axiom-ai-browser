@@ -4,7 +4,8 @@ import 'theme.dart';
 import 'common.dart';
 import 'data.dart';
 import 'store.dart';
-import 'browser_page.dart';
+import 'tabs_manager.dart';
+import 'site_icon.dart';
 
 class HistoryPage extends StatefulWidget {
   const HistoryPage({super.key});
@@ -34,15 +35,15 @@ class _HistoryPageState extends State<HistoryPage> {
         'Today' => entry.range == 'today',
         'Yesterday' => entry.range == 'yesterday',
         'Last 7 Days' =>
-          entry.range == 'today' ||
-              entry.range == 'yesterday' ||
-              entry.range == 'week',
+        entry.range == 'today' ||
+            entry.range == 'yesterday' ||
+            entry.range == 'week',
         _ => false,
       };
       final queryMatch =
           q.isEmpty ||
-          entry.title.toLowerCase().contains(q) ||
-          entry.url.toLowerCase().contains(q);
+              entry.title.toLowerCase().contains(q) ||
+              entry.url.toLowerCase().contains(q);
       return rangeMatch && queryMatch;
     }).toList();
   }
@@ -55,15 +56,25 @@ class _HistoryPageState extends State<HistoryPage> {
     return map.entries.map((e) => _HistoryGroup(e.key, e.value)).toList();
   }
 
-  void _deleteSelected() {
-    setState(() {
-      _entries.removeWhere((e) => _selected.contains(e.id));
-      _selected.clear();
-    });
+  // The list shown on screen is aggregated by URL (entry.id == entry.url),
+  // so deleting must remove every stored visit of those URLs from the store.
+  Future<void> _deleteSelected() async {
+    final urls = _selected.toList();
+    await AppStore.instance.deleteHistoryByUrls(urls);
+    if (!mounted) return;
+    setState(() => _selected.clear());
     _snack('History entries deleted');
   }
 
+  Future<void> _removeOne(HistoryEntry entry) async {
+    await AppStore.instance.deleteHistoryByUrls([entry.url]);
+    if (!mounted) return;
+    setState(() => _selected.remove(entry.id));
+    _snack('Removed from history');
+  }
+
   void _snack(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
     );
@@ -81,9 +92,7 @@ class _HistoryPageState extends State<HistoryPage> {
       _snack('This history entry is not a web page');
       return;
     }
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => BrowserPage(address: entry.url)));
+    TabRouter.openWeb(context, entry.url);
   }
 
   Future<void> _clearData() async {
@@ -94,17 +103,17 @@ class _HistoryPageState extends State<HistoryPage> {
     if (range == null) return;
     final ids = AppStore.instance.history
         .where((entry) {
-          return switch (range) {
-            'Today' => entry.range == 'today',
-            'Today & Yesterday' =>
-              entry.range == 'today' || entry.range == 'yesterday',
-            'Last 7 Days' =>
-              entry.range == 'today' ||
-                  entry.range == 'yesterday' ||
-                  entry.range == 'week',
-            _ => true,
-          };
-        })
+      return switch (range) {
+        'Today' => entry.range == 'today',
+        'Today & Yesterday' =>
+        entry.range == 'today' || entry.range == 'yesterday',
+        'Last 7 Days' =>
+        entry.range == 'today' ||
+            entry.range == 'yesterday' ||
+            entry.range == 'week',
+        _ => true,
+      };
+    })
         .map((entry) => entry.id)
         .toList();
     await AppStore.instance.deleteHistory(ids);
@@ -206,7 +215,6 @@ class _HistoryPageState extends State<HistoryPage> {
                         padding: const EdgeInsets.only(bottom: BSpace.sm),
                         child: BulkActionBar(
                           count: _selected.length,
-                          onMove: () {},
                           onDelete: _deleteSelected,
                           onClose: () => setState(_selected.clear),
                         ),
@@ -246,8 +254,11 @@ class _HistoryPageState extends State<HistoryPage> {
                           _HistoryRow(
                             entry: entry,
                             selected: _selected.contains(entry.id),
-                            onTap: () => _openHistory(entry),
+                            onTap: () => _selected.isNotEmpty
+                                ? _toggleSelect(entry)
+                                : _openHistory(entry),
                             onLongPress: () => _toggleSelect(entry),
+                            onRemove: () => _removeOne(entry),
                           ),
                       ],
                     const SizedBox(height: BSpace.xl),
@@ -325,12 +336,14 @@ class _HistoryRow extends StatelessWidget {
     required this.entry,
     required this.selected,
     required this.onTap,
+    required this.onRemove,
     this.onLongPress,
   });
 
   final HistoryEntry entry;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onRemove;
   final VoidCallback? onLongPress;
 
   @override
@@ -347,18 +360,12 @@ class _HistoryRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: BColors.surfaceContainer,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Icon(
-                historyIcon(entry.icon),
-                size: 20,
-                color: BColors.primary70,
-              ),
+            SiteIcon(
+              url: entry.url,
+              fallbackIcon: historyIcon(entry.icon),
+              fallbackColor: BColors.primary70,
+              size: 38,
+              radius: 9,
             ),
             const SizedBox(width: BSpace.sm),
             Expanded(
@@ -390,9 +397,47 @@ class _HistoryRow extends StatelessWidget {
               ),
             ),
             if (selected)
-              const Icon(Icons.check_circle, size: 20, color: BColors.primary)
+              const Padding(
+                padding: EdgeInsets.all(BSpace.sm),
+                child: Icon(
+                  Icons.check_circle,
+                  size: 20,
+                  color: BColors.primary,
+                ),
+              )
             else
-              Icon(Icons.more_vert, size: 18, color: BColors.onSurfaceVariant),
+              PopupMenuButton<String>(
+                tooltip: 'More options',
+                padding: EdgeInsets.zero,
+                color: BColors.surfaceContainer,
+                icon: Icon(
+                  Icons.more_vert,
+                  size: 18,
+                  color: BColors.onSurfaceVariant,
+                ),
+                onSelected: (value) {
+                  if (value == 'remove') onRemove();
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem<String>(
+                    value: 'remove',
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.delete_outline,
+                          size: 18,
+                          color: BColors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: BSpace.sm),
+                        Text(
+                          'Remove from history',
+                          style: BTypography.bodySmall(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
           ],
         ),
       ),

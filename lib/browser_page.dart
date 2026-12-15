@@ -3,21 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
-import 'bookmarks_page.dart';
 import 'common.dart';
 import 'data.dart';
 import 'download_manager.dart';
-import 'downloads_page.dart';
-import 'history_page.dart';
 import 'main_menu_sheet.dart';
-import 'settings_page.dart';
 import 'store.dart';
+import 'tabs_manager.dart';
 import 'theme.dart';
 
 class BrowserPage extends StatefulWidget {
-  const BrowserPage({super.key, required this.address});
+  const BrowserPage({super.key, required this.address, this.tabId});
 
   final String address;
+
+  /// Id of the tab this page belongs to (used to keep the tab list in sync).
+  final String? tabId;
 
   @override
   State<BrowserPage> createState() => _BrowserPageState();
@@ -61,6 +61,7 @@ class _BrowserPageState extends State<BrowserPage> {
       _address.text = url;
       _loading = true;
     });
+    TabsManager.instance.update(widget.tabId, url: url);
     FocusScope.of(context).unfocus();
     _controller?.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
   }
@@ -71,6 +72,7 @@ class _BrowserPageState extends State<BrowserPage> {
     final existing = AppStore.instance.bookmarkByUrl(_url);
     if (existing != null) {
       await AppStore.instance.deleteBookmarks([existing.id]);
+      if (!mounted) return;
       setState(() => _bookmarked = false);
       _snack('Bookmark removed');
       return;
@@ -86,6 +88,7 @@ class _BrowserPageState extends State<BrowserPage> {
       icon: 'auto_awesome',
     );
     await AppStore.instance.addBookmark(bookmark);
+    if (!mounted) return;
     setState(() => _bookmarked = true);
     _snack('Bookmark added');
   }
@@ -109,84 +112,129 @@ class _BrowserPageState extends State<BrowserPage> {
       );
     }
 
-    return Scaffold(
-      backgroundColor: BColors.surface,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            BrowserTopBar(
-              address: _url,
-              onBack: () => _goBack(context),
-              onMenu: _showMenu,
-              onBookmark: _toggleBookmark,
-              bookmarked: _bookmarked,
-              addressController: _address,
-              onAddressSubmitted: (_) => _open(),
-            ),
-            if (_loading) const LinearProgressIndicator(minHeight: 2),
-            Expanded(
-              child: InAppWebView(
-                initialUrlRequest: URLRequest(url: WebUri(_url)),
-                initialSettings: InAppWebViewSettings(
-                  useOnDownloadStart: true,
-                  mediaPlaybackRequiresUserGesture: false,
-                  supportMultipleWindows: false,
-                  isInspectable: false,
-                ),
-                onWebViewCreated: (controller) {
-                  _controller = controller;
-                },
-                onLoadStart: (controller, url) {
-                  final value = url?.toString();
-                  if (value == null) return;
-                  setState(() {
-                    _url = value;
-                    _address.text = value;
-                    _loading = true;
-                  });
-                },
-                onLoadStop: (controller, url) async {
-                  final value = url?.toString() ?? _url;
-                  final title = await controller.getTitle() ?? '';
-                  final safeTitle = title.trim().isEmpty
-                      ? _fallbackTitle(value)
-                      : title.trim();
-                  if (!_isWebUrl(value)) {
-                    if (mounted) setState(() => _loading = false);
-                    return;
-                  }
-                  setState(() {
-                    _url = value;
-                    _address.text = value;
-                    _title = safeTitle;
-                    _bookmarked = AppStore.instance.isBookmarked(value);
-                    _loading = false;
-                  });
-                  await AppStore.instance.recordHistory(safeTitle, value);
-                },
-                onDownloadStartRequest: (controller, request) {
-                  unawaited(DownloadManager.instance.start(request));
-                },
-                onReceivedError: (controller, request, error) {
-                  if (mounted) setState(() => _loading = false);
-                },
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _goBack(context);
+      },
+      child: Scaffold(
+        backgroundColor: BColors.surface,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              BrowserTopBar(
+                address: _url,
+                onBack: () => _goBack(context),
+                onMenu: _showMenu,
+                onBookmark: _toggleBookmark,
+                bookmarked: _bookmarked,
+                addressController: _address,
+                onAddressSubmitted: (_) => _open(),
               ),
-            ),
-          ],
+              if (_loading) const LinearProgressIndicator(minHeight: 2),
+              Expanded(
+                child: InAppWebView(
+                  initialUrlRequest: URLRequest(url: WebUri(_url)),
+                  initialSettings: InAppWebViewSettings(
+                    useOnDownloadStart: true,
+                    useShouldOverrideUrlLoading: true,
+                    mediaPlaybackRequiresUserGesture: false,
+                    supportMultipleWindows: false,
+                    isInspectable: false,
+                  ),
+                  onWebViewCreated: (controller) {
+                    _controller = controller;
+                  },
+                  // Keeps every navigation inside the app: external schemes
+                  // (intent://, market://, googlechrome://, ...) are blocked
+                  // so Google / other apps never take over the page.
+                  shouldOverrideUrlLoading: (controller, action) async {
+                    final uri = action.request.url;
+                    if (uri == null) return NavigationActionPolicy.ALLOW;
+                    final scheme = uri.scheme.toLowerCase();
+                    const allowed = {
+                      'http',
+                      'https',
+                      'about',
+                      'data',
+                      'blob',
+                      'file',
+                      'javascript',
+                    };
+                    if (allowed.contains(scheme)) {
+                      return NavigationActionPolicy.ALLOW;
+                    }
+                    if (scheme == 'intent') {
+                      final match = RegExp(
+                        r'S\.browser_fallback_url=([^;]+)',
+                      ).firstMatch(uri.toString());
+                      if (match != null) {
+                        final fallback = Uri.decodeComponent(match.group(1)!);
+                        if (_isWebUrl(fallback)) {
+                          controller.loadUrl(
+                            urlRequest: URLRequest(url: WebUri(fallback)),
+                          );
+                        }
+                      }
+                    }
+                    return NavigationActionPolicy.CANCEL;
+                  },
+                  onLoadStart: (controller, url) {
+                    final value = url?.toString();
+                    if (value == null || !mounted) return;
+                    setState(() {
+                      _url = value;
+                      _address.text = value;
+                      _loading = true;
+                    });
+                    TabsManager.instance.update(widget.tabId, url: value);
+                  },
+                  onLoadStop: (controller, url) async {
+                    final value = url?.toString() ?? _url;
+                    final title = await controller.getTitle() ?? '';
+                    final safeTitle = title.trim().isEmpty
+                        ? _fallbackTitle(value)
+                        : title.trim();
+                    if (!mounted) return;
+                    if (!_isWebUrl(value)) {
+                      setState(() => _loading = false);
+                      return;
+                    }
+                    setState(() {
+                      _url = value;
+                      _address.text = value;
+                      _title = safeTitle;
+                      _bookmarked = AppStore.instance.isBookmarked(value);
+                      _loading = false;
+                    });
+                    TabsManager.instance.update(
+                      widget.tabId,
+                      title: safeTitle,
+                      url: value,
+                    );
+                    await AppStore.instance.recordHistory(safeTitle, value);
+                  },
+                  onDownloadStartRequest: (controller, request) {
+                    unawaited(DownloadManager.instance.start(request));
+                  },
+                  onReceivedError: (controller, request, error) {
+                    if (mounted) setState(() => _loading = false);
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-      bottomNavigationBar: BrowserBottomBar(
-        onBack: () => _goBack(context),
-        onForward: () => _goForward(),
-        onRefresh: () {
-          _controller?.reload();
-        },
-        onBookmarks: () {
-          Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const BookmarksPage()));
-        },
-        onMenu: _showMenu,
+        bottomNavigationBar: BrowserBottomBar(
+          onBack: () => _goBack(context),
+          onForward: () => _goForward(),
+          onRefresh: () {
+            _controller?.reload();
+          },
+          onBookmarks: () => TabRouter.openPage(context, TabKind.bookmarks),
+          onMenu: _showMenu,
+        ),
       ),
     );
   }
@@ -215,39 +263,32 @@ class _BrowserPageState extends State<BrowserPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) => MainMenuSheet(
+      builder: (sheetContext) => MainMenuSheet(
         onNewTab: () {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => const BrowserPage(address: 'browser://newtab'),
-            ),
-          );
+          if (!mounted) return;
+          TabRouter.openWeb(context, 'browser://newtab');
         },
         onPrivateTab: () {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => const BrowserPage(address: 'browser://private'),
-            ),
-          );
+          if (!mounted) return;
+          TabRouter.openWeb(context, 'browser://private');
         },
         onBookmarks: () {
-          Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const BookmarksPage()));
+          if (!mounted) return;
+          TabRouter.openPage(context, TabKind.bookmarks);
         },
         onHistory: () {
-          Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const HistoryPage()));
+          if (!mounted) return;
+          TabRouter.openPage(context, TabKind.history);
         },
         onDownloads: () {
-          Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const DownloadsPage()));
+          if (!mounted) return;
+          TabRouter.openPage(context, TabKind.downloads);
         },
         onSettings: () {
-          Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const SettingsPage()));
+          if (!mounted) return;
+          TabRouter.openPage(context, TabKind.settings);
         },
         onClearData: () {
-          Navigator.of(context).pop();
           _clearData();
         },
       ),
@@ -255,6 +296,7 @@ class _BrowserPageState extends State<BrowserPage> {
   }
 
   Future<void> _clearData() async {
+    if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -337,62 +379,71 @@ class _StartPage extends StatelessWidget {
     return Scaffold(
       backgroundColor: BColors.surface,
       body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(BSpace.xl),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    color: BColors.surfaceContainerLow,
-                    border: Border.all(color: BColors.outlineSubtle),
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: const Icon(
-                    Icons.language,
-                    size: 36,
-                    color: BColors.primary,
-                  ),
-                ),
-                const SizedBox(height: BSpace.lg),
-                Text('New tab', style: BTypography.displayMobile()),
-                const SizedBox(height: BSpace.xs),
-                Text(
-                  'Search the web or enter a website address.',
-                  textAlign: TextAlign.center,
-                  style: BTypography.bodySmallMuted(),
-                ),
-                const SizedBox(height: BSpace.lg),
-                SizedBox(
-                  width: 360,
-                  child: TextField(
-                    controller: address,
-                    textInputAction: TextInputAction.go,
-                    onSubmitted: (_) => onOpen(),
-                    decoration: const InputDecoration(
-                      hintText: 'Search or enter website',
+        child: Stack(
+          children: [
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(BSpace.xl),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        color: BColors.surfaceContainerLow,
+                        border: Border.all(color: BColors.outlineSubtle),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: const Icon(
+                        Icons.language,
+                        size: 36,
+                        color: BColors.primary,
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: BSpace.lg),
+                    Text('New tab', style: BTypography.displayMobile()),
+                    const SizedBox(height: BSpace.xs),
+                    Text(
+                      'Search the web or enter a website address.',
+                      textAlign: TextAlign.center,
+                      style: BTypography.bodySmallMuted(),
+                    ),
+                    const SizedBox(height: BSpace.lg),
+                    SizedBox(
+                      width: 360,
+                      child: TextField(
+                        controller: address,
+                        textInputAction: TextInputAction.go,
+                        onSubmitted: (_) => onOpen(),
+                        decoration: const InputDecoration(
+                          hintText: 'Search or enter website',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: BSpace.sm),
+                    SizedBox(
+                      width: 360,
+                      child: FilledButton(
+                        onPressed: onOpen,
+                        child: const Text('Open'),
+                      ),
+                    ),
+                    const SizedBox(height: BSpace.md),
+                    TextButton(
+                      onPressed: onBack,
+                      child: const Text('Back to home'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: BSpace.sm),
-                SizedBox(
-                  width: 360,
-                  child: FilledButton(
-                    onPressed: onOpen,
-                    child: const Text('Open'),
-                  ),
-                ),
-                const SizedBox(height: BSpace.md),
-                TextButton(
-                  onPressed: onBack,
-                  child: const Text('Back to home'),
-                ),
-              ],
+              ),
             ),
-          ),
+            const Positioned(
+              top: BSpace.sm,
+              right: BSpace.md,
+              child: TabCounterButton(),
+            ),
+          ],
         ),
       ),
     );

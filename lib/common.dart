@@ -1,6 +1,54 @@
 import 'package:flutter/material.dart';
 
+import 'tabs_manager.dart';
+import 'tabs_page.dart';
 import 'theme.dart';
+
+/// Live tab counter. Shows how many tabs are open and opens the tabs page.
+class TabCounterButton extends StatelessWidget {
+  const TabCounterButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final args = ModalRoute.of(context)?.settings.arguments;
+    final currentTabId = args is String ? args : null;
+
+    return ListenableBuilder(
+      listenable: TabsManager.instance,
+      builder: (context, _) {
+        final count = TabsManager.instance.count;
+        return Tooltip(
+          message: 'Tabs',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => TabsPage(currentTabId: currentTabId),
+                ),
+              );
+            },
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: BColors.surface,
+                border: Border.all(color: BColors.outlineSubtle),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Center(
+                child: Text(
+                  count > 99 ? '99+' : '$count',
+                  style: BTypography.monoSmall(color: BColors.onSurface),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
 
 class BrowserTopBar extends StatelessWidget {
   const BrowserTopBar({
@@ -11,6 +59,7 @@ class BrowserTopBar extends StatelessWidget {
     this.onBookmark,
     this.bookmarked = false,
     this.showBack = true,
+    this.showTabCounter = true,
     this.addressController,
     this.onAddressSubmitted,
   });
@@ -21,6 +70,7 @@ class BrowserTopBar extends StatelessWidget {
   final VoidCallback? onBookmark;
   final bool bookmarked;
   final bool showBack;
+  final bool showTabCounter;
   final TextEditingController? addressController;
   final ValueChanged<String>? onAddressSubmitted;
 
@@ -69,28 +119,28 @@ class BrowserTopBar extends StatelessWidget {
                       Expanded(
                         child: addressController != null
                             ? TextField(
-                                controller: addressController,
-                                textInputAction: TextInputAction.go,
-                                onSubmitted: (value) =>
-                                    onAddressSubmitted?.call(value),
-                                style: BTypography.bodySmall(
-                                  color: BColors.onSurface,
-                                ),
-                                decoration: const InputDecoration(
-                                  isDense: true,
-                                  border: InputBorder.none,
-                                  contentPadding: EdgeInsets.zero,
-                                  hintText: 'Search or enter website',
-                                ),
-                              )
+                          controller: addressController,
+                          textInputAction: TextInputAction.go,
+                          onSubmitted: (value) =>
+                              onAddressSubmitted?.call(value),
+                          style: BTypography.bodySmall(
+                            color: BColors.onSurface,
+                          ),
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            border: InputBorder.none,
+                            contentPadding: EdgeInsets.zero,
+                            hintText: 'Search or enter website',
+                          ),
+                        )
                             : Text(
-                                address,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: BTypography.bodySmall(
-                                  color: BColors.onSurface,
-                                ),
-                              ),
+                          address,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: BTypography.bodySmall(
+                            color: BColors.onSurface,
+                          ),
+                        ),
                       ),
                       if (onBookmark != null) ...[
                         const SizedBox(width: BSpace.xs),
@@ -112,6 +162,10 @@ class BrowserTopBar extends StatelessWidget {
                   ),
                 ),
               ),
+              if (showTabCounter) ...[
+                const SizedBox(width: BSpace.xs),
+                const TabCounterButton(),
+              ],
               const SizedBox(width: BSpace.xs),
               BToolbarButton(
                 icon: Icons.more_vert,
@@ -234,21 +288,7 @@ class HomeTopBar extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: BSpace.sm),
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: BColors.surface,
-                  border: Border.all(color: BColors.outlineSubtle),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Center(
-                  child: Text(
-                    '3',
-                    style: BTypography.monoSmall(color: BColors.onSurface),
-                  ),
-                ),
-              ),
+              const TabCounterButton(),
             ],
           ),
         ),
@@ -409,15 +449,15 @@ class RadioOption extends StatelessWidget {
               ),
               child: selected
                   ? Center(
-                      child: Container(
-                        width: 6,
-                        height: 6,
-                        decoration: const BoxDecoration(
-                          color: BColors.primary,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    )
+                child: Container(
+                  width: 6,
+                  height: 6,
+                  decoration: const BoxDecoration(
+                    color: BColors.primary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              )
                   : null,
             ),
             const SizedBox(width: BSpace.md),
@@ -513,13 +553,13 @@ class BulkActionBar extends StatelessWidget {
   const BulkActionBar({
     super.key,
     required this.count,
-    required this.onMove,
+    this.onMove,
     required this.onDelete,
     required this.onClose,
   });
 
   final int count;
-  final VoidCallback onMove;
+  final VoidCallback? onMove;
   final VoidCallback onDelete;
   final VoidCallback onClose;
 
@@ -542,7 +582,8 @@ class BulkActionBar extends StatelessWidget {
             style: BTypography.labelSmall(color: BColors.primary90),
           ),
           const Spacer(),
-          TextButton(onPressed: onMove, child: const Text('Move')),
+          if (onMove != null)
+            TextButton(onPressed: onMove, child: const Text('Move')),
           TextButton(onPressed: onDelete, child: const Text('Delete')),
           IconButton(
             onPressed: onClose,

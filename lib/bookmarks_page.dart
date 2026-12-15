@@ -4,7 +4,8 @@ import 'theme.dart';
 import 'common.dart';
 import 'data.dart';
 import 'store.dart';
-import 'browser_page.dart';
+import 'tabs_manager.dart';
+import 'site_icon.dart';
 
 class BookmarksPage extends StatefulWidget {
   const BookmarksPage({super.key});
@@ -32,8 +33,8 @@ class _BookmarksPageState extends State<BookmarksPage> {
       final folderMatch = _folder == 'All' || b.folder == _folder;
       final queryMatch =
           q.isEmpty ||
-          b.title.toLowerCase().contains(q) ||
-          b.domain.toLowerCase().contains(q);
+              b.title.toLowerCase().contains(q) ||
+              b.domain.toLowerCase().contains(q);
       return folderMatch && queryMatch;
     }).toList();
   }
@@ -54,6 +55,13 @@ class _BookmarksPageState extends State<BookmarksPage> {
     _snack('Bookmarks deleted');
   }
 
+  Future<void> _removeOne(Bookmark bookmark) async {
+    await AppStore.instance.deleteBookmarks([bookmark.id]);
+    if (!mounted) return;
+    setState(() => _selected.remove(bookmark.id));
+    _snack('Removed from bookmarks');
+  }
+
   Future<void> _moveSelected() async {
     final selected = _bookmarks.where((b) => _selected.contains(b.id)).toList();
     if (selected.isEmpty) return;
@@ -69,6 +77,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
   }
 
   void _snack(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
     );
@@ -101,9 +110,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
       _snack('This bookmark is not a web page');
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => BrowserPage(address: bookmark.url)),
-    );
+    TabRouter.openWeb(context, bookmark.url);
   }
 
   bool _isWebUrl(String url) {
@@ -260,7 +267,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
                         icon: Icons.bookmarks,
                         title: 'No bookmarks here yet',
                         message:
-                            'Save pages to this folder or adjust your search.',
+                        'Save pages to this folder or adjust your search.',
                         action: FilledButton.icon(
                           onPressed: _addBookmark,
                           icon: const Icon(Icons.add),
@@ -282,6 +289,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
                               selected: _selected.contains(bookmark.id),
                               onTap: () => _openBookmark(bookmark),
                               onLongPress: () => _toggleSelect(bookmark),
+                              onRemove: () => _removeOne(bookmark),
                             ),
                         ],
                       )
@@ -294,6 +302,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
                               selected: _selected.contains(bookmark.id),
                               onTap: () => _openBookmark(bookmark),
                               onLongPress: () => _toggleSelect(bookmark),
+                              onRemove: () => _removeOne(bookmark),
                             ),
                         ],
                       ),
@@ -384,17 +393,56 @@ class _ViewButton extends StatelessWidget {
   }
 }
 
+/// Three-dot dropdown used by both the grid card and the list row.
+class _BookmarkMenu extends StatelessWidget {
+  const _BookmarkMenu({required this.onRemove});
+
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: 'More options',
+      padding: EdgeInsets.zero,
+      iconSize: 18,
+      color: BColors.surfaceContainer,
+      icon: Icon(Icons.more_vert, size: 18, color: BColors.onSurfaceVariant),
+      onSelected: (value) {
+        if (value == 'remove') onRemove();
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem<String>(
+          value: 'remove',
+          child: Row(
+            children: [
+              const Icon(
+                Icons.delete_outline,
+                size: 18,
+                color: BColors.onSurfaceVariant,
+              ),
+              const SizedBox(width: BSpace.sm),
+              Text('Remove from bookmarks', style: BTypography.bodySmall()),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _BookmarkCard extends StatelessWidget {
   const _BookmarkCard({
     required this.bookmark,
     required this.selected,
     required this.onTap,
+    required this.onRemove,
     this.onLongPress,
   });
 
   final Bookmark bookmark;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onRemove;
   final VoidCallback? onLongPress;
 
   @override
@@ -421,18 +469,12 @@ class _BookmarkCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 30),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: Icon(
-                    bookmarkIcon(bookmark.icon),
-                    size: 20,
-                    color: color,
-                  ),
+                SiteIcon(
+                  url: bookmark.url,
+                  fallbackIcon: bookmarkIcon(bookmark.icon),
+                  fallbackColor: color,
+                  size: 36,
+                  radius: 9,
                 ),
                 const Spacer(),
                 if (selected)
@@ -442,10 +484,10 @@ class _BookmarkCard extends StatelessWidget {
                     color: BColors.primary,
                   )
                 else
-                  Icon(
-                    Icons.more_vert,
-                    size: 18,
-                    color: BColors.onSurfaceVariant,
+                  SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: _BookmarkMenu(onRemove: onRemove),
                   ),
               ],
             ),
@@ -480,12 +522,14 @@ class _ListBookmarkRow extends StatelessWidget {
     required this.bookmark,
     required this.selected,
     required this.onTap,
+    required this.onRemove,
     this.onLongPress,
   });
 
   final Bookmark bookmark;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onRemove;
   final VoidCallback? onLongPress;
 
   @override
@@ -501,14 +545,12 @@ class _ListBookmarkRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 25),
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Icon(bookmarkIcon(bookmark.icon), size: 20, color: color),
+            SiteIcon(
+              url: bookmark.url,
+              fallbackIcon: bookmarkIcon(bookmark.icon),
+              fallbackColor: color,
+              size: 38,
+              radius: 9,
             ),
             const SizedBox(width: BSpace.sm),
             Expanded(
@@ -524,9 +566,16 @@ class _ListBookmarkRow extends StatelessWidget {
               ),
             ),
             if (selected)
-              const Icon(Icons.check_circle, size: 20, color: BColors.primary)
+              const Padding(
+                padding: EdgeInsets.all(BSpace.sm),
+                child: Icon(
+                  Icons.check_circle,
+                  size: 20,
+                  color: BColors.primary,
+                ),
+              )
             else
-              Icon(Icons.more_vert, size: 18, color: BColors.onSurfaceVariant),
+              _BookmarkMenu(onRemove: onRemove),
           ],
         ),
       ),
@@ -557,7 +606,7 @@ class _MoveFolderDialogState extends State<MoveFolderDialog> {
             .where((folder) => folder != 'All')
             .map(
               (folder) => DropdownMenuItem(value: folder, child: Text(folder)),
-            )
+        )
             .toList(),
         onChanged: (value) {
           if (value == null) return;
