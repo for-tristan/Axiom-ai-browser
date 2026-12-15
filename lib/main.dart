@@ -1,0 +1,25 @@
+import 'package:flutter/material.dart';
+
+import 'home_page.dart';
+import 'store.dart';
+import 'theme.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppStore.instance.load();
+  runApp(const BrowserApp());
+}
+
+class BrowserApp extends StatelessWidget {
+  const BrowserApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Browser',
+      debugShowCheckedModeBanner: false,
+      theme: browserTheme(),
+      home: const HomePage(),
+    );
+  }
+}
