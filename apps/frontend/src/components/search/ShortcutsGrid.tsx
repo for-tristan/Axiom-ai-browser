@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import type { Shortcut } from '../../types/browser';
+import React, { useState } from "react";
+import type { Shortcut } from "../../types/browser";
 
 interface ShortcutsGridProps {
   shortcuts: Shortcut[];
@@ -23,7 +23,9 @@ function ShortcutIcon({ shortcut }: { shortcut: Shortcut }) {
   let host = "";
   try {
     host = new URL(shortcut.url).hostname;
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 
   return (
     <img
@@ -42,7 +44,9 @@ export const ShortcutsGrid: React.FC<ShortcutsGridProps> = ({
   onOpenAdd,
 }) => {
   const [showAll, setShowAll] = useState(false);
-  const visibleShortcuts = showAll ? shortcuts : shortcuts.slice(0, MAX_VISIBLE_SHORTCUTS);
+  const visibleShortcuts = showAll
+    ? shortcuts
+    : shortcuts.slice(0, MAX_VISIBLE_SHORTCUTS);
 
   return (
     <div className="shortcuts-grid">
@@ -62,6 +66,7 @@ export const ShortcutsGrid: React.FC<ShortcutsGridProps> = ({
             <span>{sc.name}</span>
           </a>
           <button
+            type="button"
             className="shortcut-remove"
             onClick={() => onRemove(sc.id)}
             title={`Remove ${sc.name}`}
@@ -72,7 +77,11 @@ export const ShortcutsGrid: React.FC<ShortcutsGridProps> = ({
         </div>
       ))}
 
-      <button className="shortcut-item shortcut-btn" onClick={onOpenAdd}>
+      <button
+        type="button"
+        className="shortcut-item shortcut-btn"
+        onClick={onOpenAdd}
+      >
         <div className="shortcut-icon icon-add">
           <i className="fa-solid fa-plus"></i>
         </div>
@@ -81,11 +90,14 @@ export const ShortcutsGrid: React.FC<ShortcutsGridProps> = ({
 
       {shortcuts.length > MAX_VISIBLE_SHORTCUTS && (
         <button
+          type="button"
           className="shortcut-item shortcut-btn"
           onClick={() => setShowAll((v) => !v)}
         >
           <div className="shortcut-icon icon-more">
-            <i className={`fa-solid ${showAll ? "fa-chevron-up" : "fa-ellipsis"}`}></i>
+            <i
+              className={`fa-solid ${showAll ? "fa-chevron-up" : "fa-ellipsis"}`}
+            ></i>
           </div>
           <span>{showAll ? "Less" : "More"}</span>
         </button>
