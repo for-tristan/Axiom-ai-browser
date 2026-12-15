@@ -51,15 +51,56 @@ class _BookmarksPageState extends State<BookmarksPage> {
     final ids = _selected.toList();
     await AppStore.instance.deleteBookmarks(ids);
     if (!mounted) return;
-    setState(() => _selected.clear());
+    setState(() {
+      _selected.clear();
+    });
     _snack('Bookmarks deleted');
   }
 
   Future<void> _removeOne(Bookmark bookmark) async {
     await AppStore.instance.deleteBookmarks([bookmark.id]);
     if (!mounted) return;
-    setState(() => _selected.remove(bookmark.id));
+    setState(() {
+      _selected.remove(bookmark.id);
+    });
     _snack('Removed from bookmarks');
+  }
+
+  // ---------------------------------------------------------------- delete all
+
+  Future<void> _deleteAll() async {
+    if (_bookmarks.isEmpty) {
+      _snack('No bookmarks to delete');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete All Bookmarks?'),
+        content: const Text(
+          'This will permanently remove all saved bookmarks from this device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete All'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await AppStore.instance.deleteBookmarks(
+      _bookmarks.map((b) => b.id).toList(),
+    );
+    if (!mounted) return;
+    setState(() {
+      _selected.clear();
+    });
+    _snack('All bookmarks deleted');
   }
 
   Future<void> _moveSelected() async {
@@ -72,7 +113,9 @@ class _BookmarksPageState extends State<BookmarksPage> {
     if (folder == null) return;
     await AppStore.instance.moveBookmarks(selected.map((b) => b.id), folder);
     if (!mounted) return;
-    setState(() => _selected.clear());
+    setState(() {
+      _selected.clear();
+    });
     _snack('Bookmarks moved');
   }
 
@@ -157,6 +200,12 @@ class _BookmarksPageState extends State<BookmarksPage> {
                           style: BTypography.monoSmall(),
                         ),
                         const SizedBox(width: BSpace.sm),
+                        TextButton.icon(
+                          onPressed: _deleteAll,
+                          icon: const Icon(Icons.delete_sweep, size: 18),
+                          label: const Text('Delete All'),
+                        ),
+                        const SizedBox(width: BSpace.xs),
                         FilledButton.tonalIcon(
                           onPressed: _addBookmark,
                           icon: const Icon(Icons.add, size: 18),
@@ -259,7 +308,8 @@ class _BookmarksPageState extends State<BookmarksPage> {
                           count: _selected.length,
                           onMove: _moveSelected,
                           onDelete: _deleteSelected,
-                          onClose: () => setState(_selected.clear),
+                          onClose: () =>
+                              setState(() => _selected.clear()),
                         ),
                       ),
                     if (visible.isEmpty)
@@ -287,7 +337,9 @@ class _BookmarksPageState extends State<BookmarksPage> {
                             _BookmarkCard(
                               bookmark: bookmark,
                               selected: _selected.contains(bookmark.id),
-                              onTap: () => _openBookmark(bookmark),
+                              onTap: () => _selected.isNotEmpty
+                                  ? _toggleSelect(bookmark)
+                                  : _openBookmark(bookmark),
                               onLongPress: () => _toggleSelect(bookmark),
                               onRemove: () => _removeOne(bookmark),
                             ),
@@ -300,7 +352,9 @@ class _BookmarksPageState extends State<BookmarksPage> {
                             _ListBookmarkRow(
                               bookmark: bookmark,
                               selected: _selected.contains(bookmark.id),
-                              onTap: () => _openBookmark(bookmark),
+                              onTap: () => _selected.isNotEmpty
+                                  ? _toggleSelect(bookmark)
+                                  : _openBookmark(bookmark),
                               onLongPress: () => _toggleSelect(bookmark),
                               onRemove: () => _removeOne(bookmark),
                             ),
