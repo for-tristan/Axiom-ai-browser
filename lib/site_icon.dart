@@ -5,14 +5,20 @@ import 'theme.dart';
 /// Shows the real favicon of a website. Falls back to [fallbackIcon]
 /// while loading, when offline, or when the url is not a web address.
 ///
-/// The icon background matches the app's dark surface color so it blends
-/// in with the rest of the UI (no more light/white tile behind the favicon).
+/// By default the icon tile has a TRANSPARENT background and no border,
+/// so the favicon sits directly on whatever container it's in — shortcut
+/// tile, bookmark card, history row, tabs list, etc. Every SiteIcon across
+/// the whole project will look the same: no dark tile behind the icon.
+///
+/// Pass [backgroundColor] / [borderColor] only if you need to override.
 class SiteIcon extends StatelessWidget {
   const SiteIcon({
     super.key,
     required this.url,
     required this.fallbackIcon,
     required this.fallbackColor,
+    this.backgroundColor,
+    this.borderColor,
     this.size = 40,
     this.radius = 10,
   });
@@ -20,6 +26,14 @@ class SiteIcon extends StatelessWidget {
   final String url;
   final IconData fallbackIcon;
   final Color fallbackColor;
+
+  /// Background color of the icon tile. Defaults to transparent so the
+  /// favicon blends into its parent container.
+  final Color? backgroundColor;
+
+  /// Border color around the icon tile. Defaults to transparent (no border).
+  final Color? borderColor;
+
   final double size;
   final double radius;
 
@@ -38,9 +52,9 @@ class SiteIcon extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: BColors.surface,
+        color: backgroundColor ?? Colors.transparent,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: BColors.outlineSubtle),
+        border: Border.all(color: borderColor ?? Colors.transparent),
       ),
       child: Icon(fallbackIcon, size: size * 0.55, color: fallbackColor),
     );
@@ -58,10 +72,10 @@ class SiteIcon extends StatelessWidget {
       height: size,
       padding: EdgeInsets.all(size * 0.16),
       decoration: BoxDecoration(
-        // Dark background matching the app's surface color.
-        color: BColors.surface,
+        // Transparent by default → favicon shows directly on the container.
+        color: backgroundColor ?? Colors.transparent,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: BColors.outlineSubtle),
+        border: Border.all(color: borderColor ?? Colors.transparent),
       ),
       clipBehavior: Clip.antiAlias,
       child: Image.network(
@@ -75,7 +89,7 @@ class SiteIcon extends StatelessWidget {
             child: Icon(
               fallbackIcon,
               size: size * 0.5,
-              color: BColors.onSurfaceVariant,
+              color: fallbackColor,
             ),
           );
         },
