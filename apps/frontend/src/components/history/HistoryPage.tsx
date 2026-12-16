@@ -217,7 +217,7 @@ export function HistoryPage({
           </div>
         </aside>
 
-        <main className="flex-1 min-w-0 flex flex-col px-gutter-xl py-gutter-xl">
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-y-auto px-gutter-xl py-gutter-xl">
           <div className="max-w-4xl w-full mx-auto flex flex-col gap-gutter-lg">
             <div className="flex flex-wrap items-center justify-between gap-gutter-md pb-gutter-lg border-b border-outline-subtle">
               <div className="flex items-baseline gap-gutter-md">

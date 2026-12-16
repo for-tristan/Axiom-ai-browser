@@ -900,3 +900,59 @@ body {
 .settings-card-row:hover {
   background-color: rgba(34, 35, 43, 0.42);
 }
+
+/* =========================================================================
+   Frameless-chrome drag regions · global scrollbar hiding · tab & glow motion
+   ========================================================================= */
+
+/* Frameless window (frame:false) — the tab strip and nav bar own the drag
+   region. Every interactive element inside is marked no-drag so clicks, address
+   text selection, tab reordering and menu buttons keep working. Restores
+   window dragging that was lost when the chrome moved to Tailwind utilities. */
+.chrome-drag { -webkit-app-region: drag; }
+.chrome-drag button,
+.chrome-drag input,
+.chrome-drag a,
+.chrome-drag form,
+.chrome-drag kbd,
+.chrome-drag select,
+.chrome-drag textarea,
+.chrome-drag [role="tab"],
+.chrome-drag [draggable="true"],
+.chrome-drag [role="menu"],
+.chrome-drag [role="menuitem"],
+.chrome-drag [role="listbox"],
+.chrome-drag [role="option"],
+.chrome-drag .aether-menu-panel,
+.chrome-drag .chrome-no-drag { -webkit-app-region: no-drag; }
+
+/* Hide scrollbars app-wide (chrome + internal pages). Scrolling still works via
+   wheel/touch/keyboard; only the visible track is removed. Webviews get the
+   same treatment via the HIDE_SCROLLBAR_CSS injected on dom-ready. */
+*::-webkit-scrollbar { width: 0 !important; height: 0 !important; }
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-corner { background: transparent !important; display: none !important; }
+* { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+
+/* Tab entrance: fade + slide-down + scale-in when a tab is created. */
+@keyframes ax-tab-enter {
+  0%   { opacity: 0; transform: translateY(-4px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.tab-enter { animation: ax-tab-enter 180ms cubic-bezier(0.2, 0, 0, 1); }
+
+/* Smooth search-bar ambient glow: a soft blur + slow breathe so it reads as a
+   living halo instead of a flat, static patch. Replaces the cheap look. */
+.ambient-spotlight {
+  filter: blur(28px);
+  animation: ambientBreathe 6400ms ease-in-out infinite;
+}
+@keyframes ambientBreathe {
+  0%, 100% { opacity: 0.7; transform: scale(1); }
+  50%      { opacity: 1;   transform: scale(1.05); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambient-spotlight { animation: none; filter: blur(20px); }
+  .tab-enter { animation: none; }
+}

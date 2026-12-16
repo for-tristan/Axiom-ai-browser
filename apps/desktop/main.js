@@ -74,13 +74,11 @@ function installMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
-function createWindow() {
-  // Initial chrome colors follow the OS dark-mode preference so there's no
-  // white flash on cold start for dark-mode users (the renderer defaults to
-  // "system" mode and will push the exact colors once loaded). Tab bar:
-  // grayish white (light) / grayish black (dark) — no gradients.
+function createWindow({ incognito = false } = {}) {
+  // Initial background follows the OS dark-mode preference so there's no white
+  // flash on cold start for dark-mode users. The renderer pushes the exact
+  // colors once loaded.
   const systemDark = nativeTheme.shouldUseDarkColors
-  const initialTabBar = systemDark ? '#1f2024' : '#d3d6db'
   const initialBg = systemDark ? '#15171a' : '#edeff3'
   const win = new BrowserWindow({
     width: 1280,
@@ -91,22 +89,22 @@ function createWindow() {
     backgroundColor: initialBg,
     autoHideMenuBar: true,
     title: 'Axiom',
-    titleBarStyle: 'hidden',
-    // titleBarOverlay draws the native minimize/maximize/close buttons on
-    // Windows. The height matches the tab strip (40px) so the controls align
-    // with the tabs. The renderer pushes the light/dark tab bar color
-    // through the `theme-changed` IPC so the controls match the strip.
-    titleBarOverlay: {
-      color: initialTabBar,
-      symbolColor: systemDark ? '#cbd5e1' : '#4a5568',
-      height: 40,
-    },
+    // Fully frameless: the renderer's TabBar owns the minimize/maximize/close
+    // controls (wired through preload IPC) and the drag region
+    // (-webkit-app-region: drag on the chrome). No native title bar / overlay →
+    // no mismatched control-strip background, and the custom chrome is
+    // canonical on every platform. Frameless windows stay resizable.
+    frame: false,
+    icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
       preload: path.join(__dirname, 'preload.js'),
       devTools: true,
+      // An incognito window uses a throwaway in-memory session (temp: prefix)
+      // so cookies/cache/storage are dropped when the window closes.
+      ...(incognito ? { partition: 'temp:incognito' } : {}),
     },
   })
 
@@ -155,6 +153,57 @@ ipcMain.on('window-maximize', () => {
 })
 ipcMain.on('window-close', () => getTargetWindow()?.close())
 
+// Control center → window actions. New Window opens another browser window;
+// New Incognito Window opens one on a throwaway in-memory session. Both reuse
+// createWindow() so the chrome/preload/drag region are identical.
+ipcMain.on('window-new', () => createWindow())
+ipcMain.on('window-new-incognito', () => createWindow({ incognito: true }))
+
+// Control center → Clear Browsing Data. Clears network cache, cookies and
+// service workers for the default session. The renderer separately clears its
+// own localStorage-backed history/downloads lists. localStorage is intentionally
+// NOT cleared here — it holds the app's bookmarks/history/settings.
+ipcMain.handle('clear-browsing-data', async () => {
+  try {
+    await session.defaultSession.clearCache()
+    await session.defaultSession.clearStorageData({
+      storages: ['cookies', 'serviceworkers', 'cachestorage', 'shadercache'],
+    })
+    return true
+  } catch (err) {
+    console.error('clear-browsing-data failed:', err)
+    return false
+  }
+})
+
+// Settings → Privacy: toggle the Do Not Track header (+ Sec-GPC) on every
+// outgoing request for the default session. Removing the handler restores the
+// browser default (no DNT header).
+function applyDnt(enabled) {
+  if (enabled) {
+    session.defaultSession.webRequest.onBeforeSendHeaders((details, cb) => {
+      const headers = { ...(details.requestHeaders || {}), DNT: '1', 'Sec-GPC': '1' }
+      cb({ requestHeaders: headers })
+    })
+  } else {
+    session.defaultSession.webRequest.onBeforeSendHeaders(null)
+  }
+}
+ipcMain.on('set-dnt', (_e, enabled) => {
+  try { applyDnt(Boolean(enabled)) } catch (err) { console.warn('set-dnt failed:', err) }
+})
+
+// Settings → Downloads: toggle the save dialog. When off, downloads save
+// straight to the OS Downloads folder.
+ipcMain.on('set-always-ask-downloads', (_e, enabled) => {
+  alwaysAskDownloads = enabled !== false
+})
+
+// Settings → Downloads: open the OS Downloads folder in the file manager.
+ipcMain.handle('open-downloads-folder', () => {
+  shell.openPath(app.getPath('downloads'))
+})
+
 // Toggle DevTools — called from the preload's keyboard listener (F12 / Ctrl+Shift+I)
 ipcMain.on('toggle-devtools', () => {
   const w = getTargetWindow()
@@ -184,6 +233,9 @@ ipcMain.on('toggle-devtools', () => {
 let nextDownloadId = 1
 /** @type {Map<number, { item: Electron.DownloadItem, fileName: string }>} */
 const activeDownloads = new Map()
+// Settings → Downloads: when false, downloads save straight to the OS
+// Downloads folder without a save dialog. Flipped from the renderer via IPC.
+let alwaysAskDownloads = true
 
 function sendToRenderer(channel, payload) {
   const w = getTargetWindow()
@@ -205,29 +257,37 @@ function setupDownloads() {
 
     // Show a save dialog so the user can pick where to put the file.
     // If they cancel, we cancel the download entirely.
-    dialog.showSaveDialog(getTargetWindow(), {
-      title: 'Save Download',
-      defaultPath,
-    }).then((result) => {
-      if (result.canceled || !result.filePath) {
-        item.cancel()
-        sendToRenderer('download-update', {
-          id, state: 'cancelled', fileName, receivedBytes: 0, totalBytes,
-        })
-        return
-      }
-      item.setSavePath(result.filePath)
+    // "Always ask where to save" (default on) shows the save dialog; when off,
+    // the file saves straight to the OS Downloads folder without prompting.
+    const beginDownload = (savePath) => {
+      item.setSavePath(savePath)
       activeDownloads.set(id, { item, fileName })
-
       sendToRenderer('download-update', {
-        id, state: 'progressing', fileName, savePath: result.filePath,
+        id, state: 'progressing', fileName, savePath,
         receivedBytes: 0, totalBytes, url: item.getURL(),
         mimeType: item.getMimeType(),
       })
-    }).catch((err) => {
-      console.error('Download save dialog error:', err)
-      item.cancel()
-    })
+    }
+    if (alwaysAskDownloads) {
+      dialog.showSaveDialog(getTargetWindow(), {
+        title: 'Save Download',
+        defaultPath,
+      }).then((result) => {
+        if (result.canceled || !result.filePath) {
+          item.cancel()
+          sendToRenderer('download-update', {
+            id, state: 'cancelled', fileName, receivedBytes: 0, totalBytes,
+          })
+          return
+        }
+        beginDownload(result.filePath)
+      }).catch((err) => {
+        console.error('Download save dialog error:', err)
+        item.cancel()
+      })
+    } else {
+      beginDownload(defaultPath)
+    }
 
     // Progress updates — fired continuously as bytes arrive.
     item.on('updated', (_e, state) => {

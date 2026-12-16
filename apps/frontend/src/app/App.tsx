@@ -149,10 +149,15 @@ function App() {
 
   const {
     bookmarks,
+    folders: bookmarkFolders,
     isBookmarked,
     addBookmark,
     removeBookmark,
     toggleBookmark,
+    moveBookmark,
+    addFolder,
+    renameFolder,
+    removeFolder,
   } = useBookmarks();
 
   const { engineId: searchEngineId, setEngineId: setSearchEngineId } = useSearchEngine();
@@ -176,6 +181,11 @@ function App() {
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
   const [aiOpen, setAiOpen] = useState(() => localStorage.getItem(AI_OPEN_KEY) !== "0");
+
+  // Per-window zoom of the active webview (display value: 100 = 100%). The
+  // webview keeps its own zoom factor; this state drives the control-center
+  // readout and is reset to 100 when the active tab changes.
+  const [zoomLevel, setZoomLevel] = useState(100);
 
   // Per-tab site colors are no longer tracked: the tab bar / AI chat follow
   // only the light/dark mode, so site-adaptive chrome (the old
@@ -209,10 +219,36 @@ function App() {
     localStorage.setItem(AI_OPEN_KEY, aiOpen ? "1" : "0");
   }, [aiOpen]);
 
+  // Push persisted Privacy/Downloads preferences to the main process on startup
+  // so the DNT header and save-dialog behavior apply before Settings is opened.
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api) return;
+    api.setDnt?.(localStorage.getItem("axiom-dnt") === "1");
+    api.setAlwaysAskDownloads?.(localStorage.getItem("axiom-always-ask-downloads") !== "0");
+  }, []);
+
+  // Privacy → "Clear browsing data on quit": wipe local history + completed
+  // downloads before the window unloads when the user opted in.
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      if (localStorage.getItem("axiom-clear-on-quit") !== "1") return;
+      try { clearHistory(); clearCompletedDownloads(); } catch { /* ignore */ }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [clearHistory, clearCompletedDownloads]);
+
   // Keep the ref in sync so the once-bound webview listeners always compare
   // against the tab that is actually active.
   useEffect(() => {
     activeTabIdRef.current = activeTabId;
+  }, [activeTabId]);
+
+  // Reset the zoom readout when switching tabs (each webview keeps its own
+  // zoom factor; the control-center display returns to the default 100%).
+  useEffect(() => {
+    setZoomLevel(100);
   }, [activeTabId]);
 
   // Tell Electron the effective chrome color so the native window controls
@@ -470,6 +506,44 @@ function App() {
     setQuery("");
   }
 
+  // ── Control center (main menu) actions ──────────────────────────────────
+  // Window actions delegate to the Electron main process via the preload IPC.
+  function handleNewWindow() { window.electronAPI?.newWindow?.(); }
+  function handleNewIncognitoWindow() { window.electronAPI?.newIncognitoWindow?.(); }
+
+  // Clear Browsing Data: wipe the renderer's history + completed downloads
+  // (localStorage-backed) and ask main to clear cache/cookies/service workers.
+  async function handleClearBrowsingData() {
+    clearHistory();
+    clearCompletedDownloads();
+    try { await window.electronAPI?.clearBrowsingData?.(); } catch { /* soft-fail */ }
+  }
+
+  // Zoom the active webview. setZoomFactor keeps the page zoom; the readout
+  // state drives the control-center percentage. Clamped to 25–500%.
+  function applyZoom(next: number) {
+    const clamped = Math.max(25, Math.min(500, next));
+    setZoomLevel(clamped);
+    const wv = webviewRefs.current.get(activeTabId);
+    wv?.setZoomFactor?.(clamped / 100);
+  }
+  function handleZoomIn() { applyZoom(zoomLevel + 10); }
+  function handleZoomOut() { applyZoom(zoomLevel - 10); }
+  function handleZoomReset() { applyZoom(100); }
+
+  // Print the active page through the page's own window.print().
+  function handlePrint() {
+    webviewRefs.current.get(activeTabId)?.executeJavaScript?.("window.print()").catch(() => {});
+  }
+
+  // Lightweight find-in-page: prompt for a term and use the page's window.find
+  // (works in Chromium/Electron). Not a full find bar, but a working Find.
+  function handleFindInPage() {
+    const term = window.prompt("Find on page:");
+    if (!term) return;
+    webviewRefs.current.get(activeTabId)?.executeJavaScript?.(`window.find(${JSON.stringify(term)}, false, false, true)`).catch(() => {});
+  }
+
   function stepTab(delta: number) {
     const currentIndex = tabs.findIndex((tab) => tab.active);
     if (currentIndex < 0) return;
@@ -513,6 +587,10 @@ function App() {
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
       const s = shortcutsRef.current;
+
+      // Settings → Shortcuts: if the user disabled keyboard shortcuts, let
+      // everything fall through to the page/webview (no browser intercepts).
+      if (localStorage.getItem("axiom-shortcuts-enabled") === "0") return;
 
       if (mod && event.shiftKey && key === "t") { event.preventDefault(); s.reopenClosedTab(); return; }
       if (mod && !event.shiftKey && key === "t") { event.preventDefault(); s.addTab(); return; }
@@ -609,6 +687,16 @@ function App() {
         onOpenSettings={() => openInternalPage("settings")}
         onOpenDownloads={() => openInternalPage("downloads")}
         downloadsActiveCount={downloadsActiveCount}
+        onNewTab={() => addTab()}
+        onNewWindow={handleNewWindow}
+        onNewIncognitoWindow={handleNewIncognitoWindow}
+        onClearBrowsingData={handleClearBrowsingData}
+        onZoomIn={handleZoomIn}
+        onZoomOut={handleZoomOut}
+        onZoomReset={handleZoomReset}
+        zoomLevel={zoomLevel}
+        onPrint={handlePrint}
+        onFindInPage={handleFindInPage}
       />
 
       <div className={`h-0.5 w-full bg-surface-container-low overflow-hidden transition-opacity duration-focus-glow ${activeTab?.loading ? "opacity-100" : "opacity-0"}`}>
@@ -667,15 +755,23 @@ function App() {
               onOpenBookmarks={() => openInternalPage("bookmarks")}
               searchEngineId={searchEngineId}
               onSearchEngineChange={setSearchEngineId}
+              downloadsCount={downloads.length}
+              onClearBrowsingData={handleClearBrowsingData}
+              onClearCompletedDownloads={clearCompletedDownloads}
             />
           )}
 
           {activeTab?.internalPage === "bookmarks" && (
             <BookmarksPage
               bookmarks={bookmarks}
+              folders={bookmarkFolders}
               onNavigate={(url: string) => navigateTo(url)}
               onRemoveBookmark={removeBookmark}
               onAddBookmark={addBookmark}
+              onAddFolder={addFolder}
+              onRenameFolder={renameFolder}
+              onRemoveFolder={removeFolder}
+              onMoveBookmark={moveBookmark}
             />
           )}
 
@@ -714,8 +810,8 @@ function App() {
           )}
 
           {!activeTab?.initialUrl && !activeTab?.internalPage && (
-            <main className="canvas-ambient flex-1 min-w-0 flex flex-col items-center justify-center px-gutter-xl py-section-sm overflow-y-auto">
-              <div className="w-full max-w-3xl flex flex-col gap-section-md">
+            <main className="canvas-ambient flex-1 min-w-0 flex flex-col items-center px-gutter-xl py-section-sm overflow-y-auto">
+              <div className="w-full max-w-3xl flex flex-col gap-section-md my-auto">
                 {/* Greeting + signature AI search bar */}
                 <div className="w-full flex flex-col items-center gap-gutter-xl">
                   <header className="flex flex-col items-center text-center gap-gutter-sm">
@@ -782,7 +878,7 @@ function App() {
                     <div className="flex items-center justify-between px-gutter-xs">
                       <h2 id="continue-browsing-heading" className="font-label text-label-md text-neutral-90">Continue Browsing</h2>
                     </div>
-                    <div className="grid grid-cols-3 gap-gutter-md items-stretch">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-stretch">
                       {bookmarks.slice(0, 3).map((b) => (
                         <button
                           key={b.id}
@@ -816,7 +912,7 @@ function App() {
                       <h2 id="recent-activity-heading" className="font-label text-label-md text-neutral-90">Recent Activity</h2>
                     </div>
                     <ul className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/50 border border-outline-subtle/60 px-gutter-lg">
-                      {historyEntries.slice(0, 5).map((h) => (
+                      {historyEntries.slice(0, 3).map((h) => (
                         <li key={h.id} className="py-gutter-md flex items-center justify-between gap-gutter-lg">
                           <button type="button" className="flex items-center gap-gutter-md min-w-0 flex-1 text-left hover:opacity-80 transition-opacity" onClick={() => navigateTo(h.url)} title={h.url}>
                             <span className="material-symbols-outlined text-on-surface-variant text-[16px] shrink-0" aria-hidden="true">history</span>

@@ -165,14 +165,14 @@ export const TabBar: React.FC<TabBarProps> = ({
     "w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift";
 
   return (
-    <header className="w-full bg-surface border-b border-outline-subtle px-gutter-md py-gutter-xs flex items-center justify-between gap-gutter-md select-none">
+    <header className="chrome-drag w-full bg-surface border-b border-outline-subtle px-gutter-md py-gutter-xs flex items-center justify-between gap-gutter-md select-none">
       <div className="flex items-center gap-gutter-xs min-w-0 flex-1" role="tablist" aria-label="Open browser tabs">
         {tabs.map((tab, index) => {
           const isActive = tab.id === activeTabId;
           return (
             <div
               key={tab.id}
-              className={`group relative flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md min-w-0 max-w-xs cursor-pointer transition-colors duration-hover-shift
+              className={`tab-enter group relative flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md min-w-0 max-w-xs cursor-pointer transition-colors duration-hover-shift
                 ${isActive ? "bg-surface-container-low border border-outline-subtle text-on-surface" : "text-on-surface-variant hover:bg-surface-container-low/60 hover:text-on-surface border border-transparent"}
                 ${draggedTabId === tab.id ? "opacity-50" : ""}
                 ${dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-2 ring-outline-focus/60" : ""}
@@ -277,7 +277,7 @@ export const TabBar: React.FC<TabBarProps> = ({
         <button
           type="button"
           aria-label="Close window"
-          className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-red-500/80 hover:text-white transition-colors duration-hover-shift"
+          className={winBtn}
           onClick={() => window.electronAPI.close()}
         >
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>

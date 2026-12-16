@@ -14,6 +14,18 @@ export interface IElectronAPI {
   minimize: () => void;
   maximize: () => void;
   close: () => void;
+  /** Control center → open another browser window (main process creates it). */
+  newWindow: () => void;
+  /** Control center → open a private/incognito window (in-memory session). */
+  newIncognitoWindow: () => void;
+  /** Control center → Clear Browsing Data (cache + cookies + service workers). */
+  clearBrowsingData: () => Promise<boolean>;
+  /** Settings → Privacy: toggle the Do Not Track header on outgoing requests. */
+  setDnt: (enabled: boolean) => void;
+  /** Settings → Downloads: toggle the save dialog (off = auto-save to Downloads). */
+  setAlwaysAskDownloads: (enabled: boolean) => void;
+  /** Settings → Downloads: open the OS Downloads folder in the file manager. */
+  openDownloadsFolder: () => Promise<void>;
   on: (channel: string, callback: (...args: unknown[]) => void) => () => void;
   send: (channel: string, data?: unknown) => void;
   invoke: (channel: string, data?: unknown) => Promise<unknown>;

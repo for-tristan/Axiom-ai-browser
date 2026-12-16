@@ -5,6 +5,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   minimize: () => ipcRenderer.send('window-minimize'),
   maximize: () => ipcRenderer.send('window-maximize'),
   close: () => ipcRenderer.send('window-close'),
+  // Control center → window actions
+  newWindow: () => ipcRenderer.send('window-new'),
+  newIncognitoWindow: () => ipcRenderer.send('window-new-incognito'),
+  // Control center → Clear Browsing Data (cache + cookies + service workers)
+  clearBrowsingData: () => ipcRenderer.invoke('clear-browsing-data'),
+  // Settings → Privacy: toggle Do Not Track header on outgoing requests
+  setDnt: (enabled) => ipcRenderer.send('set-dnt', enabled),
+  // Settings → Downloads: toggle the save dialog
+  setAlwaysAskDownloads: (enabled) => ipcRenderer.send('set-always-ask-downloads', enabled),
+  // Settings → Downloads: open the OS Downloads folder
+  openDownloadsFolder: () => ipcRenderer.invoke('open-downloads-folder'),
 
   // ── Generic IPC (on/send/invoke) ───────────────────────────────────
   on: (channel, callback) => {

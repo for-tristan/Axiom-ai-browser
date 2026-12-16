@@ -16,6 +16,8 @@ declare global {
     executeJavaScript(code: string): Promise<unknown>;
     /** Inject CSS into the webview's page. Returns a key for removeInsertedCSS. */
     insertCSS(css: string): Promise<string>;
+    /** Set the page zoom factor (1 = 100%). Used by the control-center zoom. */
+    setZoomFactor(factor: number): void;
   }
 }
 

@@ -32,6 +32,17 @@ interface NavigationBarProps {
   onOpenSettings: () => void;
   onOpenDownloads: () => void;
   downloadsActiveCount?: number;
+  // Control center (main menu) actions — wired in App.tsx.
+  onNewTab?: () => void;
+  onNewWindow?: () => void;
+  onNewIncognitoWindow?: () => void;
+  onClearBrowsingData?: () => void;
+  onZoomIn?: () => void;
+  onZoomOut?: () => void;
+  onZoomReset?: () => void;
+  zoomLevel?: number;
+  onPrint?: () => void;
+  onFindInPage?: () => void;
 }
 
 export const NavigationBar: React.FC<NavigationBarProps> = ({
@@ -59,6 +70,16 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onOpenSettings,
   onOpenDownloads,
   downloadsActiveCount = 0,
+  onNewTab,
+  onNewWindow,
+  onNewIncognitoWindow,
+  onClearBrowsingData,
+  onZoomIn,
+  onZoomOut,
+  onZoomReset,
+  zoomLevel = 100,
+  onPrint,
+  onFindInPage,
 }) => {
   const formRef = useRef<HTMLFormElement>(null);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
@@ -213,10 +234,12 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   return (
     <nav
       aria-label="Browser navigation"
-      className="w-full bg-surface-container-low border-b border-outline-subtle px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md"
+      className="chrome-drag relative z-30 w-full bg-surface-container-low border-b border-outline-subtle px-gutter-md py-gutter-sm flex items-center gap-gutter-md"
     >
-      {/* Back / Forward / Reload(Stop) */}
-      <div className="flex items-center gap-gutter-xs shrink-0">
+      {/* Back / Forward / Reload(Stop) — left region of a 3-equal-area layout
+          so the address bar stays window-centered (not offset by the wider
+          right cluster). */}
+      <div className="flex-1 flex items-center justify-start gap-gutter-xs min-w-0">
         <button
           type="button"
           className={`nav-btn-back ${navBtn} ${canGoBack ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
@@ -254,7 +277,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
       <form
         ref={formRef}
         role="search"
-        className="flex-1 max-w-2xl mx-auto flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-surface border border-outline-subtle hover:border-neutral-30 focus-within:border-outline-focus focus-within:ring-2 focus-within:ring-outline-focus/25 transition-colors duration-focus-glow"
+        className="relative flex-1 max-w-2xl mx-auto flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-surface border border-outline-subtle hover:border-neutral-30 focus-within:border-outline-focus focus-within:ring-2 focus-within:ring-outline-focus/25 transition-colors duration-focus-glow"
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           if (showSuggestions && highlightedIndex >= 0) {
@@ -352,8 +375,8 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         )}
       </form>
 
-      {/* Right cluster: History / Downloads / Menu / AI Assistant */}
-      <div className="flex items-center gap-gutter-xs shrink-0">
+      {/* Right cluster: History / Downloads / Menu / AI Assistant — right region */}
+      <div className="flex-1 flex items-center justify-end gap-gutter-xs min-w-0">
         <button type="button" title="History (Ctrl+H)" aria-label="History" className={toolBtn} onClick={onOpenHistory}>
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
         </button>
@@ -366,41 +389,141 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           )}
         </button>
 
-        {/* 3-dot "more" menu: History / Bookmarks / Downloads / Settings */}
+        {/* Control center — 3-dot main menu (aether-menu-panel design) */}
         <div className="relative" ref={menuContainerRef}>
           <button
             type="button"
             className={`${toolBtn} ${menuOpen ? "bg-surface-container text-on-surface" : ""}`}
-            title="Main menu"
+            title="Customize and control Axiom"
             aria-label="Main menu"
             aria-expanded={menuOpen}
+            aria-haspopup="menu"
             onClick={() => setMenuOpen((prev) => !prev)}
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">more_horiz</span>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">more_vert</span>
           </button>
 
           {menuOpen && (
             <div
               role="menu"
-              className="absolute right-0 top-full mt-gutter-xs w-[220px] rounded-lg bg-surface-container border border-outline-subtle shadow-[0_18px_46px_-12px_rgba(0,0,0,0.72)] py-gutter-xs z-50"
+              aria-label="Browser main menu"
+              className="aether-menu-panel absolute right-0 top-full mt-gutter-xs rounded-lg py-gutter-sm z-50"
             >
-              <button type="button" role="menuitem" className="w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-hover-shift" onClick={() => selectMenuItem(onOpenHistory)}>
-                <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">history</span>
-                <span>History</span>
-              </button>
-              <button type="button" role="menuitem" className="w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-hover-shift" onClick={() => selectMenuItem(onOpenBookmarks)}>
-                <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">bookmark</span>
-                <span>Bookmarks</span>
-              </button>
-              <button type="button" role="menuitem" className="w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-hover-shift" onClick={() => selectMenuItem(onOpenDownloads)}>
-                <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">download</span>
-                <span>Downloads</span>
-              </button>
-              <div className="my-gutter-xs h-px bg-outline-subtle" role="separator" />
-              <button type="button" role="menuitem" className="w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-hover-shift" onClick={() => selectMenuItem(onOpenSettings)}>
-                <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">settings</span>
-                <span>Settings</span>
-              </button>
+              {/* Group 1: Tabs & Windows */}
+              <div className="px-gutter-xs flex flex-col gap-gutter-xs">
+                <button type="button" role="menuitem" className="aether-menu-item aether-menu-item-highlighted w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface" onClick={() => selectMenuItem(() => onNewTab?.())}>
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] text-primary-70 shrink-0" aria-hidden="true">tab</span>
+                    <span className="font-body text-body-sm">New Tab</span>
+                  </span>
+                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘T</span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewWindow?.())}>
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">open_in_new</span>
+                    <span className="font-body text-body-sm">New Window</span>
+                  </span>
+                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘N</span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewIncognitoWindow?.())}>
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">visibility_off</span>
+                    <span className="font-body text-body-sm">Private Window</span>
+                  </span>
+                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⇧⌘N</span>
+                </button>
+              </div>
+
+              <div className="aether-menu-divider my-gutter-sm mx-gutter-md" role="separator" />
+
+              {/* Group 2: Library & Data */}
+              <div className="px-gutter-xs flex flex-col gap-gutter-xs">
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenBookmarks)}>
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">bookmarks</span>
+                    <span className="font-body text-body-sm">Bookmarks</span>
+                  </span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenHistory)}>
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">history</span>
+                    <span className="font-body text-body-sm">History</span>
+                  </span>
+                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘Y</span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenDownloads)}>
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">download</span>
+                    <span className="font-body text-body-sm">Downloads</span>
+                  </span>
+                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⇧⌘J</span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onClearBrowsingData?.())}>
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">delete_sweep</span>
+                    <span className="font-body text-body-sm">Clear Browsing Data</span>
+                  </span>
+                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⇧⌘⌫</span>
+                </button>
+              </div>
+
+              <div className="aether-menu-divider my-gutter-sm mx-gutter-md" role="separator" />
+
+              {/* Group 3: Zoom (stays open so the user can step repeatedly) */}
+              <div className="px-gutter-xs">
+                <div className="w-full px-gutter-md py-gutter-xs flex items-center justify-between gap-gutter-sm">
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="material-symbols-outlined text-[17px] text-on-surface-variant shrink-0" aria-hidden="true">zoom_in</span>
+                    <span className="font-body text-body-sm text-on-surface">Zoom</span>
+                  </span>
+                  <div className="flex items-center gap-gutter-xs shrink-0">
+                    <div className="flex items-center rounded-md bg-surface border border-outline-subtle p-0.5">
+                      <button type="button" aria-label="Zoom out" className="w-6 h-6 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift" onClick={() => onZoomOut?.()}>
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">remove</span>
+                      </button>
+                      <button type="button" aria-label="Reset zoom" title="Reset zoom" className="font-mono text-mono-sm text-on-surface tabular-nums px-gutter-sm min-w-[44px] text-center hover:text-primary transition-colors" onClick={() => onZoomReset?.()}>
+                        {zoomLevel}%
+                      </button>
+                      <button type="button" aria-label="Zoom in" className="w-6 h-6 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift" onClick={() => onZoomIn?.()}>
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">add</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="aether-menu-divider my-gutter-sm mx-gutter-md" role="separator" />
+
+              {/* Group 4: Page Actions */}
+              <div className="px-gutter-xs flex flex-col gap-gutter-xs">
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onPrint?.())}>
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">print</span>
+                    <span className="font-body text-body-sm">Print</span>
+                  </span>
+                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘P</span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onFindInPage?.())}>
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">find_in_page</span>
+                    <span className="font-body text-body-sm">Find in Page</span>
+                  </span>
+                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘F</span>
+                </button>
+              </div>
+
+              <div className="aether-menu-divider my-gutter-sm mx-gutter-md" role="separator" />
+
+              {/* Group 5: Settings */}
+              <div className="px-gutter-xs">
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenSettings)}>
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">settings</span>
+                    <span className="font-body text-body-sm">Settings</span>
+                  </span>
+                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘,</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

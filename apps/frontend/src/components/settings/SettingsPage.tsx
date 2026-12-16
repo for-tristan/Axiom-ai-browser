@@ -11,11 +11,16 @@ interface SettingsPageProps {
   onResetBackground: () => void;
   historyCount: number;
   bookmarksCount: number;
+  downloadsCount: number;
   onClearHistory: () => void;
   onOpenHistory: () => void;
   onOpenBookmarks: () => void;
   searchEngineId: SearchEngineId;
   onSearchEngineChange: (id: SearchEngineId) => void;
+  /** Privacy → Clear Browsing Data Now (history + completed downloads + cache/cookies). */
+  onClearBrowsingData: () => void | Promise<void>;
+  /** Downloads → remove completed downloads from the list. */
+  onClearCompletedDownloads: () => void;
 }
 
 type SettingsSectionTab =
@@ -45,6 +50,55 @@ const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
   { tab: "history", icon: "history", label: "History" },
 ];
 
+/** Real keyboard shortcuts implemented in App.tsx's global keydown handler. */
+const SHORTCUTS: { action: string; keys: string }[] = [
+  { action: "New tab", keys: "Ctrl+T" },
+  { action: "Reopen closed tab", keys: "Ctrl+Shift+T" },
+  { action: "Close tab", keys: "Ctrl+W" },
+  { action: "Duplicate tab", keys: "Ctrl+Shift+D" },
+  { action: "Next / previous tab", keys: "Ctrl+Tab / Ctrl+Shift+Tab" },
+  { action: "Jump to tab 1–8", keys: "Ctrl+1 … Ctrl+8" },
+  { action: "Jump to last tab", keys: "Ctrl+9" },
+  { action: "Focus address bar", keys: "Ctrl+L" },
+  { action: "Reload page", keys: "Ctrl+R / F5" },
+  { action: "Back / forward", keys: "Alt+← / Alt+→" },
+  { action: "History", keys: "Ctrl+H" },
+  { action: "Bookmarks", keys: "Ctrl+B" },
+  { action: "Downloads", keys: "Ctrl+J" },
+  { action: "Settings", keys: "Ctrl+," },
+  { action: "AI search (home)", keys: "Ctrl+K" },
+];
+
+/** A working on/off switch using the design's toggle-track/thumb classes. */
+function Toggle({
+  checked,
+  onToggle,
+  label,
+}: {
+  checked: boolean;
+  onToggle: () => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onToggle}
+      className="toggle-btn shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus rounded-full"
+    >
+      <span
+        className={`toggle-track flex items-center px-gutter-xs rounded-full border ${
+          checked ? "bg-primary border-primary" : "bg-surface-container border-outline-subtle"
+        }`}
+      >
+        <span className={`toggle-thumb rounded-full ${checked ? "bg-on-primary" : "bg-on-surface-variant"}`} />
+      </span>
+    </button>
+  );
+}
+
 export function SettingsPage({
   isDark,
   onToggleDarkMode,
@@ -54,15 +108,64 @@ export function SettingsPage({
   onResetBackground,
   historyCount,
   bookmarksCount,
+  downloadsCount,
   onClearHistory,
   onOpenHistory,
   onOpenBookmarks,
   searchEngineId,
   onSearchEngineChange,
+  onClearBrowsingData,
+  onClearCompletedDownloads,
 }: SettingsPageProps) {
   const [activeTab, setActiveTab] = useState<SettingsSectionTab>("general");
   const [clearedNotice, setClearedNotice] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
+
+  // Privacy & Downloads preferences — persisted to localStorage and pushed to
+  // the main process via IPC so they actually take effect (DNT header, save
+  // dialog). "Clear on quit" / "Shortcuts enabled" are read by App.tsx at
+  // quit-time and on each keydown, so no prop drilling is needed.
+  const [dnt, setDnt] = useState(() => localStorage.getItem("axiom-dnt") === "1");
+  const [clearOnQuit, setClearOnQuit] = useState(() => localStorage.getItem("axiom-clear-on-quit") === "1");
+  const [alwaysAsk, setAlwaysAsk] = useState(() => localStorage.getItem("axiom-always-ask-downloads") !== "0");
+  const [shortcutsEnabled, setShortcutsEnabled] = useState(() => localStorage.getItem("axiom-shortcuts-enabled") !== "0");
+  const [privacyNotice, setPrivacyNotice] = useState(false);
+
+  function persistToggle(key: string, value: boolean, ipc?: (v: boolean) => void) {
+    try {
+      localStorage.setItem(key, value ? "1" : "0");
+    } catch {
+      /* ignore quota errors */
+    }
+    ipc?.(value);
+  }
+  const toggleDnt = () => {
+    const v = !dnt;
+    setDnt(v);
+    persistToggle("axiom-dnt", v, (x) => window.electronAPI?.setDnt?.(x));
+  };
+  const toggleClearOnQuit = () => {
+    const v = !clearOnQuit;
+    setClearOnQuit(v);
+    persistToggle("axiom-clear-on-quit", v);
+  };
+  const toggleAlwaysAsk = () => {
+    const v = !alwaysAsk;
+    setAlwaysAsk(v);
+    persistToggle("axiom-always-ask-downloads", v, (x) => window.electronAPI?.setAlwaysAskDownloads?.(x));
+  };
+  const toggleShortcuts = () => {
+    const v = !shortcutsEnabled;
+    setShortcutsEnabled(v);
+    persistToggle("axiom-shortcuts-enabled", v);
+  };
+
+  function handleClearBrowsingDataNow() {
+    Promise.resolve(onClearBrowsingData()).finally(() => {
+      setPrivacyNotice(true);
+      setTimeout(() => setPrivacyNotice(false), 3000);
+    });
+  }
 
   const handleClearHistory = () => {
     onClearHistory();
@@ -75,7 +178,7 @@ export function SettingsPage({
     <div className="flex-1 flex min-h-0 w-full bg-surface">
       <aside
         aria-label="Settings navigation"
-        className="settings-sidebar shrink-0 bg-surface-container-low/60 border-r border-outline-subtle p-gutter-lg flex flex-col gap-gutter-lg"
+        className="settings-sidebar shrink-0 bg-surface-container-low border-r border-outline-subtle p-gutter-lg flex flex-col gap-gutter-lg"
       >
         <div className="px-gutter-sm pt-gutter-xs">
           <h1 className="font-headline text-headline-md text-on-surface">Settings</h1>
@@ -633,41 +736,190 @@ export function SettingsPage({
             </>
           )}
 
-          {(activeTab === "privacy" ||
-            activeTab === "downloads" ||
-            activeTab === "shortcuts") && (
+          {activeTab === "privacy" && (
             <>
               <header className="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-subtle">
-                <h2 className="font-display text-display-lg-mobile text-on-surface">
-                  {activeTab === "privacy"
-                    ? "Privacy & Security"
-                    : activeTab === "downloads"
-                    ? "Downloads"
-                    : "Shortcuts"}
-                </h2>
+                <h2 className="font-display text-display-lg-mobile text-on-surface">Privacy &amp; Security</h2>
                 <p className="font-body text-body-md text-on-surface-variant">
-                  Preferences for this section are not yet available.
+                  Control tracking and browsing data. Preferences here take effect immediately and persist across launches.
                 </p>
               </header>
-              <section className="flex flex-col gap-gutter-md">
-                <div className="flex flex-col gap-gutter-xs p-gutter-lg rounded-lg bg-surface-container-low/70 border border-outline-subtle">
-                  <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
-                    <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
-                      {activeTab === "privacy"
-                        ? "shield"
-                        : activeTab === "downloads"
-                        ? "download"
-                        : "keyboard"}
-                    </span>
-                    {activeTab === "privacy"
-                      ? "Privacy & Security"
-                      : activeTab === "downloads"
-                      ? "Downloads"
-                      : "Shortcuts"}
-                  </span>
-                  <span className="font-body text-body-sm text-on-surface-variant">
-                    This panel is a placeholder. Configuration options will appear here in a future release.
-                  </span>
+
+              <section aria-labelledby="privacy-heading" className="flex flex-col gap-gutter-md">
+                <h3 id="privacy-heading" className="font-label text-label-md text-neutral-90">Tracking</h3>
+                <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
+                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">shield</span>
+                        Send &ldquo;Do Not Track&rdquo; header
+                      </span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        Asks sites not to track you. Applied to every outgoing request; some sites ignore it.
+                      </span>
+                    </div>
+                    <Toggle checked={dnt} onToggle={toggleDnt} label="Send Do Not Track header" />
+                  </div>
+                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">delete_sweep</span>
+                        Clear browsing data on quit
+                      </span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        Wipe local history and completed downloads when the browser closes. Bookmarks and settings are kept.
+                      </span>
+                    </div>
+                    <Toggle checked={clearOnQuit} onToggle={toggleClearOnQuit} label="Clear browsing data on quit" />
+                  </div>
+                </div>
+              </section>
+
+              <section aria-labelledby="privacy-data-heading" className="flex flex-col gap-gutter-md">
+                <h3 id="privacy-data-heading" className="font-label text-label-md text-neutral-90">Browsing Data</h3>
+                <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
+                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">cleaning_services</span>
+                        Clear browsing data now
+                      </span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        Clears history, completed downloads, cache, cookies and service workers. Bookmarks and settings are kept.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleClearBrowsingDataNow}
+                      className="px-gutter-md py-gutter-sm rounded-md bg-primary text-on-primary border border-primary hover:bg-primary-70 inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">delete_sweep</span>
+                      <span className="font-label text-label-sm text-on-primary">Clear Now</span>
+                    </button>
+                  </div>
+                </div>
+                {privacyNotice && (
+                  <div className="flex items-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-md bg-accent-purple-soft/40 border border-outline-subtle">
+                    <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">check_circle</span>
+                    <span className="font-body text-body-sm text-on-surface">Browsing data cleared successfully.</span>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {activeTab === "downloads" && (
+            <>
+              <header className="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-subtle">
+                <h2 className="font-display text-display-lg-mobile text-on-surface">Downloads</h2>
+                <p className="font-body text-body-md text-on-surface-variant">
+                  Choose where files are saved and manage the download list.
+                </p>
+              </header>
+
+              <section aria-labelledby="dl-location-heading" className="flex flex-col gap-gutter-md">
+                <h3 id="dl-location-heading" className="font-label text-label-md text-neutral-90">Download Location</h3>
+                <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
+                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">folder</span>
+                        Downloads folder
+                      </span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        Files are saved to your system Downloads folder.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => window.electronAPI?.openDownloadsFolder?.()}
+                      className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-primary-70" aria-hidden="true">open_in_new</span>
+                      <span className="font-label text-label-sm">Open folder</span>
+                    </button>
+                  </div>
+                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">help</span>
+                        Always ask where to save
+                      </span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        Show the save dialog for every download. Turn off to save straight to the Downloads folder.
+                      </span>
+                    </div>
+                    <Toggle checked={alwaysAsk} onToggle={toggleAlwaysAsk} label="Always ask where to save" />
+                  </div>
+                </div>
+              </section>
+
+              <section aria-labelledby="dl-list-heading" className="flex flex-col gap-gutter-md">
+                <h3 id="dl-list-heading" className="font-label text-label-md text-neutral-90">Download List</h3>
+                <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
+                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">download</span>
+                        {downloadsCount} download{downloadsCount === 1 ? "" : "s"} recorded
+                      </span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        Remove completed downloads from the list. The files themselves are not deleted from disk.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onClearCompletedDownloads}
+                      disabled={downloadsCount === 0}
+                      className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus disabled:opacity-50 disabled:pointer-events-none"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-primary-70" aria-hidden="true">delete_sweep</span>
+                      <span className="font-label text-label-sm">Clear completed</span>
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
+
+          {activeTab === "shortcuts" && (
+            <>
+              <header className="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-subtle">
+                <h2 className="font-display text-display-lg-mobile text-on-surface">Shortcuts</h2>
+                <p className="font-body text-body-md text-on-surface-variant">
+                  Keyboard shortcuts in the browser. Turn them off if they conflict with sites you use.
+                </p>
+              </header>
+
+              <section aria-labelledby="sc-enable-heading" className="flex flex-col gap-gutter-md">
+                <h3 id="sc-enable-heading" className="font-label text-label-md text-neutral-90">Keyboard Shortcuts</h3>
+                <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
+                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">keyboard</span>
+                        Enable keyboard shortcuts
+                      </span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        When off, the browser stops intercepting Ctrl+T, Ctrl+W, Ctrl+Tab and the rest.
+                      </span>
+                    </div>
+                    <Toggle checked={shortcutsEnabled} onToggle={toggleShortcuts} label="Enable keyboard shortcuts" />
+                  </div>
+                </div>
+              </section>
+
+              <section aria-labelledby="sc-ref-heading" className="flex flex-col gap-gutter-md">
+                <h3 id="sc-ref-heading" className="font-label text-label-md text-neutral-90">Reference</h3>
+                <div className="rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
+                  <ul className="divide-y divide-outline-subtle/70">
+                    {SHORTCUTS.map((s) => (
+                      <li key={s.action} className="px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-md">
+                        <span className="font-body text-body-sm text-on-surface">{s.action}</span>
+                        <kbd className="font-mono text-mono-sm text-on-surface-variant bg-surface border border-outline-subtle rounded px-gutter-xs py-0.5 shrink-0">{s.keys}</kbd>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               </section>
             </>
