@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import 'ai_chat.dart';
 import 'common.dart';
 import 'data.dart';
 import 'download_manager.dart';
@@ -62,6 +65,7 @@ class _BrowserPageState extends State<BrowserPage> {
   bool _bookmarked = false;
   bool _loading = false;
   bool _sheetOpen = false;
+  int _zoom = 100;
 
   Future<void> _offerDownload(String url, {bool video = false}) async {
     if (_sheetOpen || !mounted) return;
@@ -170,6 +174,7 @@ class _BrowserPageState extends State<BrowserPage> {
                 bookmarked: _bookmarked,
                 addressController: _address,
                 onAddressSubmitted: (_) => _open(),
+                onAi: _openAi,
               ),
               if (_loading) const LinearProgressIndicator(minHeight: 2),
               Expanded(
@@ -281,6 +286,7 @@ document.addEventListener('contextmenu', function (e) {
                       url: value,
                     );
                     await AppStore.instance.recordHistory(safeTitle, value);
+                    await _applyZoom();
                   },
                   onDownloadStartRequest: (controller, request) {
                     unawaited(DownloadManager.instance.start(request));
@@ -304,6 +310,102 @@ document.addEventListener('contextmenu', function (e) {
         ),
       ),
     );
+  }
+
+  /// Opens the full-screen AI chat with the current page as context.
+  Future<void> _openAi() async {
+    String? text;
+    try {
+      final result = await _controller?.evaluateJavascript(
+        source: 'document.body ? document.body.innerText : ""',
+      );
+      if (result is String && result.trim().isNotEmpty) {
+        text = result.trim();
+        if (text.length > 8000) text = text.substring(0, 8000);
+      }
+    } catch (_) {
+      // The backend can still fetch the page from its URL.
+    }
+    if (!mounted) return;
+    final title = _title.trim().isEmpty ? _domain(_url) : _title.trim();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AiChatPage(
+          pageContext: text,
+          pageContextTitle: title,
+          pageUrl: _url,
+          pageTitle: title,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _menuBack() async {
+    final controller = _controller;
+    if (controller != null && await controller.canGoBack()) {
+      await controller.goBack();
+    }
+  }
+
+  Future<void> _copyLink() async {
+    await Clipboard.setData(ClipboardData(text: _url));
+    _snack('Link copied');
+  }
+
+  void _translate() {
+    final target = Uri.encodeComponent(_url);
+    _controller?.loadUrl(
+      urlRequest: URLRequest(
+        url: WebUri('https://translate.google.com/translate?sl=auto&tl=en&u=$target'),
+      ),
+    );
+  }
+
+  Future<void> _findInPage() async {
+    if (!mounted) return;
+    var query = '';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Find in page'),
+        content: TextField(
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Search this page'),
+          onChanged: (value) => query = value,
+          onSubmitted: (value) => Navigator.of(dialogContext).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(query),
+            child: const Text('Find'),
+          ),
+        ],
+      ),
+    );
+    final text = result?.trim() ?? '';
+    if (text.isEmpty || !mounted) return;
+    final found = await _controller?.evaluateJavascript(
+      source: 'window.find(${jsonEncode(text)}, false, false, true)',
+    );
+    if (found == false) _snack('No matches found');
+  }
+
+  Future<void> _setZoom(int value) async {
+    _zoom = value;
+    await _applyZoom();
+  }
+
+  Future<void> _applyZoom() async {
+    try {
+      await _controller?.evaluateJavascript(
+        source:
+        "document.documentElement.style.zoom = '${_zoom / 100}';",
+      );
+    } catch (_) {}
   }
 
   Future<void> _goBack(BuildContext context) async {
@@ -331,6 +433,15 @@ document.addEventListener('contextmenu', function (e) {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) => MainMenuSheet(
+        tabCount: TabsManager.instance.count,
+        zoomLevel: _zoom,
+        onZoomChanged: _setZoom,
+        onBack: _menuBack,
+        onForward: _goForward,
+        onReload: () => _controller?.reload(),
+        onShare: _copyLink,
+        onFindInPage: _findInPage,
+        onTranslate: _translate,
         onNewTab: () {
           if (!mounted) return;
           TabRouter.openWeb(context, 'browser://newtab');

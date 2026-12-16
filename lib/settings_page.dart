@@ -1,8 +1,20 @@
 import 'package:flutter/material.dart';
 
-import 'theme.dart';
+import 'app_settings.dart' hide AxiomApi;
+import 'axiom_api.dart';
 import 'common.dart';
+import 'theme.dart';
 
+const List<String> _kLanguages = [
+  'English (United States)',
+  'English (United Kingdom)',
+  '日本語 (Japanese)',
+  'Deutsch (German)',
+];
+
+/// Settings page with all six tabs from the design: General, Appearance,
+/// Search, Privacy, Downloads, Shortcuts. Everything is persisted through
+/// [AppSettings]. The General tab follows the mobile design screen 07.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -12,20 +24,66 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   String _tab = 'General';
-  bool _confirmQuit = false;
-  bool _preloadShortcuts = true;
-  bool _openExternalInBackground = true;
-  bool _spellCheck = true;
+  final TextEditingController _homepageController = TextEditingController();
+  final TextEditingController _apiUrlController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _homepageController.text = AppSettings.instance.homepageUrl;
+    _apiUrlController.text = AppSettings.instance.apiUrl;
+  }
+
+  @override
+  void dispose() {
+    _homepageController.dispose();
+    _apiUrlController.dispose();
+    super.dispose();
+  }
 
   void _snack(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
+  }
+
+  Future<void> _update(void Function(AppSettings s) mutate) async {
+    await AppSettings.instance.update(mutate);
+  }
+
+  Future<void> _openHomepage() async {
+    final url = _homepageController.text.trim();
+    if (url.isEmpty) {
+      _snack('Enter a homepage URL first');
+      return;
+    }
+    await _update((s) => s.homepageUrl = url);
+    _snack('Homepage set to $url');
+  }
+
+  Future<void> _testBackend() async {
+    // Save whatever is typed in the field first, so the test always uses it.
+    final typed = _apiUrlController.text.trim();
+    if (typed.isNotEmpty && typed != AppSettings.instance.apiUrl) {
+      await _update((s) => s.apiUrl = typed);
+      AxiomApi.instance.reset();
+    }
+    _snack('Contacting ${AppSettings.instance.apiUrl} …');
+    final ok = await AxiomApi.instance.checkHealth();
+    if (!mounted) return;
+    _snack(
+      ok
+          ? 'AI backend reachable ✓'
+          : 'AI backend unreachable — check the address or start FastAPI',
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final tabs = [
+    const tabs = [
       _SettingsTabData('General', Icons.tune),
       _SettingsTabData('Appearance', Icons.palette),
       _SettingsTabData('Search', Icons.search),
@@ -41,9 +99,9 @@ class _SettingsPageState extends State<SettingsPage> {
         child: Column(
           children: [
             BrowserTopBar(
-              address: 'browser://settings/general',
+              address: 'browser://settings/${_tab.toLowerCase()}',
               onBack: () => Navigator.of(context).pop(),
-              onMenu: () => _snack('Main menu'),
+              onMenu: () => _snack('Use Back to return to the browser'),
             ),
             SizedBox(
               height: 52,
@@ -69,55 +127,42 @@ class _SettingsPageState extends State<SettingsPage> {
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(BSpace.md),
-                child: _tab == 'General'
-                    ? _GeneralSettings(
-                        confirmQuit: _confirmQuit,
-                        preloadShortcuts: _preloadShortcuts,
-                        openExternalInBackground: _openExternalInBackground,
-                        spellCheck: _spellCheck,
-                        onConfirmQuitChanged: (value) =>
-                            setState(() => _confirmQuit = value),
-                        onPreloadChanged: (value) =>
-                            setState(() => _preloadShortcuts = value),
-                        onOpenExternalChanged: (value) =>
-                            setState(() => _openExternalInBackground = value),
-                        onSpellCheckChanged: (value) =>
-                            setState(() => _spellCheck = value),
-                      )
-                    : Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(BSpace.xl),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _tab == 'Appearance'
-                                    ? Icons.palette
-                                    : _tab == 'Search'
-                                    ? Icons.search
-                                    : _tab == 'Privacy'
-                                    ? Icons.shield
-                                    : _tab == 'Downloads'
-                                    ? Icons.download
-                                    : Icons.keyboard,
-                                size: 36,
-                                color: BColors.onSurfaceVariant,
-                              ),
-                              const SizedBox(height: BSpace.md),
-                              Text(
-                                '$_tab settings',
-                                style: BTypography.title(),
-                              ),
-                              const SizedBox(height: BSpace.xs),
-                              Text(
-                                'This screen is not part of the mobile General design.',
-                                textAlign: TextAlign.center,
-                                style: BTypography.bodySmallMuted(),
-                              ),
-                            ],
-                          ),
-                        ),
+                child: ListenableBuilder(
+                  listenable: AppSettings.instance,
+                  builder: (context, _) {
+                    final s = AppSettings.instance;
+                    return switch (_tab) {
+                      'General' => _GeneralSettings(
+                        settings: s,
+                        homepageController: _homepageController,
+                        apiUrlController: _apiUrlController,
+                        onChanged: _update,
+                        onOpenHomepage: _openHomepage,
+                        onTestBackend: _testBackend,
                       ),
+                      'Appearance' => _AppearanceSettings(
+                        settings: s,
+                        onChanged: _update,
+                      ),
+                      'Search' => _SearchSettings(
+                        settings: s,
+                        onChanged: _update,
+                      ),
+                      'Privacy' => _PrivacySettings(
+                        settings: s,
+                        onChanged: _update,
+                      ),
+                      'Downloads' => _DownloadsSettings(
+                        settings: s,
+                        onChanged: _update,
+                      ),
+                      _ => _ShortcutsSettings(
+                        settings: s,
+                        onChanged: _update,
+                      ),
+                    };
+                  },
+                ),
               ),
             ),
           ],
@@ -127,8 +172,633 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
+typedef _SettingsMutator =
+Future<void> Function(void Function(AppSettings s) mutate);
+
+// ---------------------------------------------------------------------------
+// General (mobile design 07)
+// ---------------------------------------------------------------------------
+
+class _GeneralSettings extends StatelessWidget {
+  const _GeneralSettings({
+    required this.settings,
+    required this.homepageController,
+    required this.apiUrlController,
+    required this.onChanged,
+    required this.onOpenHomepage,
+    required this.onTestBackend,
+  });
+
+  final AppSettings settings;
+  final TextEditingController homepageController;
+  final TextEditingController apiUrlController;
+  final _SettingsMutator onChanged;
+  final VoidCallback onOpenHomepage;
+  final VoidCallback onTestBackend;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = settings;
+    final language = _kLanguages.contains(s.displayLanguage)
+        ? s.displayLanguage
+        : _kLanguages.first;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('General', style: BTypography.headline()),
+        const SizedBox(height: BSpace.xs),
+        Text(
+          'Configure startup behavior, homepage defaults, new tab preferences, and language.',
+          style: BTypography.bodySmallMuted(),
+        ),
+        const SizedBox(height: BSpace.lg),
+
+        Text(
+          'Startup Behavior',
+          style: BTypography.label(color: BColors.neutral90),
+        ),
+        const SizedBox(height: BSpace.xs),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('On startup', style: BTypography.title()),
+              const SizedBox(height: 2),
+              Text(
+                'Choose what Browser opens when launching a new browser session.',
+                style: BTypography.bodySmallMuted(),
+              ),
+              const SizedBox(height: BSpace.sm),
+              RadioOption(
+                title: 'Open New Tab page',
+                selected: s.startupMode == 'newTab',
+                onTap: () => onChanged((x) => x.startupMode = 'newTab'),
+              ),
+              RadioOption(
+                title: 'Continue where you left off',
+                selected: s.startupMode == 'continue',
+                onTap: () => onChanged((x) => x.startupMode = 'continue'),
+              ),
+              RadioOption(
+                title: 'Open a specific set of pages',
+                selected: s.startupMode == 'specificPages',
+                onTap: () => onChanged((x) => x.startupMode = 'specificPages'),
+              ),
+              const SizedBox(height: BSpace.sm),
+              const Divider(height: 1, color: BColors.outlineSubtle),
+              const SizedBox(height: BSpace.sm),
+              Text('Homepage Default', style: BTypography.title()),
+              const SizedBox(height: 2),
+              Text(
+                'Destination opened by the Home shortcut and new windows.',
+                style: BTypography.bodySmallMuted(),
+              ),
+              const SizedBox(height: BSpace.sm),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: homepageController,
+                      style: BTypography.monoSmall(color: BColors.onSurface),
+                      decoration: const InputDecoration(
+                        hintText: 'browser://home',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: BSpace.sm),
+                  OutlinedButton(
+                    onPressed: onOpenHomepage,
+                    child: const Text('Open homepage'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: BSpace.lg),
+        Text(
+          'New Tab Behavior',
+          style: BTypography.label(color: BColors.neutral90),
+        ),
+        const SizedBox(height: BSpace.xs),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('New tab destination', style: BTypography.title()),
+              const SizedBox(height: 2),
+              Text(
+                'Choose what appears when opening a New Tab.',
+                style: BTypography.bodySmallMuted(),
+              ),
+              const SizedBox(height: BSpace.sm),
+              RadioOption(
+                title: 'Open Browser Home',
+                selected: s.newTabDestination == 'browserHome',
+                onTap: () =>
+                    onChanged((x) => x.newTabDestination = 'browserHome'),
+              ),
+              RadioOption(
+                title: 'Open blank page',
+                selected: s.newTabDestination == 'blank',
+                onTap: () => onChanged((x) => x.newTabDestination = 'blank'),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: BSpace.lg),
+        Text(
+          'Browser Behavior',
+          style: BTypography.label(color: BColors.neutral90),
+        ),
+        const SizedBox(height: BSpace.xs),
+        SectionCard(
+          child: Column(
+            children: [
+              ToggleRow(
+                title: 'Confirm before quitting',
+                subtitle:
+                'Warn when closing the browser with multiple active tabs.',
+                value: s.confirmQuit,
+                onChanged: (v) => onChanged((x) => x.confirmQuit = v),
+              ),
+              const Divider(height: BSpace.md, color: BColors.outlineSubtle),
+              ToggleRow(
+                title: 'Preload frequent shortcuts',
+                subtitle:
+                'Warm Quick Access connections in the background for instant loading.',
+                value: s.preloadShortcuts,
+                onChanged: (v) => onChanged((x) => x.preloadShortcuts = v),
+              ),
+              const Divider(height: BSpace.md, color: BColors.outlineSubtle),
+              ToggleRow(
+                title: 'Open external links in background',
+                subtitle: 'Keep focus on your current tab from other apps.',
+                value: s.openExternalInBackground,
+                onChanged: (v) =>
+                    onChanged((x) => x.openExternalInBackground = v),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: BSpace.lg),
+        Text(
+          'Language Preferences',
+          style: BTypography.label(color: BColors.neutral90),
+        ),
+        const SizedBox(height: BSpace.xs),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Display language', style: BTypography.title()),
+              const SizedBox(height: 2),
+              Text(
+                'Language used for Browser menus, settings, and AI responses.',
+                style: BTypography.bodySmallMuted(),
+              ),
+              const SizedBox(height: BSpace.sm),
+              DropdownButtonFormField<String>(
+                initialValue: language,
+                decoration: const InputDecoration(labelText: 'Language'),
+                items: [
+                  for (final item in _kLanguages)
+                    DropdownMenuItem<String>(value: item, child: Text(item)),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    onChanged((x) => x.displayLanguage = value);
+                  }
+                },
+              ),
+              const SizedBox(height: BSpace.md),
+              const Divider(height: 1, color: BColors.outlineSubtle),
+              const SizedBox(height: BSpace.sm),
+              ToggleRow(
+                title: 'Spell check',
+                subtitle:
+                'Highlight spelling errors in web forms and text fields.',
+                value: s.spellCheck,
+                onChanged: (v) => onChanged((x) => x.spellCheck = v),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: BSpace.lg),
+        Text('AI Backend', style: BTypography.label(color: BColors.neutral90)),
+        const SizedBox(height: BSpace.xs),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Axiom backend address', style: BTypography.title()),
+              const SizedBox(height: 2),
+              Text(
+                'FastAPI server used by AI chat. On the Android emulator use '
+                    'http://10.0.2.2:8000; on a real device use your computer\'s '
+                    'LAN IP or an ngrok URL. Override at build time with '
+                    '--dart-define=API_URL=...',
+                style: BTypography.bodySmallMuted(),
+              ),
+              const SizedBox(height: BSpace.sm),
+              TextField(
+                controller: apiUrlController,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                style: BTypography.monoSmall(color: BColors.onSurface),
+                decoration: const InputDecoration(
+                  hintText: 'http://10.0.2.2:8000',
+                  isDense: true,
+                ),
+                onSubmitted: (value) => onChanged((x) {
+                  x.apiUrl = value.trim();
+                  AxiomApi.instance.reset();
+                }),
+              ),
+              const SizedBox(height: BSpace.sm),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: onTestBackend,
+                  icon: const Icon(Icons.cloud_sync_outlined, size: 16),
+                  label: const Text('Test connection'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BSpace.xl),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Appearance
+// ---------------------------------------------------------------------------
+
+class _AppearanceSettings extends StatelessWidget {
+  const _AppearanceSettings({required this.settings, required this.onChanged});
+
+  final AppSettings settings;
+  final _SettingsMutator onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = settings;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Appearance', style: BTypography.headline()),
+        const SizedBox(height: BSpace.xs),
+        Text(
+          'Theme, density, and visual hints across the browser.',
+          style: BTypography.bodySmallMuted(),
+        ),
+        const SizedBox(height: BSpace.lg),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Theme', style: BTypography.title()),
+              const SizedBox(height: 2),
+              Text(
+                'Axiom is designed dark-first; Light is derived from the same palette.',
+                style: BTypography.bodySmallMuted(),
+              ),
+              const SizedBox(height: BSpace.sm),
+              RadioOption(
+                title: 'Dark (default)',
+                selected: s.themeMode == 'dark',
+                onTap: () => onChanged((x) => x.themeMode = 'dark'),
+              ),
+              RadioOption(
+                title: 'Light',
+                selected: s.themeMode == 'light',
+                onTap: () => onChanged((x) => x.themeMode = 'light'),
+              ),
+              RadioOption(
+                title: 'Follow system',
+                selected: s.themeMode == 'system',
+                onTap: () => onChanged((x) => x.themeMode = 'system'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BSpace.lg),
+        SectionCard(
+          child: Column(
+            children: [
+              ToggleRow(
+                title: 'Show bookmark hints',
+                subtitle: 'Surface folder names on Quick Access tiles.',
+                value: s.showBookmarkBarHints,
+                onChanged: (v) => onChanged((x) => x.showBookmarkBarHints = v),
+              ),
+              const Divider(height: BSpace.md, color: BColors.outlineSubtle),
+              ToggleRow(
+                title: 'Compact tab cards',
+                subtitle: 'Fit more tab previews in the switcher grid.',
+                value: s.compactTabCards,
+                onChanged: (v) => onChanged((x) => x.compactTabCards = v),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BSpace.xl),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------
+
+class _SearchSettings extends StatelessWidget {
+  const _SearchSettings({required this.settings, required this.onChanged});
+
+  final AppSettings settings;
+  final _SettingsMutator onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = settings;
+    const engines = <String, String>{
+      'google': 'Google',
+      'duckduckgo': 'DuckDuckGo',
+      'bing': 'Bing',
+      'brave': 'Brave Search',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Search', style: BTypography.headline()),
+        const SizedBox(height: BSpace.xs),
+        Text(
+          'Default search engine and search suggestions.',
+          style: BTypography.bodySmallMuted(),
+        ),
+        const SizedBox(height: BSpace.lg),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Search engine', style: BTypography.title()),
+              const SizedBox(height: 2),
+              Text(
+                'Used when you type terms instead of a URL in the address bar.',
+                style: BTypography.bodySmallMuted(),
+              ),
+              const SizedBox(height: BSpace.sm),
+              for (final entry in engines.entries)
+                RadioOption(
+                  title: entry.value,
+                  selected: s.searchEngine == entry.key,
+                  onTap: () => onChanged((x) => x.searchEngine = entry.key),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BSpace.lg),
+        SectionCard(
+          child: ToggleRow(
+            title: 'AI suggestions in search',
+            subtitle: 'Offer AI completions while typing in the address bar.',
+            value: s.aiSuggestionsInSearch,
+            onChanged: (v) => onChanged((x) => x.aiSuggestionsInSearch = v),
+          ),
+        ),
+        const SizedBox(height: BSpace.xl),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Privacy
+// ---------------------------------------------------------------------------
+
+class _PrivacySettings extends StatelessWidget {
+  const _PrivacySettings({required this.settings, required this.onChanged});
+
+  final AppSettings settings;
+  final _SettingsMutator onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = settings;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Privacy', style: BTypography.headline()),
+        const SizedBox(height: BSpace.xs),
+        Text(
+          'Tracking protection, secure connections, and history retention.',
+          style: BTypography.bodySmallMuted(),
+        ),
+        const SizedBox(height: BSpace.lg),
+        SectionCard(
+          child: Column(
+            children: [
+              ToggleRow(
+                title: 'Block trackers',
+                subtitle: 'Stop known trackers from loading on visited pages.',
+                value: s.blockTrackers,
+                onChanged: (v) => onChanged((x) => x.blockTrackers = v),
+              ),
+              const Divider(height: BSpace.md, color: BColors.outlineSubtle),
+              ToggleRow(
+                title: 'HTTPS-only mode',
+                subtitle: 'Prefer encrypted connections when available.',
+                value: s.httpsOnly,
+                onChanged: (v) => onChanged((x) => x.httpsOnly = v),
+              ),
+              const Divider(height: BSpace.md, color: BColors.outlineSubtle),
+              ToggleRow(
+                title: 'Save browsing history',
+                subtitle: 'Record visited pages for the History screen.',
+                value: s.saveHistory,
+                onChanged: (v) => onChanged((x) => x.saveHistory = v),
+              ),
+              const Divider(height: BSpace.md, color: BColors.outlineSubtle),
+              ToggleRow(
+                title: 'Clear history on exit',
+                subtitle: 'Wipe local browsing data when the app closes.',
+                value: s.clearOnExit,
+                onChanged: (v) => onChanged((x) => x.clearOnExit = v),
+              ),
+              const Divider(height: BSpace.md, color: BColors.outlineSubtle),
+              ToggleRow(
+                title: 'Send “Do Not Track”',
+                subtitle: 'Request sites not to track your activity.',
+                value: s.doNotTrack,
+                onChanged: (v) => onChanged((x) => x.doNotTrack = v),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BSpace.xl),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Downloads
+// ---------------------------------------------------------------------------
+
+class _DownloadsSettings extends StatelessWidget {
+  const _DownloadsSettings({required this.settings, required this.onChanged});
+
+  final AppSettings settings;
+  final _SettingsMutator onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = settings;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Downloads', style: BTypography.headline()),
+        const SizedBox(height: BSpace.xs),
+        Text(
+          'Where files land and how you are notified.',
+          style: BTypography.bodySmallMuted(),
+        ),
+        const SizedBox(height: BSpace.lg),
+        SectionCard(
+          child: Column(
+            children: [
+              ToggleRow(
+                title: 'Ask where to save each file',
+                subtitle: 'Confirm the folder before a download starts.',
+                value: s.askWhereToSave,
+                onChanged: (v) => onChanged((x) => x.askWhereToSave = v),
+              ),
+              const Divider(height: BSpace.md, color: BColors.outlineSubtle),
+              ToggleRow(
+                title: 'Notify when complete',
+                subtitle: 'Show a message when a file finishes downloading.',
+                value: s.notifyWhenComplete,
+                onChanged: (v) => onChanged((x) => x.notifyWhenComplete = v),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BSpace.xl),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Shortcuts (keyboard/gesture hints)
+// ---------------------------------------------------------------------------
+
+class _ShortcutsSettings extends StatelessWidget {
+  const _ShortcutsSettings({required this.settings, required this.onChanged});
+
+  final AppSettings settings;
+  final _SettingsMutator onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = settings;
+    const shortcuts = <String, String>{
+      'Ctrl/Cmd + L': 'Focus the address bar',
+      'Ctrl/Cmd + K': 'Focus AI search',
+      'Ctrl/Cmd + T': 'New tab',
+      'Ctrl/Cmd + W': 'Close tab',
+      'Ctrl/Cmd + F': 'Find in page',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Shortcuts', style: BTypography.headline()),
+        const SizedBox(height: BSpace.xs),
+        Text(
+          'Where focus lands on a new tab, plus available keyboard shortcuts.',
+          style: BTypography.bodySmallMuted(),
+        ),
+        const SizedBox(height: BSpace.lg),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('New tab focus', style: BTypography.title()),
+              const SizedBox(height: 2),
+              Text(
+                'Which field is ready for typing when a new tab opens.',
+                style: BTypography.bodySmallMuted(),
+              ),
+              const SizedBox(height: BSpace.sm),
+              RadioOption(
+                title: 'Address bar',
+                selected: s.newTabSearchFocus == 'addressBar',
+                onTap: () =>
+                    onChanged((x) => x.newTabSearchFocus = 'addressBar'),
+              ),
+              RadioOption(
+                title: 'AI search',
+                selected: s.newTabSearchFocus == 'aiSearch',
+                onTap: () => onChanged((x) => x.newTabSearchFocus = 'aiSearch'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BSpace.lg),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Keyboard shortcuts', style: BTypography.title()),
+              const SizedBox(height: BSpace.sm),
+              for (final entry in shortcuts.entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 120,
+                        child: Text(
+                          entry.key,
+                          style: BTypography.monoSmall(
+                            color: BColors.onSurface,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          entry.value,
+                          style: BTypography.bodySmallMuted(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BSpace.xl),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Shared pieces
+// ---------------------------------------------------------------------------
+
 class _SettingsTabData {
   const _SettingsTabData(this.name, this.icon);
+
   final String name;
   final IconData icon;
 }
@@ -178,238 +848,6 @@ class _SettingsTab extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _GeneralSettings extends StatelessWidget {
-  const _GeneralSettings({
-    required this.confirmQuit,
-    required this.preloadShortcuts,
-    required this.openExternalInBackground,
-    required this.spellCheck,
-    required this.onConfirmQuitChanged,
-    required this.onPreloadChanged,
-    required this.onOpenExternalChanged,
-    required this.onSpellCheckChanged,
-  });
-
-  final bool confirmQuit;
-  final bool preloadShortcuts;
-  final bool openExternalInBackground;
-  final bool spellCheck;
-  final ValueChanged<bool> onConfirmQuitChanged;
-  final ValueChanged<bool> onPreloadChanged;
-  final ValueChanged<bool> onOpenExternalChanged;
-  final ValueChanged<bool> onSpellCheckChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('General', style: BTypography.headline()),
-        const SizedBox(height: BSpace.xs),
-        Text(
-          'Configure startup behavior, homepage defaults, new tab preferences, and language.',
-          style: BTypography.bodySmallMuted(),
-        ),
-        const SizedBox(height: BSpace.lg),
-
-        // Startup Behavior
-        Text(
-          'Startup Behavior',
-          style: BTypography.label(color: BColors.neutral90),
-        ),
-        const SizedBox(height: BSpace.xs),
-        SectionCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('On startup', style: BTypography.title()),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Choose what Browser opens when launching a new browser session.',
-                    style: BTypography.bodySmallMuted(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: BSpace.sm),
-              RadioOption(
-                title: 'Open New Tab page',
-                selected: true,
-                onTap: () {},
-              ),
-              RadioOption(title: 'Continue where you left off', onTap: () {}),
-              RadioOption(title: 'Open a specific set of pages', onTap: () {}),
-              const SizedBox(height: BSpace.sm),
-              const Divider(height: 1, color: BColors.outlineSubtle),
-              const SizedBox(height: BSpace.sm),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Homepage Default', style: BTypography.title()),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Destination opened by the Home shortcut and new windows.',
-                    style: BTypography.bodySmallMuted(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: BSpace.sm),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      decoration: const InputDecoration(
-                        hintText: 'browser://newtab',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: BSpace.sm),
-                  OutlinedButton(
-                    onPressed: () {},
-                    child: const Text('Open homepage'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: BSpace.lg),
-        // New Tab Behavior
-        Text(
-          'New Tab Behavior',
-          style: BTypography.label(color: BColors.neutral90),
-        ),
-        const SizedBox(height: BSpace.xs),
-        SectionCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('New tab destination', style: BTypography.title()),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Choose what appears when opening a New Tab.',
-                    style: BTypography.bodySmallMuted(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: BSpace.sm),
-              RadioOption(
-                title: 'Open Browser Home',
-                selected: true,
-                onTap: () {},
-              ),
-              RadioOption(title: 'Open blank page', onTap: () {}),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: BSpace.lg),
-        // Browser Behavior
-        Text(
-          'Browser Behavior',
-          style: BTypography.label(color: BColors.neutral90),
-        ),
-        const SizedBox(height: BSpace.xs),
-        SectionCard(
-          child: Column(
-            children: [
-              ToggleRow(
-                title: 'Confirm before quitting',
-                subtitle:
-                    'Warn when closing the browser with multiple active tabs.',
-                value: confirmQuit,
-                onChanged: onConfirmQuitChanged,
-              ),
-              const Divider(height: BSpace.md, color: BColors.outlineSubtle),
-              ToggleRow(
-                title: 'Preload frequent shortcuts',
-                subtitle: 'Warm Quick Access connections in the background for instant loading.',
-                value: preloadShortcuts,
-                onChanged: onPreloadChanged,
-              ),
-              const Divider(height: BSpace.md, color: BColors.outlineSubtle),
-              ToggleRow(
-                title: 'Open external links in background',
-                subtitle: 'Keep focus on your current tab from other apps.',
-                value: openExternalInBackground,
-                onChanged: onOpenExternalChanged,
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: BSpace.lg),
-        // Language Preferences
-        Text(
-          'Language Preferences',
-          style: BTypography.label(color: BColors.neutral90),
-        ),
-        const SizedBox(height: BSpace.xs),
-        SectionCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Display language', style: BTypography.title()),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Language used for Browser menus, settings, and AI responses.',
-                    style: BTypography.bodySmallMuted(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: BSpace.sm),
-              DropdownButtonFormField<String>(
-                value: 'English (United States)',
-                decoration: const InputDecoration(labelText: 'Language'),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'English (United States)',
-                    child: Text('English (United States)'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'English (United Kingdom)',
-                    child: Text('English (United Kingdom)'),
-                  ),
-                  DropdownMenuItem(
-                    value: '日本語 (Japanese)',
-                    child: Text('日本語 (Japanese)'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'Deutsch (German)',
-                    child: Text('Deutsch (German)'),
-                  ),
-                ],
-                onChanged: (_) {},
-              ),
-              const SizedBox(height: BSpace.md),
-              const Divider(height: 1, color: BColors.outlineSubtle),
-              const SizedBox(height: BSpace.sm),
-              ToggleRow(
-                title: 'Spell check',
-                subtitle:
-                    'Highlight spelling errors in web forms and text fields.',
-                value: spellCheck,
-                onChanged: onSpellCheckChanged,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: BSpace.xl),
-      ],
     );
   }
 }

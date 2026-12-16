@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'ai_chat.dart';
 import 'theme.dart';
 import 'common.dart';
 import 'main_menu_sheet.dart';
@@ -179,19 +180,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _showAi() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: BColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom,
-        ),
-        child: const AiAssistantSheet(),
-      ),
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const AiChatPage()),
     );
   }
 
@@ -917,75 +907,6 @@ class _AddShortcutDialogState extends State<AddShortcutDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
-      ],
-    );
-  }
-}
-
-class AiAssistantSheet extends StatelessWidget {
-  const AiAssistantSheet({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            BSpace.lg,
-            BSpace.lg,
-            BSpace.lg,
-            BSpace.sm,
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.auto_awesome, color: BColors.primary),
-              const SizedBox(width: BSpace.sm),
-              Text('AI Assistant', style: BTypography.headline()),
-              const Spacer(),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close),
-                color: BColors.onSurfaceVariant,
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: BSpace.lg),
-          child: Text(
-            'Good evening. What would you like to explore today?',
-            style: BTypography.bodySmallMuted(),
-          ),
-        ),
-        const SizedBox(height: BSpace.lg),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: BSpace.lg),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  decoration: const InputDecoration(
-                    hintText: 'Ask AI or search anything...',
-                  ),
-                ),
-              ),
-              const SizedBox(width: BSpace.sm),
-              CircleAvatar(
-                backgroundColor: BColors.primary,
-                child: IconButton(
-                  onPressed: () {},
-                  icon: const Icon(
-                    Icons.arrow_upward,
-                    color: BColors.onPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: BSpace.lg),
       ],
     );
   }

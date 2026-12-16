@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 
 import 'theme.dart';
 
-class MainMenuSheet extends StatelessWidget {
+/// Main menu sheet, matching the mobile design's "Browser Navigation & Main
+/// Menu" screen. Every row is wired through callbacks so the host page can
+/// act on it; rows without a callback (or decorative rows such as Extensions
+/// and Password Manager) show a short message instead.
+class MainMenuSheet extends StatefulWidget {
   const MainMenuSheet({
     super.key,
     required this.onNewTab,
@@ -12,6 +16,17 @@ class MainMenuSheet extends StatelessWidget {
     required this.onDownloads,
     required this.onSettings,
     required this.onClearData,
+    this.onBack,
+    this.onForward,
+    this.onReload,
+    this.onShare,
+    this.onFindInPage,
+    this.onTranslate,
+    this.onDesktopSite,
+    this.desktopSiteOn = false,
+    this.zoomLevel = 100,
+    this.onZoomChanged,
+    this.tabCount = 1,
   });
 
   final VoidCallback onNewTab;
@@ -21,10 +36,57 @@ class MainMenuSheet extends StatelessWidget {
   final VoidCallback onDownloads;
   final VoidCallback onSettings;
   final VoidCallback onClearData;
+  final VoidCallback? onBack;
+  final VoidCallback? onForward;
+  final VoidCallback? onReload;
+  final VoidCallback? onShare;
+  final VoidCallback? onFindInPage;
+  final VoidCallback? onTranslate;
+  final VoidCallback? onDesktopSite;
+  final bool desktopSiteOn;
+  final ValueChanged<int>? onZoomChanged;
+  final int zoomLevel;
+  final int tabCount;
 
-  void _run(BuildContext context, VoidCallback action) {
+  @override
+  State<MainMenuSheet> createState() => _MainMenuSheetState();
+}
+
+class _MainMenuSheetState extends State<MainMenuSheet> {
+  late int _zoom = widget.zoomLevel;
+  late bool _desktopSiteOn = widget.desktopSiteOn;
+
+  /// Closes the sheet first, then runs [action] on the host page.
+  void _run(VoidCallback action) {
     Navigator.of(context).pop();
     action();
+  }
+
+  void _bumpZoom(int delta) {
+    final next = (_zoom + delta).clamp(50, 200).toInt();
+    if (next == _zoom) return;
+    setState(() => _zoom = next);
+    widget.onZoomChanged?.call(next);
+  }
+
+  void _toggleDesktopSite() {
+    final callback = widget.onDesktopSite;
+    if (callback == null) {
+      _toast('Request Desktop Site needs an open website');
+      return;
+    }
+    setState(() => _desktopSiteOn = !_desktopSiteOn);
+    _run(callback);
+  }
+
+  void _toast(String message) {
+    // Capture the messenger BEFORE popping the sheet, then surface the
+    // message on the host page once the sheet is gone.
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).pop();
+    messenger.showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
   }
 
   @override
@@ -38,6 +100,7 @@ class MainMenuSheet extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Quick top row: Back, Forward, Reload, Share (design group A).
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   BSpace.md,
@@ -47,11 +110,34 @@ class MainMenuSheet extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    _MenuIconButton(Icons.arrow_back, () {}),
-                    _MenuIconButton(Icons.arrow_forward, () {}),
-                    _MenuIconButton(Icons.refresh, () {}),
-                    _MenuIconButton(Icons.ios_share, () {}),
-                    const Spacer(),
+                    _MenuNavButton(
+                      icon: Icons.arrow_back,
+                      tooltip: 'Back',
+                      onTap: widget.onBack == null
+                          ? null
+                          : () => _run(widget.onBack!),
+                    ),
+                    _MenuNavButton(
+                      icon: Icons.arrow_forward,
+                      tooltip: 'Forward',
+                      onTap: widget.onForward == null
+                          ? null
+                          : () => _run(widget.onForward!),
+                    ),
+                    _MenuNavButton(
+                      icon: Icons.refresh,
+                      tooltip: 'Reload',
+                      onTap: widget.onReload == null
+                          ? null
+                          : () => _run(widget.onReload!),
+                    ),
+                    _MenuNavButton(
+                      icon: Icons.ios_share,
+                      tooltip: 'Share',
+                      onTap: widget.onShare == null
+                          ? null
+                          : () => _run(widget.onShare!),
+                    ),
                   ],
                 ),
               ),
@@ -61,103 +147,152 @@ class MainMenuSheet extends StatelessWidget {
                   icon: Icons.tab,
                   title: 'New Tab',
                   highlighted: true,
-                  onTap: () => _run(context, onNewTab),
+                  onTap: () => _run(widget.onNewTab),
                 ),
                 _MenuRow(
                   icon: Icons.visibility_off,
                   title: 'New Private Tab',
-                  onTap: () => _run(context, onPrivateTab),
+                  onTap: () => _run(widget.onPrivateTab),
                 ),
               ]),
               _MenuSection('Library, Extensions, Security & Data', [
                 _MenuRow(
                   icon: Icons.bookmarks,
                   title: 'Bookmarks',
-                  trailing: const Icon(
-                    Icons.chevron_right,
-                    size: 18,
-                    color: BColors.onSurfaceVariant,
-                  ),
-                  onTap: () => _run(context, onBookmarks),
+                  trailing: const _Chevron(),
+                  onTap: () => _run(widget.onBookmarks),
                 ),
                 _MenuRow(
                   icon: Icons.history,
                   title: 'History',
-                  trailing: const Icon(
-                    Icons.chevron_right,
-                    size: 18,
-                    color: BColors.onSurfaceVariant,
-                  ),
-                  onTap: () => _run(context, onHistory),
+                  trailing: const _Chevron(),
+                  onTap: () => _run(widget.onHistory),
                 ),
                 _MenuRow(
                   icon: Icons.download,
                   title: 'Downloads',
-                  trailing: const Icon(
-                    Icons.chevron_right,
-                    size: 18,
-                    color: BColors.onSurfaceVariant,
-                  ),
-                  onTap: () => _run(context, onDownloads),
+                  trailing: const _Chevron(),
+                  onTap: () => _run(widget.onDownloads),
                 ),
-                _MenuRow(icon: Icons.extension, title: 'Extensions'),
-                _MenuRow(icon: Icons.key, title: 'Password Manager'),
+                _MenuRow(
+                  icon: Icons.extension,
+                  title: 'Extensions',
+                  onTap: () => _toast('Extensions are not supported on mobile'),
+                ),
+                _MenuRow(
+                  icon: Icons.key,
+                  title: 'Password Manager',
+                  onTap: () => _toast(
+                    'Password Manager requires an account — connect the backend first',
+                  ),
+                ),
                 _MenuRow(
                   icon: Icons.delete_sweep,
                   title: 'Clear Browsing Data',
-                  onTap: () => _run(context, onClearData),
+                  onTap: () => _run(widget.onClearData),
                 ),
               ]),
               _MenuSection('Zoom', [
                 _MenuRow(
                   icon: Icons.zoom_in,
                   title: 'Text Size',
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 18,
-                        tooltip: 'Decrease text size',
-                        onPressed: () {},
-                        icon: const Icon(
-                          Icons.remove,
-                          size: 18,
-                          color: BColors.onSurfaceVariant,
-                        ),
-                      ),
-                      Text('100%', style: BTypography.bodySmallMuted()),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 18,
-                        tooltip: 'Increase text size',
-                        onPressed: () {},
-                        icon: const Icon(
-                          Icons.add,
-                          size: 18,
-                          color: BColors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                  trailing: _ZoomStepper(
+                    value: _zoom,
+                    onDecrement: () => _bumpZoom(-10),
+                    onIncrement: () => _bumpZoom(10),
                   ),
                 ),
               ]),
-              _MenuSection('More Tools', [
-                _MenuRow(icon: Icons.find_in_page, title: 'Find in Page'),
-                _MenuRow(icon: Icons.translate, title: 'Translate'),
+              _MenuSection('Page Actions & Tools', [
+                _MenuRow(
+                  icon: Icons.find_in_page,
+                  title: 'Find in Page',
+                  onTap: widget.onFindInPage != null
+                      ? () => _run(widget.onFindInPage!)
+                      : () => _toast('Find in Page needs an open website'),
+                ),
+                _MenuRow(
+                  icon: Icons.translate,
+                  title: 'Translate',
+                  onTap: widget.onTranslate != null
+                      ? () => _run(widget.onTranslate!)
+                      : () => _toast('Translate needs an open website'),
+                ),
                 _MenuRow(
                   icon: Icons.desktop_windows,
                   title: 'Request Desktop Site',
+                  trailing: Switch(
+                    value: _desktopSiteOn,
+                    onChanged: widget.onDesktopSite != null
+                        ? (_) => _toggleDesktopSite()
+                        : null,
+                    activeTrackColor: BColors.primary,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onTap: _toggleDesktopSite,
                 ),
               ]),
               _MenuSection('Settings', [
                 _MenuRow(
                   icon: Icons.settings,
                   title: 'Settings',
-                  onTap: () => _run(context, onSettings),
+                  onTap: () => _run(widget.onSettings),
                 ),
               ]),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Chevron extends StatelessWidget {
+  const _Chevron();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Icon(
+      Icons.chevron_right,
+      size: 18,
+      color: BColors.onSurfaceVariant,
+    );
+  }
+}
+
+class _MenuNavButton extends StatelessWidget {
+  const _MenuNavButton({required this.icon, required this.tooltip, this.onTap});
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: Tooltip(
+          message: tooltip,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              height: 36,
+              decoration: BoxDecoration(
+                color: BColors.surface.withValues(alpha: enabled ? 0.7 : 0.4),
+                border: Border.all(color: BColors.outlineSubtle),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                icon,
+                size: 17,
+                color: enabled
+                    ? BColors.onSurface
+                    : BColors.onSurfaceVariant.withValues(alpha: 0.5),
+              ),
+            ),
           ),
         ),
       ),
@@ -223,7 +358,7 @@ class _MenuRow extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: highlighted
-              ? BColors.accentPurpleSoft.withValues(alpha: 90)
+              ? BColors.accentPurpleSoft.withValues(alpha: 0.35)
               : null,
           borderRadius: BorderRadius.circular(8),
         ),
@@ -235,21 +370,7 @@ class _MenuRow extends StatelessWidget {
               color: highlighted ? BColors.primary : BColors.onSurfaceVariant,
             ),
             const SizedBox(width: BSpace.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: BTypography.bodySmall(
-                      color: highlighted
-                          ? BColors.onSurface
-                          : BColors.onSurface,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            Expanded(child: Text(title, style: BTypography.bodySmall())),
             if (trailing != null) trailing!,
           ],
         ),
@@ -258,18 +379,60 @@ class _MenuRow extends StatelessWidget {
   }
 }
 
-class _MenuIconButton extends StatelessWidget {
-  const _MenuIconButton(this.icon, this.onTap);
+class _ZoomStepper extends StatelessWidget {
+  const _ZoomStepper({
+    required this.value,
+    required this.onDecrement,
+    required this.onIncrement,
+  });
 
-  final IconData icon;
-  final VoidCallback onTap;
+  final int value;
+  final VoidCallback onDecrement;
+  final VoidCallback onIncrement;
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      onPressed: onTap,
-      icon: Icon(icon, color: BColors.onSurfaceVariant),
-      iconSize: 20,
+    return Container(
+      decoration: BoxDecoration(
+        color: BColors.surface,
+        border: Border.all(color: BColors.outlineSubtle),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            iconSize: 18,
+            tooltip: 'Zoom out',
+            onPressed: value > 50 ? onDecrement : null,
+            icon: const Icon(
+              Icons.remove,
+              size: 18,
+              color: BColors.onSurfaceVariant,
+            ),
+          ),
+          SizedBox(
+            width: 44,
+            child: Text(
+              '$value%',
+              textAlign: TextAlign.center,
+              style: BTypography.monoSmall(color: BColors.onSurface),
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            iconSize: 18,
+            tooltip: 'Zoom in',
+            onPressed: value < 200 ? onIncrement : null,
+            icon: const Icon(
+              Icons.add,
+              size: 18,
+              color: BColors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

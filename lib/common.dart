@@ -62,6 +62,7 @@ class BrowserTopBar extends StatelessWidget {
     this.showTabCounter = true,
     this.addressController,
     this.onAddressSubmitted,
+    this.onAi,
   });
 
   final String address;
@@ -73,6 +74,9 @@ class BrowserTopBar extends StatelessWidget {
   final bool showTabCounter;
   final TextEditingController? addressController;
   final ValueChanged<String>? onAddressSubmitted;
+
+  /// Optional AI Assistant button (opens the full-screen AI chat).
+  final VoidCallback? onAi;
 
   @override
   Widget build(BuildContext context) {
@@ -162,6 +166,16 @@ class BrowserTopBar extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onAi != null) ...[
+                const SizedBox(width: BSpace.xs),
+                BToolbarButton(
+                  icon: Icons.auto_awesome,
+                  onTap: onAi,
+                  tooltip: 'AI Assistant',
+                  color: BColors.primary,
+                  size: 34,
+                ),
+              ],
               if (showTabCounter) ...[
                 const SizedBox(width: BSpace.xs),
                 const TabCounterButton(),
