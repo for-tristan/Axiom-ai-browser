@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
@@ -36,8 +38,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
       };
       final queryMatch =
           q.isEmpty ||
-          download.name.toLowerCase().contains(q) ||
-          download.size.toLowerCase().contains(q);
+              download.name.toLowerCase().contains(q) ||
+              download.size.toLowerCase().contains(q);
       return filterMatch && queryMatch;
     }).toList();
   }
@@ -167,22 +169,25 @@ class _DownloadsPageState extends State<DownloadsPage> {
                       ),
                     ),
                     const SizedBox(height: BSpace.md),
-                    Row(
-                      children: [
-                        _SummaryCard(
-                          label: 'Active Downloads',
-                          value:
-                              '${_downloads.where((d) => d.isActive).length} active',
-                          icon: Icons.download,
-                        ),
-                        const SizedBox(width: BSpace.sm),
-                        _SummaryCard(
-                          label: 'Completed Downloads',
-                          value:
-                              '${_downloads.where((d) => !d.isActive).length} items',
-                          icon: Icons.check_circle,
-                        ),
-                      ],
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _SummaryCard(
+                            label: 'Active Downloads',
+                            value:
+                            '${_downloads.where((d) => d.isActive).length} active',
+                            icon: Icons.download,
+                          ),
+                          const SizedBox(width: BSpace.sm),
+                          _SummaryCard(
+                            label: 'Completed Downloads',
+                            value:
+                            '${_downloads.where((d) => !d.isActive).length} items',
+                            icon: Icons.check_circle,
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: BSpace.md),
                     if (visible.isEmpty)
@@ -409,6 +414,23 @@ class _DownloadRow extends StatelessWidget {
   final ValueChanged<Download> onRetry;
   final ValueChanged<Download> onDelete;
 
+  /// The picture itself for downloaded images, otherwise the file type icon.
+  Widget _thumbnail(Color color) {
+    final icon = Icon(downloadIcon(download.icon), size: 22, color: color);
+    final path = download.filePath;
+    final isImage = RegExp(r'\.(png|jpe?g|gif|webp|bmp)$', caseSensitive: false)
+        .hasMatch(path ?? '');
+    if (path == null || !isImage || !download.isCompleted) return icon;
+    return Image.file(
+      File(path),
+      width: 40,
+      height: 40,
+      fit: BoxFit.cover,
+      cacheWidth: 160,
+      errorBuilder: (_, _, _) => icon,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final color = switch (download.status) {
@@ -429,17 +451,13 @@ class _DownloadRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 25),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  downloadIcon(download.icon),
-                  size: 22,
-                  color: color,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  color: color.withValues(alpha: 0.12),
+                  child: _thumbnail(color),
                 ),
               ),
               const SizedBox(width: BSpace.sm),
@@ -484,14 +502,14 @@ class _DownloadRow extends StatelessWidget {
                   ),
                 )
               else if (download.isFailed)
-                IconButton(
-                  onPressed: () => onRetry(download),
-                  icon: const Icon(
-                    Icons.refresh,
-                    size: 20,
-                    color: BColors.onSurfaceVariant,
+                  IconButton(
+                    onPressed: () => onRetry(download),
+                    icon: const Icon(
+                      Icons.refresh,
+                      size: 20,
+                      color: BColors.onSurfaceVariant,
+                    ),
                   ),
-                ),
               IconButton(
                 onPressed: () => onDelete(download),
                 icon: const Icon(
