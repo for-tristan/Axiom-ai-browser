@@ -103,6 +103,20 @@ function hostnameOf(url: string): string {
   }
 }
 
+// Relative time label for the home page "Recent Activity" list
+// (e.g. 14m ago, 1h ago, 3d ago). Falls back to a date for older items.
+function formatRelativeTime(timestamp: number): string {
+  const seconds = Math.max(1, Math.floor((Date.now() - timestamp) / 1000));
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(timestamp).toLocaleDateString();
+}
+
 type FaviconEvent = Event & { favicons?: string[] };
 type PageTitleEvent = Event & { title: string };
 type LoadFailureEvent = Event & {
@@ -122,7 +136,6 @@ function App() {
     isDark,
     tabBarColor,
     bgImage,
-    bgIsDark,
     setCustomBg,
     resetBackground,
   } = useTheme();
@@ -529,7 +542,7 @@ function App() {
 
   return (
     <div
-      className={`browser-window ${bgImage ? "has-bg" : ""} ${bgImage && bgIsDark ? "bg-dark" : ""} ${isDark ? "theme-dark" : ""}`}
+      className="w-full h-full flex flex-col bg-surface text-on-surface overflow-hidden"
       style={{
         ...(bgImage
           ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" }
@@ -598,10 +611,12 @@ function App() {
         downloadsActiveCount={downloadsActiveCount}
       />
 
-      <div className={`load-progress ${activeTab?.loading ? "active" : ""}`}></div>
+      <div className={`h-0.5 w-full bg-surface-container-low overflow-hidden transition-opacity duration-focus-glow ${activeTab?.loading ? "opacity-100" : "opacity-0"}`}>
+        <div className="h-full bg-primary transition-[width] duration-300 ease-focus-glow" style={{ width: activeTab?.loading ? "35%" : "0%" }}></div>
+      </div>
 
-      <div className="browser-body">
-        <div className="browser-content">
+      <div className="flex-1 flex min-h-0 relative">
+        <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
           {/* A tab shows its webview only when it has a real initialUrl AND is
               not an internal axiom:// page. Internal pages render the React
               page component below instead, so the webview must be hidden to
@@ -618,11 +633,17 @@ function App() {
               />
             ))}
             {activeTab?.error && (
-              <div className="browser-error-page">
-                <i className="fa-solid fa-triangle-exclamation error-icon"></i>
-                <h2>This page couldn’t be loaded</h2>
-                <p>{activeTab.error}</p>
-                <button className="error-retry-btn" onClick={() => webviewRefs.current.get(activeTabId)?.loadURL(activeTab.url)}>Try again</button>
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-gutter-md px-gutter-xl text-center bg-surface">
+                <span className="material-symbols-outlined text-[40px] text-on-surface-variant" aria-hidden="true">error</span>
+                <h2 className="font-headline text-headline-md text-on-surface">This page couldn’t be loaded</h2>
+                <p className="font-body text-body-md text-on-surface-variant max-w-md">{activeTab.error}</p>
+                <button
+                  className="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-md bg-primary text-on-primary font-label text-label-md hover:bg-primary-70 transition-colors duration-hover-shift"
+                  onClick={() => webviewRefs.current.get(activeTabId)?.loadURL(activeTab.url)}
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
+                  Try again
+                </button>
               </div>
             )}
           </section>
@@ -693,44 +714,155 @@ function App() {
           )}
 
           {!activeTab?.initialUrl && !activeTab?.internalPage && (
-            <main className="main-content">
-              <div className="landscape-bg"></div>
-              <div className="greeting-section">
-                <h1>{greeting} <span className="sparkle-symbol">✦</span></h1>
-              </div>
-              <form className="search-bar" onSubmit={(e) => { e.preventDefault(); navigateTo(query); }}>
-                <button
-                  type="button"
-                  className={`sparkle-ai-btn ${aiOpen ? "active" : ""}`}
-                  onClick={() => setAiOpen(true)}
-                  title="Ask Axiom AI"
-                  aria-label="Ask Axiom AI"
-                  aria-pressed={aiOpen}
-                >
-                  <h3 className="">✦</h3>
-                </button>
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask anything or search the web..." />
-                <button type="submit" className="icon-button submit-btn"><i className="fa-solid fa-arrow-right"></i></button>
-              </form>
-              <ShortcutsGrid shortcuts={shortcuts} onNavigate={navigateTo} onRemove={removeShortcut} onOpenAdd={() => { setNewName(""); setNewUrl(""); setAddError(""); setAddOpen(true); }} />
-              
-              {addOpen && (
-                <div className="shortcut-modal-backdrop" onMouseDown={() => setAddOpen(false)}>
-                  <form className="shortcut-modal" onMouseDown={e => e.stopPropagation()} onSubmit={handleAddShortcut}>
-                    <h3>Add shortcut</h3>
-                    <label>Name</label>
-                    <input value={newName} onChange={e => setNewName(e.target.value)} autoFocus />
-                    <label>Website address</label>
-                    <input value={newUrl} onChange={e => { setNewUrl(e.target.value); setAddError(""); }} />
-                    {addError && <p className="shortcut-error">{addError}</p>}
-                    <div className="shortcut-modal-actions">
-                      <button type="button" className="modal-cancel" onClick={() => setAddOpen(false)}>Cancel</button>
-                      <button type="submit" className="modal-save"><i className="fa-solid fa-plus"></i>Add shortcut</button>
+            <main className="canvas-ambient flex-1 min-w-0 flex flex-col items-center justify-center px-gutter-xl py-section-sm overflow-y-auto">
+              <div className="w-full max-w-3xl flex flex-col gap-section-md">
+                {/* Greeting + signature AI search bar */}
+                <div className="w-full flex flex-col items-center gap-gutter-xl">
+                  <header className="flex flex-col items-center text-center gap-gutter-sm">
+                    <div className="inline-flex items-center justify-center gap-gutter-md">
+                      <h1 className="font-display text-display-lg-mobile md:text-display-lg text-on-surface text-balance">{greeting}.</h1>
+                      <svg className="w-5 h-5 text-primary sparkle-animate shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M12 2.5C12.45 7.45 16.55 11.55 21.5 12C16.55 12.45 12.45 16.55 12 21.5C11.55 16.55 7.45 12.45 2.5 12C7.45 11.55 11.55 7.45 12 2.5Z" fill="currentColor" style={{ transformBox: "fill-box", transformOrigin: "center" }} />
+                      </svg>
                     </div>
-                  </form>
+                    <p className="font-body text-body-lg text-on-surface-variant text-pretty">What would you like to explore today?</p>
+                  </header>
+
+                  <section aria-label="AI Search" className="search-group relative w-full flex flex-col items-center">
+                    <div aria-hidden="true" className="ambient-spotlight pointer-events-none absolute -inset-x-24 -inset-y-16 rounded-full" />
+                    <div className="search-border-wrap relative z-10 w-full rounded-xl">
+                      <form
+                        role="search"
+                        className="search-shell w-full flex items-center gap-gutter-md px-gutter-xl py-gutter-lg rounded-xl"
+                        onSubmit={(e) => { e.preventDefault(); navigateTo(query); }}
+                      >
+                        <button
+                          type="button"
+                          className="shrink-0 hover:scale-105 active:scale-95 transition-transform duration-hover-shift"
+                          onClick={() => setAiOpen(true)}
+                          title="Ask Axiom AI"
+                          aria-label="Ask Axiom AI"
+                          aria-pressed={aiOpen}
+                        >
+                          <span className="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">auto_awesome</span>
+                        </button>
+                        <input
+                          type="search"
+                          aria-label="Ask AI or search anything"
+                          placeholder="Ask AI or search anything..."
+                          autoComplete="off"
+                          value={query}
+                          onChange={(e) => setQuery(e.target.value)}
+                          className="w-full bg-transparent border-0 p-0 font-body text-body-lg text-on-surface placeholder:text-on-surface-variant focus:ring-0 focus:outline-none"
+                        />
+                        <kbd className="hidden sm:inline-flex items-center px-gutter-sm py-gutter-xs rounded-md bg-surface-container/80 border border-outline-subtle font-mono text-mono-sm text-on-surface-variant shrink-0">⌘K</kbd>
+                        <button
+                          type="submit"
+                          aria-label="Submit search"
+                          className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary text-on-primary shrink-0 hover:bg-primary-70 hover:scale-105 active:scale-95 transition-colors transition-transform duration-hover-shift ease-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                        >
+                          <span className="material-symbols-outlined text-[19px]" aria-hidden="true">arrow_upward</span>
+                        </button>
+                      </form>
+                    </div>
+                  </section>
                 </div>
-              )}
-              
+
+                {/* Quick Access — live shortcuts */}
+                <section aria-labelledby="quick-access-heading" className="flex flex-col gap-gutter-md">
+                  <div className="flex items-center justify-between px-gutter-xs">
+                    <h2 id="quick-access-heading" className="font-label text-label-md text-neutral-90">Quick Access</h2>
+                  </div>
+                  <ShortcutsGrid shortcuts={shortcuts} onNavigate={navigateTo} onRemove={removeShortcut} onOpenAdd={() => { setNewName(""); setNewUrl(""); setAddError(""); setAddOpen(true); }} />
+                </section>
+
+                {/* Continue Browsing — recent bookmarks */}
+                {bookmarks.length > 0 && (
+                  <section aria-labelledby="continue-browsing-heading" className="flex flex-col gap-gutter-md">
+                    <div className="flex items-center justify-between px-gutter-xs">
+                      <h2 id="continue-browsing-heading" className="font-label text-label-md text-neutral-90">Continue Browsing</h2>
+                    </div>
+                    <div className="grid grid-cols-3 gap-gutter-md items-stretch">
+                      {bookmarks.slice(0, 3).map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          className="group glass-tile h-full rounded-lg p-gutter-md flex items-center gap-gutter-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus text-left"
+                          onClick={() => navigateTo(b.url)}
+                          title={b.url}
+                        >
+                          <span className="w-9 h-9 rounded-md bg-surface-container border border-outline-subtle flex items-center justify-center shrink-0 text-on-surface">
+                            {b.favicon ? (
+                              <img src={b.favicon} alt="" className="w-4 h-4 rounded-sm object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                            ) : (
+                              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">public</span>
+                            )}
+                          </span>
+                          <span className="min-w-0 flex-1 flex flex-col gap-gutter-xs">
+                            <span className="font-title text-title-md text-on-surface truncate">{b.title}</span>
+                            <span className="font-body text-body-sm text-on-surface-variant truncate">{hostnameOf(b.url)}</span>
+                          </span>
+                          <span className="material-symbols-outlined text-[16px] text-on-surface-variant opacity-0 group-hover:opacity-100 transition-opacity duration-hover-shift shrink-0" aria-hidden="true">arrow_outward</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Recent Activity — recent history */}
+                {historyEntries.length > 0 && (
+                  <section aria-labelledby="recent-activity-heading" className="flex flex-col gap-gutter-sm">
+                    <div className="flex items-center justify-between px-gutter-xs">
+                      <h2 id="recent-activity-heading" className="font-label text-label-md text-neutral-90">Recent Activity</h2>
+                    </div>
+                    <ul className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/50 border border-outline-subtle/60 px-gutter-lg">
+                      {historyEntries.slice(0, 5).map((h) => (
+                        <li key={h.id} className="py-gutter-md flex items-center justify-between gap-gutter-lg">
+                          <button type="button" className="flex items-center gap-gutter-md min-w-0 flex-1 text-left hover:opacity-80 transition-opacity" onClick={() => navigateTo(h.url)} title={h.url}>
+                            <span className="material-symbols-outlined text-on-surface-variant text-[16px] shrink-0" aria-hidden="true">history</span>
+                            <span className="font-body text-body-sm text-on-surface truncate">{h.title}</span>
+                          </button>
+                          <span className="font-label text-label-sm text-on-surface-variant tabular-nums shrink-0">{formatRelativeTime(h.visitedAt)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {addOpen && (
+                  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onMouseDown={() => setAddOpen(false)}>
+                    <form
+                      className="w-full max-w-sm mx-gutter-lg rounded-lg bg-surface-container border border-outline-subtle shadow-[0_22px_56px_-12px_rgba(0,0,0,0.8)] p-gutter-lg flex flex-col gap-gutter-md"
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onSubmit={handleAddShortcut}
+                    >
+                      <h3 className="font-headline text-headline-md text-on-surface">Add shortcut</h3>
+                      <label className="font-label text-label-sm text-on-surface-variant">Name</label>
+                      <input
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        autoFocus
+                        className="w-full rounded-md bg-surface border border-outline-subtle px-gutter-md py-gutter-sm font-body text-body-md text-on-surface focus:border-outline-focus focus:ring-2 focus:ring-outline-focus/25 focus:outline-none"
+                      />
+                      <label className="font-label text-label-sm text-on-surface-variant">Website address</label>
+                      <input
+                        value={newUrl}
+                        onChange={(e) => { setNewUrl(e.target.value); setAddError(""); }}
+                        placeholder="example.com"
+                        className="w-full rounded-md bg-surface border border-outline-subtle px-gutter-md py-gutter-sm font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-outline-focus focus:ring-2 focus:ring-outline-focus/25 focus:outline-none"
+                      />
+                      {addError && <p className="font-body text-body-sm text-red-400">{addError}</p>}
+                      <div className="flex items-center justify-end gap-gutter-sm pt-gutter-xs">
+                        <button type="button" className="px-gutter-md py-gutter-sm rounded-md font-label text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-hover-shift" onClick={() => setAddOpen(false)}>Cancel</button>
+                        <button type="submit" className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-md bg-primary text-on-primary font-label text-label-md hover:bg-primary-70 transition-colors duration-hover-shift">
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
+                          Add shortcut
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                )}
+              </div>
             </main>
           )}
         </div>

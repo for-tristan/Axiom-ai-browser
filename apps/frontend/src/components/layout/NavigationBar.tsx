@@ -205,44 +205,56 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
     if (event.key === 'Tab') closeSuggestions();
   }
 
+  const navBtn =
+    "nav-btn w-8 h-8 rounded-md inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus disabled:opacity-40 disabled:pointer-events-none";
+  const toolBtn =
+    "nav-btn w-8 h-8 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus relative";
+
   return (
-    <div className="navigation-bar">
-      <div className="nav-arrows">
+    <nav
+      aria-label="Browser navigation"
+      className="w-full bg-surface-container-low border-b border-outline-subtle px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md"
+    >
+      {/* Back / Forward / Reload(Stop) */}
+      <div className="flex items-center gap-gutter-xs shrink-0">
         <button
-          className="nav-arrow-btn"
+          type="button"
+          className={`nav-btn-back ${navBtn} ${canGoBack ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
           title="Back (Alt+Left)"
           aria-label="Back"
           onClick={onBack}
           disabled={!canGoBack}
         >
-          <i className="fa-solid fa-arrow-left"></i>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
         </button>
         <button
-          className="nav-arrow-btn"
+          type="button"
+          className={`nav-btn-forward ${navBtn} ${canGoForward ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
           title="Forward (Alt+Right)"
           aria-label="Forward"
           onClick={onForward}
           disabled={!canGoForward}
         >
-          <i className="fa-solid fa-arrow-right"></i>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
         </button>
         <button
-          className={`nav-arrow-btn ${activeTab?.loading ? "is-loading" : ""}`}
+          type="button"
+          className={`nav-btn-reload ${navBtn} ${activeTab?.loading ? "is-spinning" : ""} text-on-surface-variant hover:text-on-surface`}
           title={activeTab?.loading ? "Stop loading (Esc)" : "Reload (Ctrl+R)"}
-          aria-label={activeTab?.loading ? "Stop loading" : "Reload"}
+          aria-label={activeTab?.loading ? "Stop loading" : "Reload page"}
           onClick={activeTab?.loading ? onStop : onReload}
         >
-          {activeTab?.loading ? (
-            <span className="reload-ring-spinner" aria-hidden="true"></span>
-          ) : (
-            <i className="fa-solid fa-rotate-right"></i>
-          )}
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            {activeTab?.loading ? "close" : "refresh"}
+          </span>
         </button>
       </div>
 
+      {/* Address + search form */}
       <form
         ref={formRef}
-        className="address-bar-form"
+        role="search"
+        className="flex-1 max-w-2xl mx-auto flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-surface border border-outline-subtle hover:border-neutral-30 focus-within:border-outline-focus focus-within:ring-2 focus-within:ring-outline-focus/25 transition-colors duration-focus-glow"
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           if (showSuggestions && highlightedIndex >= 0) {
@@ -253,11 +265,21 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onAddressSearch();
         }}
       >
-        <i className={`fa-solid ${activeTab?.url?.startsWith("https://") ? "fa-lock" : "fa-globe"} address-lock`}></i>
+        <button
+          type="button"
+          title="Site security & permissions"
+          aria-label="Site information"
+          className="w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift shrink-0"
+          tabIndex={-1}
+        >
+          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+            {activeTab?.url?.startsWith("https://") ? "lock" : "public"}
+          </span>
+        </button>
         <input
           ref={addressInputRef}
           type="text"
-          className="address-input"
+          aria-label="Address and search bar"
           value={addressQuery}
           role="combobox"
           aria-autocomplete="list"
@@ -274,32 +296,34 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             e.currentTarget.select();
           }}
           onKeyDown={handleInputKeyDown}
-          placeholder="Search or enter address"
+          placeholder="Search or enter website name"
+          className="w-full bg-transparent border-0 p-0 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:ring-0 focus:outline-none"
         />
-        {/* Page-aware "Ask AI" is only offered when a real page is open. On a
-            new tab the "Ask AI" sparkle button in the search bar opens the
-            AI chat sidebar instead. */}
-        {activeTab?.url && (
-          <button
-            type="button"
-            className={`address-ai-btn ${aiOpen ? "active" : ""}`}
-            title={aiOpen ? "Hide AI Assistant" : "Show AI Assistant"}
-            aria-pressed={aiOpen}
-            onClick={() => {
-              closeSuggestions();
-              setAiOpen((open) => !open);
-            }}
+        {/* Bookmark this page — star lives in the address bar (design). */}
+        <button
+          type="button"
+          title={isCurrentBookmarked ? "Bookmarked (Click to remove)" : "Bookmark this page (Ctrl+D)"}
+          aria-label="Bookmark this page"
+          aria-pressed={isCurrentBookmarked}
+          onClick={() => { closeSuggestions(); onToggleBookmark(); }}
+          className={`nav-btn w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${isCurrentBookmarked ? "text-primary" : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"}`}
+        >
+          <span
+            className={`material-symbols-outlined text-[16px] ${isCurrentBookmarked ? "is-popped" : ""}`}
+            aria-hidden="true"
+            style={isCurrentBookmarked ? { fontVariationSettings: "'FILL' 1" } : undefined}
           >
-            <i className="fa-solid fa-wand-magic-sparkles"></i> Ask AI
-          </button>
-        )}
+            star
+          </span>
+        </button>
+        <kbd className="hidden md:inline-flex items-center px-gutter-xs rounded bg-surface-container-low border border-outline-subtle/70 font-mono text-mono-sm text-on-surface-variant shrink-0">⌘L</kbd>
 
         {showSuggestions && (
           <div
-            className="address-suggestions"
             id="address-suggestions"
             role="listbox"
             aria-label="Address suggestions"
+            className="absolute left-0 right-0 top-full mt-gutter-xs rounded-lg bg-surface-container border border-outline-subtle shadow-[0_18px_46px_-12px_rgba(0,0,0,0.72)] py-gutter-xs overflow-hidden z-50"
           >
             {suggestions.map((suggestion, index) => (
               <button
@@ -307,141 +331,95 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
                 type="button"
                 role="option"
                 aria-selected={index === highlightedIndex}
-                className={`address-suggestion ${index === highlightedIndex ? "is-highlighted" : ""}`}
+                className={`w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm text-left transition-colors duration-hover-shift ${index === highlightedIndex ? "bg-surface-container-high" : "hover:bg-surface-container-high/60"}`}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setHighlightedIndex(index)}
                 onClick={() => chooseSuggestion(suggestion)}
               >
-                <span className="address-suggestion-icon" aria-hidden="true">
-                  <i className={suggestion.icon}></i>
-                  {suggestion.favicon && (
-                    <img
-                      className="address-suggestion-favicon"
-                      src={suggestion.favicon}
-                      alt=""
-                      onError={(event) => {
-                        event.currentTarget.style.display = "none";
-                      }}
-                    />
-                  )}
+                <span className="w-5 h-5 shrink-0 inline-flex items-center justify-center text-on-surface-variant" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[18px]">{suggestion.icon?.startsWith("fa-") ? "link" : "link"}</span>
                 </span>
-                <span className="address-suggestion-text">
-                  <span className="address-suggestion-title">{suggestion.title}</span>
-                  <span className="address-suggestion-subtitle">{suggestion.subtitle}</span>
+                <span className="min-w-0 flex-1 flex flex-col">
+                  <span className="font-body text-body-sm text-on-surface truncate">{suggestion.title}</span>
+                  <span className="font-body text-body-sm text-on-surface-variant truncate">{suggestion.subtitle}</span>
                 </span>
-                {suggestion.kind === "url" && (
-                  <span className="address-suggestion-kind">Open</span>
-                )}
-                {suggestion.kind === "search" && (
-                  <span className="address-suggestion-kind">Search</span>
-                )}
-                {suggestion.kind === "bookmark" && (
-                  <span className="address-suggestion-kind">Bookmark</span>
-                )}
+                {suggestion.kind === "url" && <span className="font-label text-label-sm text-on-surface-variant shrink-0">Open</span>}
+                {suggestion.kind === "search" && <span className="font-label text-label-sm text-on-surface-variant shrink-0">Search</span>}
+                {suggestion.kind === "bookmark" && <span className="font-label text-label-sm text-primary shrink-0">Bookmark</span>}
               </button>
             ))}
           </div>
         )}
       </form>
 
-      <div className="browser-tools">
-        {/* Bookmark this page — toggles a bookmark on the current page.
-            It does NOT open the Bookmarks page (that's in the 3-dot menu
-            below); the star's only job is save/un-save the current URL. */}
-        <button
-          type="button"
-          className={`tool-btn ${isCurrentBookmarked ? "bookmarked-active" : ""}`}
-          title={isCurrentBookmarked ? "Bookmarked (Click to remove)" : "Bookmark this page"}
-          aria-label="Bookmark this page"
-          aria-pressed={isCurrentBookmarked}
-          onClick={onToggleBookmark}
-        >
-          <i className={isCurrentBookmarked ? "fa-solid fa-star text-gold" : "fa-regular fa-star"} aria-hidden="true"></i>
+      {/* Right cluster: History / Downloads / Menu / AI Assistant */}
+      <div className="flex items-center gap-gutter-xs shrink-0">
+        <button type="button" title="History (Ctrl+H)" aria-label="History" className={toolBtn} onClick={onOpenHistory}>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
         </button>
-
-        {/* History Button */}
-        <button
-          className="tool-btn"
-          title="History (Visited pages & customize)"
-          aria-label="History"
-          onClick={onOpenHistory}
-        >
-          <i className="fa-solid fa-clock-rotate-left"></i>
-        </button>
-
-        {/* Downloads Button */}
-        <button
-          className="tool-btn downloads-btn"
-          title="Downloads"
-          aria-label="Downloads"
-          onClick={onOpenDownloads}
-        >
-          <i className="fa-solid fa-download"></i>
+        <button type="button" title="Downloads (Ctrl+J)" aria-label="Downloads" className={toolBtn} onClick={onOpenDownloads}>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
           {downloadsActiveCount > 0 && (
-            <span className="downloads-badge">{downloadsActiveCount}</span>
+            <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary font-label text-label-sm flex items-center justify-center">
+              {downloadsActiveCount}
+            </span>
           )}
         </button>
 
         {/* 3-dot "more" menu: History / Bookmarks / Downloads / Settings */}
-        <div className="more-menu-wrapper" ref={menuContainerRef}>
+        <div className="relative" ref={menuContainerRef}>
           <button
             type="button"
-            className={`tool-btn ${menuOpen ? "active" : ""}`}
-            title="More options"
-            aria-label="More options"
+            className={`${toolBtn} ${menuOpen ? "bg-surface-container text-on-surface" : ""}`}
+            title="Main menu"
+            aria-label="Main menu"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((prev) => !prev)}
           >
-            <i className="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">more_horiz</span>
           </button>
 
           {menuOpen && (
-            <div className="more-dropdown-menu" role="menu">
-              <button
-                type="button"
-                className="more-menu-item"
-                role="menuitem"
-                onClick={() => selectMenuItem(onOpenHistory)}
-              >
-                <i className="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+            <div
+              role="menu"
+              className="absolute right-0 top-full mt-gutter-xs w-[220px] rounded-lg bg-surface-container border border-outline-subtle shadow-[0_18px_46px_-12px_rgba(0,0,0,0.72)] py-gutter-xs z-50"
+            >
+              <button type="button" role="menuitem" className="w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-hover-shift" onClick={() => selectMenuItem(onOpenHistory)}>
+                <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">history</span>
                 <span>History</span>
               </button>
-
-              <button
-                type="button"
-                className="more-menu-item"
-                role="menuitem"
-                onClick={() => selectMenuItem(onOpenBookmarks)}
-              >
-                <i className="fa-regular fa-bookmark" aria-hidden="true"></i>
+              <button type="button" role="menuitem" className="w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-hover-shift" onClick={() => selectMenuItem(onOpenBookmarks)}>
+                <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">bookmark</span>
                 <span>Bookmarks</span>
               </button>
-
-              <button
-                type="button"
-                className="more-menu-item"
-                role="menuitem"
-                onClick={() => selectMenuItem(onOpenDownloads)}
-              >
-                <i className="fa-solid fa-download" aria-hidden="true"></i>
+              <button type="button" role="menuitem" className="w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-hover-shift" onClick={() => selectMenuItem(onOpenDownloads)}>
+                <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">download</span>
                 <span>Downloads</span>
               </button>
-
-              <div className="more-menu-divider" />
-
-              <button
-                type="button"
-                className="more-menu-item"
-                role="menuitem"
-                onClick={() => selectMenuItem(onOpenSettings)}
-              >
-                <i className="fa-solid fa-gear" aria-hidden="true"></i>
+              <div className="my-gutter-xs h-px bg-outline-subtle" role="separator" />
+              <button type="button" role="menuitem" className="w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-hover-shift" onClick={() => selectMenuItem(onOpenSettings)}>
+                <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">settings</span>
                 <span>Settings</span>
               </button>
             </div>
           )}
         </div>
+
+        <div className="w-px h-4 bg-outline-subtle mx-gutter-xs" aria-hidden="true" />
+
+        {/* AI Assistant — opens the chat sidebar (works on any tab). */}
+        <button
+          type="button"
+          title={aiOpen ? "Hide AI Assistant" : "Open AI Assistant"}
+          aria-label="Open AI Assistant"
+          aria-pressed={aiOpen}
+          onClick={() => setAiOpen((open) => !open)}
+          className={`nav-ai-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
+        >
+          <span className="material-symbols-outlined text-primary text-[15px]" aria-hidden="true">auto_awesome</span>
+          <span>AI Assistant</span>
+        </button>
       </div>
-    </div>
+    </nav>
   );
 };
