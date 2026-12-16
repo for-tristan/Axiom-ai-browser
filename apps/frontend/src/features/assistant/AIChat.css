@@ -328,48 +328,54 @@
   padding-right: 2px;
 }
 
-/* Top Tabs: Chat | Notes | PDF (evenly distributed across full width) */
+/* Top Tabs: Chat | Notes | PDF — the original look: wide flat tabs with an
+   accent underline under the active one, not a small rounded card. The strip
+   is a full-width rectangle: it bleeds past `.ai-sidebar-inner`'s 14px side
+   padding (width + 28px with matching -14px margins) so it runs edge to edge
+   like the old bar, and it keeps a real border on the top and bottom instead
+   of the old 12px-radius pill.
+   It is a child of `.ai-sidebar-inner` (the flex column), not of the
+   scrolling `.ai-content-body`, so it never travels with the thread: the
+   messages scroll underneath it while the tabs stay fixed at the top. */
 .ai-mode-toggle {
   flex-shrink: 0;
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  gap: 8px;
-  padding: 6px 8px 10px;
-  margin-bottom: 4px;
-  /* No dark/frosted strip behind the Chat / Notes / PDF tab switcher — the
-     tabs sit directly on the sidebar surface so there's no visible band
-     behind them. The dark --ai-bg and the backdrop blur used to draw a
-     frosted dark strip here that the user wanted gone. */
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-items: stretch;
+  width: calc(100% + 28px);
+  margin: 0 -14px;
+  box-sizing: border-box;
+  gap: 0;
+  padding: 0 8px;
+  background: #ffffff;
   border: none;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
   border-radius: 0;
   box-shadow: none;
+  overflow: hidden;
 }
 
 .theme-dark .ai-mode-toggle {
-  background: transparent;
+  background: #1d2024;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: none;
 }
 
 .ai-mode-toggle .ai-mode-btn,
 .ai-mode-toggle .ai-notes-toggle-btn {
-  flex: 1 1 0;
   min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 6px 6px;
-  background: transparent !important;
-  border: none !important;
-  border-bottom: 2px solid transparent !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
+  margin: 0;
+  padding: 10px 6px 8px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  /* Reserved so switching tabs never shifts the row by 2px. */
+  border-bottom: 2px solid transparent;
   color: var(--text-muted, #64748b);
   font-family: inherit;
   font-size: 13px;
@@ -382,28 +388,32 @@
 
 .ai-mode-toggle .ai-mode-btn:hover,
 .ai-mode-toggle .ai-notes-toggle-btn:hover {
+  background: transparent;
   color: var(--text-main, #0f172a);
 }
 
 .theme-dark .ai-mode-toggle .ai-mode-btn:hover,
 .theme-dark .ai-mode-toggle .ai-notes-toggle-btn:hover {
+  background: transparent;
   color: #f8fafc;
 }
 
 .ai-mode-toggle .ai-mode-btn.active,
 .ai-mode-toggle .ai-notes-toggle-btn.active {
-  background: transparent !important;
-  color: var(--accent-purple, #7c5cfc) !important;
-  border-bottom-color: var(--accent-purple, #7c5cfc) !important;
+  background: transparent;
+  color: var(--accent-purple, #7c5cfc);
+  border-bottom-color: var(--accent-purple, #7c5cfc);
   font-weight: 700;
-  box-shadow: none !important;
 }
 
+/* --accent-purple turns white in dark mode (for filled buttons), so the
+   underline/tab text uses a light purple that reads on the dark surface. */
 .theme-dark .ai-mode-toggle .ai-mode-btn.active,
 .theme-dark .ai-mode-toggle .ai-notes-toggle-btn.active {
-  background: transparent !important;
-  color: #ffffff !important;
-  border-bottom-color: #ffffff !important;
+  background: transparent;
+  color: #a78bfa;
+  border-bottom-color: #a78bfa;
+  font-weight: 700;
 }
 
 .ai-welcome-box {
@@ -619,7 +629,10 @@ html.theme-dark .ai-bot-avatar-sm h3 {
   border: 1px solid rgba(0, 0, 0, 0.06);
   color: var(--text-main);
   border-bottom-left-radius: 4px;
-  white-space: pre-wrap;
+  /* Not pre-wrap: the bubble renders markdown, and preserving source newlines
+     added a blank line between every block, which is what made tables sit in
+     a pool of empty space. Block spacing is the markdown rules' job. */
+  white-space: normal;
 }
 
 .theme-dark .ai-message-row.assistant .ai-message-bubble {
@@ -851,6 +864,170 @@ html.theme-dark .ai-bot-avatar-sm h3 {
 .ai-message-text {
   overflow-wrap: break-word;
   word-break: break-word;
+}
+
+/* The global reset in index.css (`* { margin: 0; padding: 0 }`) also hits the
+   elements react-markdown emits, so in the chat bubble every paragraph ran
+   into the next one and `ul`/`ol` lost the browser's indent: the bullet
+   markers sat outside the text column, right against the bubble's left
+   border. (The notes reader had already restored its own rhythm; the bubble
+   was never given one.) Markdown needs block spacing — that is not the same
+   as the `white-space: pre-wrap` that used to add a blank line per newline. */
+.ai-message-text p {
+  margin: 6px 0;
+}
+
+.ai-message-text > :first-child {
+  margin-top: 0;
+}
+
+.ai-message-text > :last-child {
+  margin-bottom: 0;
+}
+
+.ai-message-text ul,
+.ai-message-text ol {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+.ai-message-text li {
+  margin: 2px 0;
+}
+
+.ai-message-text li > p {
+  margin: 2px 0;
+}
+
+.ai-message-text :is(ul, ol) :is(ul, ol) {
+  margin: 3px 0;
+  padding-left: 18px;
+}
+
+/* ── Markdown tables (chat bubbles + notes reader) ────────────────────────
+   react-markdown/remark-gfm emit real <table> markup, but the app had no
+   rules for it: no borders, no padding, header styled like body text. An
+   answer containing a table therefore collapsed into a ragged wall of text.
+   The renderer wraps every table in `.md-table-wrap`, which owns the
+   horizontal scroll, so a wide table never stretches the panel. Header cells
+   keep their words intact (`word-break` is reset below: the bubble inherits
+   `break-word`, which used to split "Years" into "Year" + "s").
+
+   Column widths are the other half of the fix: with `width: 100%` and nothing
+   else, auto layout crushed every column down to its min-content width, so
+   headers stacked onto three lines and cells like "On Her Majesty's Secret
+   Service" broke mid-word. Cells now carry a `min-width` (and headers stay on
+   one line), which makes the table wider than the bubble when the panel is
+   narrow — the wrap scrolls instead of mangling the text. */
+:is(.ai-message-text, .ai-notes-reader-body) .md-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 10px 0;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.015);
+}
+
+:is(.ai-message-text, .ai-notes-reader-body) .md-table-wrap::-webkit-scrollbar {
+  height: 9px;
+}
+
+:is(.ai-message-text, .ai-notes-reader-body) .md-table-wrap::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.05);
+  border-radius: 999px;
+}
+
+:is(.ai-message-text, .ai-notes-reader-body) .md-table-wrap::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.25);
+  border-radius: 999px;
+}
+
+:is(.ai-message-text, .ai-notes-reader-body) .md-table-wrap::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.theme-dark :is(.ai-message-text, .ai-notes-reader-body) .md-table-wrap {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.theme-dark :is(.ai-message-text, .ai-notes-reader-body) .md-table-wrap::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.theme-dark :is(.ai-message-text, .ai-notes-reader-body) .md-table-wrap::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.theme-dark :is(.ai-message-text, .ai-notes-reader-body) .md-table-wrap::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.42);
+}
+
+/* An answer carrying a table gets the full bubble width: 82% of a 430px panel
+   left ~70px per column and squeezed numbers onto two lines. `flex: 1 1 auto`
+   is what actually widens it — the wrapper alone only reaches its max-content
+   width, so the table would still hug the text instead of filling the row. */
+.ai-message-row.assistant .ai-message-bubble:has(.md-table-wrap) {
+  max-width: calc(100% - 34px);
+  flex: 1 1 auto;
+}
+
+:is(.ai-message-text, .ai-notes-reader-body) table {
+  width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+:is(.ai-message-text, .ai-notes-reader-body) thead th {
+  background: rgba(15, 23, 42, 0.055);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Grid drawn per cell (right/bottom only) so the wrap's own border is the
+   outer frame instead of a doubled 2px edge. */
+:is(.ai-message-text, .ai-notes-reader-body) th,
+:is(.ai-message-text, .ai-notes-reader-body) td {
+  min-width: 96px;
+  padding: 7px 11px;
+  border-right: 1px solid rgba(15, 23, 42, 0.14);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.14);
+  text-align: left;
+  vertical-align: top;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+:is(.ai-message-text, .ai-notes-reader-body) th:last-child,
+:is(.ai-message-text, .ai-notes-reader-body) td:last-child {
+  border-right: 0;
+}
+
+:is(.ai-message-text, .ai-notes-reader-body) tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+:is(.ai-message-text, .ai-notes-reader-body) tbody tr:nth-child(even) {
+  background: rgba(15, 23, 42, 0.02);
+}
+
+.theme-dark :is(.ai-message-text, .ai-notes-reader-body) thead th {
+  background: rgba(255, 255, 255, 0.075);
+}
+
+.theme-dark :is(.ai-message-text, .ai-notes-reader-body) th,
+.theme-dark :is(.ai-message-text, .ai-notes-reader-body) td {
+  border-right-color: rgba(255, 255, 255, 0.14);
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+
+.theme-dark :is(.ai-message-text, .ai-notes-reader-body) tbody tr:nth-child(even) {
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .ai-message-row.assistant .ai-message-text::after {

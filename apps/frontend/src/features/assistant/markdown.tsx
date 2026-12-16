@@ -26,6 +26,40 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 type AnchorProps = ComponentPropsWithoutRef<"a">;
+type TableProps = ComponentPropsWithoutRef<"table">;
+
+/**
+ * GFM only ends a table at a blank line. Models stream tables without one, so
+ * the first sentence after the last row is parsed as another row and vanishes
+ * into the table. Insert the missing blank line after any table block.
+ * Fenced code is left untouched (it may legitimately contain pipe tables).
+ */
+export function padMarkdownTables(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let inFence = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    out.push(line);
+
+    if (line.trimStart().startsWith("```")) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+
+    const next = lines[i + 1];
+    if (next === undefined) continue;
+
+    // A row is a line starting with a pipe; the next line still belongs to
+    // the table while it contains a pipe (rows and `| --- |` separators do).
+    const endsRow = /^\s*\|/.test(line);
+    if (endsRow && next.trim() !== "" && !next.includes("|")) out.push("");
+  }
+
+  return out.join("\n");
+}
 
 /** Render markdown text as React elements (full GFM). */
 export function renderMarkdown(text: string): React.ReactNode {
@@ -40,9 +74,17 @@ export function renderMarkdown(text: string): React.ReactNode {
         a: ({ node: _node, ...props }: AnchorProps & { node?: unknown }) => (
           <a {...props} target="_blank" rel="noopener noreferrer" />
         ),
+        // Wide tables scroll inside their own box instead of squeezing the
+        // bubble's width (which is what made the columns look ragged).
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        table: ({ node: _node, ...props }: TableProps & { node?: unknown }) => (
+          <div className="md-table-wrap">
+            <table {...props} />
+          </div>
+        ),
       }}
     >
-      {text}
+      {padMarkdownTables(text)}
     </ReactMarkdown>
   );
 }

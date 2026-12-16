@@ -598,38 +598,42 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
             </div>
           </div>
 
-          <div className="ai-content-body">
-            {/* The Chat / Notes / PDF toggle is always available. Notes
-                must be reachable while a page is open — that's the whole
-                point of "take notes of this page" — so we do not gate on
-                !activeUrl the way the old manual-notepad did. */}
-            <div className="ai-mode-toggle" role="tablist" aria-label="Assistant sections">
-                <button
-                  className={`ai-mode-btn ${activePanel === "chat" ? "active" : ""}`}
-                  onClick={() => {
-                    setActivePanel("chat");
-                    setChatMode("ai");
-                  }}
-                  type="button"
-                >
-                  Chat
-                </button>
-                <button
-                  className={`ai-mode-btn ai-notes-toggle-btn ${activePanel === "notes" ? "active" : ""}`}
-                  onClick={() => setActivePanel((prev) => (prev === "notes" ? "chat" : "notes"))}
-                  type="button"
-                >
-                  Notes
-                </button>
-                <button
-                  className={`ai-mode-btn ${activePanel === "pdf" ? "active" : ""}`}
-                  onClick={() => setActivePanel((prev) => (prev === "pdf" ? "chat" : "pdf"))}
-                  type="button"
-                >
-                  PDF
-                </button>
-              </div>
+          {/* The Chat / Notes / PDF toggle is always available. Notes must be
+              reachable while a page is open — that's the whole point of "take
+              notes of this page" — so we do not gate on !activeUrl the way
+              the old manual-notepad did.
+              It sits between the header and the scroll body instead of inside
+              it: while the thread scrolled, the tabs rode along with the
+              messages (a sticky strip still let content slide behind it), so
+              they now live in the column and never move. */}
+          <div className="ai-mode-toggle" role="tablist" aria-label="Assistant sections">
+            <button
+              className={`ai-mode-btn ${activePanel === "chat" ? "active" : ""}`}
+              onClick={() => {
+                setActivePanel("chat");
+                setChatMode("ai");
+              }}
+              type="button"
+            >
+              Chat
+            </button>
+            <button
+              className={`ai-mode-btn ai-notes-toggle-btn ${activePanel === "notes" ? "active" : ""}`}
+              onClick={() => setActivePanel((prev) => (prev === "notes" ? "chat" : "notes"))}
+              type="button"
+            >
+              Notes
+            </button>
+            <button
+              className={`ai-mode-btn ${activePanel === "pdf" ? "active" : ""}`}
+              onClick={() => setActivePanel((prev) => (prev === "pdf" ? "chat" : "pdf"))}
+              type="button"
+            >
+              PDF
+            </button>
+          </div>
 
+          <div className="ai-content-body">
             {/* The Notes and PDF panels are reachable whether or not a
                 chat has messages — we check the active panel first,
                 and only fall back to the chat welcome / message list

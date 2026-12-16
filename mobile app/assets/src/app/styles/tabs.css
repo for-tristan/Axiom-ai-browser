@@ -1,6 +1,6 @@
 /* ── tabs.css ──────────────────────────────────────────────────────────
-   Top tab strip: tab items, favicons, spinner, close/add buttons,
-   compact mode (when many tabs are open), and drag-and-drop states. */
+   Top tab strip: Chrome-style tabs with concave notch feet, favicons,
+   spinner, close/add buttons, site-adaptive colors, and drag-and-drop. */
 
 /* Top Tab Bar — this is the window drag region.
    IMPORTANT: do NOT put backdrop-filter on this element. Chromium has a
@@ -9,15 +9,26 @@
    ::before pseudo-element instead so the drag region stays functional. */
 .top-tab-bar {
   display: flex;
-  align-items: flex-end;
+  align-items: stretch;
   height: 40px;
-  padding: 0 140px 0 10px;
-  background: var(--tab-bar-bg);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+  /* Keep the right side clear for the native window controls
+     (titleBarOverlay, also 40px tall). */
+  padding: 0 140px 0 0;
+  background: var(--chrome-strip, var(--tab-bar-bg));
   flex-shrink: 0;
   -webkit-app-region: drag;
   position: relative;
+  /* No background-color transition: the native window controls
+     (titleBarOverlay) update instantly via IPC, so the strip must snap
+     to the new color in the same frame to stay in sync with them. Easing
+     here made the controls and strip visibly drift apart during a
+     theme change. */
 }
+
+/* The strip and the toolbar deliberately share one continuous surface:
+   the active tab uses the same color as the toolbar and welds into it, and
+   no hairline is drawn along the bottom edge (a hard line there was making
+   the chrome look split in two). */
 
 .top-tab-bar::before {
   content: "";
@@ -38,31 +49,40 @@
    large, easy-to-grab drag region across the whole tab strip. */
 .tabs-container {
   display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  height: auto;
-  align-self: flex-end;
+  align-items: stretch;
+  /* Chrome tabs sit flush against each other; the active tab's concave
+     "feet" carve into the neighbours. */
+  gap: 0;
+  height: 100%;
+  align-self: stretch;
   position: relative;
   z-index: 1;
+  /* Room for the active tab's bottom-left/right "feet" so the scroll
+     container does not clip them. */
+  padding: 0 10px;
 }
 
 .tab-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1 1 180px;
-  max-width: 220px;
-  min-width: 52px;
-  height: 32px;
-  padding: 0 12px;
-  background: var(--surface-color);
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  border-bottom: none;
+  flex: 1 1 240px;
+  max-width: 240px;
+  min-width: 46px;
+  /* Chrome leaves a small gap above the tabs; the 34px tab is anchored to
+     the bottom of the strip so it can connect to the toolbar below. */
+  height: 34px;
+  align-self: flex-end;
+  padding: 0 8px 0 12px;
+  background: transparent;
+  border: none;
   border-radius: 10px 10px 0 0;
-  color: var(--text-muted);
+  color: var(--chrome-muted, var(--text-muted));
   font-size: 13px;
   cursor: default;
   user-select: none;
+  position: relative;
+  z-index: 1;
   /* Each tab is an interactive no-drag island inside the drag region. */
   -webkit-app-region: no-drag;
   /* Entrance animation: new tabs slide in from the top + fade in. */
@@ -102,8 +122,8 @@
 }
 
 .tab-item:hover {
-  background: var(--surface-hover);
-  color: var(--text-main);
+  background: var(--chrome-hover, var(--surface-hover));
+  color: var(--chrome-fg, var(--text-main));
 }
 
 .tab-item:active { cursor: default; }
@@ -119,11 +139,58 @@
 
 .tabs-container::-webkit-scrollbar { display: none; }
 
+/* Thin separators between inactive tabs, like Chrome. They disappear next
+   to the active tab (the notch feet fill that seam) and around the hovered
+   tab (its background covers the divider). */
+.tab-item:not(.active) + .tab-item:not(.active)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 1px;
+  background: var(--chrome-border, rgba(120, 130, 150, 0.25));
+  pointer-events: none;
+}
+
+.tab-item:not(.active):hover::before,
+.tab-item:hover + .tab-item:not(.active)::before {
+  opacity: 0;
+}
+
 .tab-item.active {
-  background: var(--surface-active);
-  color: var(--text-main);
+  background: var(--chrome-bg, var(--surface-active));
+  color: var(--chrome-fg, var(--text-main));
   font-weight: 500;
-  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.03);
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.05);
+  z-index: 3;
+}
+
+/* Chrome-style "notch": two small quarter-circle feet at the bottom that
+   visually weld the active tab to the navigation bar. The mask keeps only
+   the corner adjacent to the tab, producing the characteristic concave
+   curve on the outside. */
+.tab-item.active::before,
+.tab-item.active::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  background: var(--chrome-bg, var(--surface-active));
+  pointer-events: none;
+}
+
+.tab-item.active::before {
+  left: -10px;
+  -webkit-mask-image: radial-gradient(circle at 0 0, transparent 10px, #000 10px);
+  mask-image: radial-gradient(circle at 0 0, transparent 10px, #000 10px);
+}
+
+.tab-item.active::after {
+  right: -10px;
+  -webkit-mask-image: radial-gradient(circle at 100% 0, transparent 10px, #000 10px);
+  mask-image: radial-gradient(circle at 100% 0, transparent 10px, #000 10px);
 }
 
 .tab-icon {
@@ -169,64 +236,79 @@
   flex-shrink: 0;
   border: none;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--chrome-muted, var(--text-muted));
   cursor: pointer;
   border-radius: 50%;
   transition: background 0.15s ease, transform 0.15s ease, color 0.15s ease;
 }
 
 .close-tab-btn { width: 16px; height: 16px; font-size: 10px; cursor: default; }
-.add-tab-btn { width: 26px; height: 26px; font-size: 12px; margin-bottom: 3px; cursor: default; -webkit-app-region: no-drag; }
+.add-tab-btn { width: 28px; height: 28px; font-size: 12px; align-self: center; margin-left: 2px; cursor: default; -webkit-app-region: no-drag; }
 
-.close-tab-btn:hover, .add-tab-btn:hover { background: rgba(0, 0, 0, 0.08); color: var(--text-main); transform: scale(1.08); }
+.close-tab-btn:hover, .add-tab-btn:hover { background: var(--chrome-hover, rgba(0, 0, 0, 0.08)); color: var(--chrome-fg, var(--text-main)); transform: scale(1.08); }
 
 .tab-item:not(.active):not(:hover) .close-tab-btn {
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 
 .close-tab-btn:disabled { opacity: 0.45; cursor: default; }
 .close-tab-btn:disabled:hover { background: transparent; transform: none; }
 
-/* When there are too many tabs, show icon-only and reveal the title only
-   for the active tab. Keeps the strip usable with 20+ tabs. */
-.tabs-container.compact .tab-item {
-  position: relative;
-  flex: 1 1 48px;
-  min-width: 44px;
-  max-width: 140px;
-  justify-content: center;
-  padding: 0;
+/* Tabs shrink like a real browser when the strip fills up: titles ellipsize
+   first, then the tab keeps just the favicon. The active tab stays a little
+   wider so its title + close button always fit, and grows a touch faster
+   than its neighbours when there is spare horizontal space (so the active
+   page's title is preferred for display). */
+.tab-item.active { min-width: 92px; flex-grow: 1.2; }
+
+/* ── Tab context menu (right-click on a tab) ──────────────────────────
+   Fixed-positioned and rendered as a sibling of .tabs-container (which
+   clips on the x axis), so it is never cut off by the strip. It uses the
+   same site-adaptive chrome palette as the address suggestions. */
+.tab-context-menu {
+  position: fixed;
+  z-index: 70;
+  min-width: 210px;
+  padding: 6px;
+  background: var(--chrome-surface, var(--surface-active));
+  border: 1px solid var(--chrome-border, rgba(120, 130, 150, 0.22));
+  border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18), 0 3px 10px rgba(0, 0, 0, 0.08);
+  -webkit-app-region: no-drag;
+  animation: ax-suggest-in 0.13s ease;
 }
 
-.tabs-container.compact .tab-item.active {
-  flex: 1 1 180px;
-  max-width: 200px;
-  justify-content: flex-start;
-  padding: 0 26px 0 12px;
+.tab-context-menu-separator {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--chrome-border, rgba(120, 130, 150, 0.22));
 }
 
-.tabs-container.compact .tab-title {
-  display: none;
+.tab-context-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--chrome-fg, var(--text-main));
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: default;
+  outline: none;
 }
 
-.tabs-container.compact .tab-item.active .tab-title {
-  display: block;
-}
+.tab-context-menu-item.is-highlighted { background: var(--chrome-hover, var(--surface-hover)); }
 
-.tabs-container.compact .close-tab-btn {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  transform: translateY(-50%);
-}
+.tab-context-menu-item:disabled { color: var(--chrome-muted, var(--text-muted)); opacity: 0.6; }
+.tab-context-menu-item:disabled.is-highlighted { background: transparent; }
 
-.tabs-container.compact .tab-item:not(.active):not(:hover) .close-tab-btn {
-  display: none;
-}
-
-.tabs-container.compact .tab-item:not(.active):hover .tab-favicon,
-.tabs-container.compact .tab-item:not(.active):hover .tab-spinner,
-.tabs-container.compact .tab-item:not(.active):hover .tab-icon {
-  display: none;
+.tab-context-menu-hint {
+  flex-shrink: 0;
+  color: var(--chrome-muted, var(--text-muted));
+  font-size: 11px;
 }

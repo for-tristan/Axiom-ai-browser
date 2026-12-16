@@ -724,8 +724,8 @@ function App() {
                     <input value={newUrl} onChange={e => { setNewUrl(e.target.value); setAddError(""); }} />
                     {addError && <p className="shortcut-error">{addError}</p>}
                     <div className="shortcut-modal-actions">
-                      <button type="button" onClick={() => setAddOpen(false)}>Cancel</button>
-                      <button type="submit">Add shortcut</button>
+                      <button type="button" className="modal-cancel" onClick={() => setAddOpen(false)}>Cancel</button>
+                      <button type="submit" className="modal-save"><i className="fa-solid fa-plus"></i>Add shortcut</button>
                     </div>
                   </form>
                 </div>
