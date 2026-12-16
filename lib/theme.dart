@@ -236,6 +236,13 @@ ThemeData browserTheme() {
 }
 
 /// Shared “glass” card from the design.
+/// Rounded "bubble" used by every list item in the app.
+BoxDecoration bubbleDecoration({bool selected = false}) => BoxDecoration(
+  color: selected ? BColors.accentPurpleSoft : const Color(0xFF1A1B22),
+  border: Border.all(color: selected ? BColors.primary : BColors.outlineSubtle),
+  borderRadius: BRadius.md,
+);
+
 class BCard extends StatelessWidget {
   const BCard({
     super.key,
@@ -257,10 +264,10 @@ class BCard extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: gradient
             ? const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFF1D1E26), Color(0xFF17181E)],
-              )
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF1D1E26), Color(0xFF17181E)],
+        )
             : null,
         color: gradient ? null : BColors.surfaceContainerLow,
         border: border

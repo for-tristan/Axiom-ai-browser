@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'bookmarks_page.dart';
-import 'browser_page.dart';
+import 'bookmarks_page.dart' as bookmarks;
+import 'browser_page.dart' as browser;
 import 'downloads_page.dart';
 import 'history_page.dart';
 import 'settings_page.dart';
@@ -134,10 +134,10 @@ class TabRouter {
 
   static Widget _pageFor(BrowserTab tab) {
     return switch (tab.kind) {
-      TabKind.web => BrowserPage(address: tab.url, tabId: tab.id),
+      TabKind.web => browser.BrowserPage(address: tab.url, tabId: tab.id),
       TabKind.settings => const SettingsPage(),
       TabKind.history => const HistoryPage(),
-      TabKind.bookmarks => const BookmarksPage(),
+      TabKind.bookmarks => const bookmarks.BookmarksPage(),
       TabKind.downloads => const DownloadsPage(),
       TabKind.home => const SizedBox.shrink(),
     };

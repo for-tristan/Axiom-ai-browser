@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -10,6 +11,51 @@ import 'main_menu_sheet.dart';
 import 'store.dart';
 import 'tabs_manager.dart';
 import 'theme.dart';
+
+Future<void> _showDownloadSheet(BuildContext context, String url, {bool video = false}) async {
+  final ok = url.startsWith('http') || url.startsWith('data:');
+  final messenger = ScaffoldMessenger.of(context);
+  if (!ok) {
+    messenger.showSnackBar(const SnackBar(content: Text('This is a streaming video and cannot be downloaded')));
+    return;
+  }
+  final yes = await showModalBottomSheet<bool>(
+    context: context,
+    backgroundColor: BColors.surfaceContainer,
+    builder: (sheet) => SafeArea(
+      child: ListTile(
+        leading: const Icon(Icons.download, color: BColors.primary),
+        title: Text(video ? 'Download video' : 'Download image'),
+        onTap: () => Navigator.pop(sheet, true),
+      ),
+    ),
+  );
+  if (yes != true) return;
+  messenger.showSnackBar(const SnackBar(content: Text('Download started, check Downloads')));
+  final ext = RegExp(r'\.(png|jpe?g|gif|webp|mp4|webm|mov)($|\?)', caseSensitive: false)
+      .firstMatch(url)?.group(1) ?? (video ? 'mp4' : 'jpg');
+  await DownloadManager.instance.start(DownloadStartRequest(
+    url: WebUri(url),
+    contentLength: 0,
+    mimeType: video ? 'video/mp4' : 'image/jpeg',
+    suggestedFilename: '${video ? 'video' : 'image'}_${DateTime.now().millisecondsSinceEpoch}.$ext',
+  ));
+}
+
+const _lucky = 'https://duckduckgo.com/?q=%5C';
+
+/// Names that open their website immediately.
+const _sites = {
+  'youtube': 'm.youtube.com', 'يوتيوب': 'm.youtube.com',
+  'facebook': 'm.facebook.com', 'فيسبوك': 'm.facebook.com', 'فيس': 'm.facebook.com',
+  'instagram': 'www.instagram.com', 'انستجرام': 'www.instagram.com',
+  'twitter': 'x.com', 'x': 'x.com', 'تويتر': 'x.com',
+  'tiktok': 'www.tiktok.com', 'تيك توك': 'www.tiktok.com',
+  'whatsapp': 'web.whatsapp.com', 'واتساب': 'web.whatsapp.com',
+  'gmail': 'mail.google.com', 'github': 'github.com',
+  'linkedin': 'www.linkedin.com', 'reddit': 'www.reddit.com',
+  'wikipedia': 'www.wikipedia.org', 'codeforces': 'codeforces.com',
+};
 
 class BrowserPage extends StatefulWidget {
   const BrowserPage({super.key, required this.address, this.tabId});
@@ -30,6 +76,14 @@ class _BrowserPageState extends State<BrowserPage> {
   String _title = '';
   bool _bookmarked = false;
   bool _loading = false;
+  bool _sheetOpen = false;
+
+  Future<void> _offerDownload(String url, {bool video = false}) async {
+    if (_sheetOpen || !mounted) return;
+    _sheetOpen = true;
+    await _showDownloadSheet(context, url, video: video);
+    _sheetOpen = false;
+  }
 
   @override
   void initState() {
@@ -145,6 +199,34 @@ class _BrowserPageState extends State<BrowserPage> {
                   ),
                   onWebViewCreated: (controller) {
                     _controller = controller;
+                    controller.addJavaScriptHandler(
+                      handlerName: 'video',
+                      callback: (args) =>
+                          _offerDownload('${args.first}', video: true),
+                    );
+                  },
+                  // Long press on a video (images use the hit test below).
+                  initialUserScripts: UnmodifiableListView([
+                    UserScript(
+                      injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
+                      source: '''
+document.addEventListener('contextmenu', function (e) {
+  var v = document.elementsFromPoint(e.clientX, e.clientY)
+      .find(function (x) { return x.tagName === 'VIDEO'; });
+  if (!v) return;
+  e.preventDefault();
+  window.flutter_inappwebview.callHandler('video',
+      v.currentSrc || (v.querySelector('source') || {}).src || '');
+}, true);''',
+                    ),
+                  ]),
+                  onLongPressHitTestResult: (controller, hit) {
+                    final image =
+                        hit.type == InAppWebViewHitTestResultType.IMAGE_TYPE ||
+                            hit.type ==
+                                InAppWebViewHitTestResultType.SRC_IMAGE_ANCHOR_TYPE;
+                    final src = hit.extra;
+                    if (image && src != null) _offerDownload(src);
                   },
                   // Keeps every navigation inside the app: external schemes
                   // (intent://, market://, googlechrome://, ...) are blocked
@@ -213,6 +295,7 @@ class _BrowserPageState extends State<BrowserPage> {
                       title: safeTitle,
                       url: value,
                     );
+                    if (value.startsWith(_lucky)) return;
                     await AppStore.instance.recordHistory(safeTitle, value);
                   },
                   onDownloadStartRequest: (controller, request) {
@@ -241,7 +324,12 @@ class _BrowserPageState extends State<BrowserPage> {
 
   Future<void> _goBack(BuildContext context) async {
     final controller = _controller;
-    if (controller != null && await controller.canGoBack()) {
+    final list = await controller?.getCopyBackForwardList();
+    final index = list?.currentIndex ?? 0;
+    // Never go back onto the redirect page: it would jump forward again.
+    final onRedirect = index > 0 &&
+        '${list?.list?[index - 1].url}'.contains('duckduckgo.com');
+    if (controller != null && !onRedirect && await controller.canGoBack()) {
       controller.goBack();
     } else if (context.mounted) {
       Navigator.of(context).pop();
@@ -329,7 +417,17 @@ class _BrowserPageState extends State<BrowserPage> {
       return value;
     }
     if (_looksLikeUrl(value)) return 'https://$value';
-    return 'https://www.google.com/search?q=${Uri.encodeComponent(value)}';
+    // A shortcut's name opens its saved link, the same as tapping its tile.
+    for (final shortcut in AppStore.instance.shortcuts) {
+      if (shortcut.title.trim().toLowerCase() == value.toLowerCase()) {
+        final link = shortcut.url.trim();
+        return link.contains('://') ? link : 'https://$link';
+      }
+    }
+    final site = _sites[value.toLowerCase()];
+    if (site != null) return 'https://$site';
+    // A leading backslash makes DuckDuckGo jump straight to the first website.
+    return '$_lucky${Uri.encodeComponent(value)}';
   }
 
   bool _looksLikeUrl(String value) {

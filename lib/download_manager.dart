@@ -26,6 +26,26 @@ class DownloadManager {
       request.mimeType,
     );
     final path = '${downloadsDir.path}/$fileName';
+
+    // Inline images (data: URLs, e.g. thumbnails) are written directly.
+    if (url.startsWith('data:')) {
+      final bytes = UriData.parse(url).contentAsBytes();
+      await File(path).writeAsBytes(bytes);
+      await AppStore.instance.addDownload(Download(
+        id: 'dl-${DateTime.now().microsecondsSinceEpoch}',
+        name: fileName,
+        type: 'file',
+        icon: 'description',
+        url: 'data:',
+        status: 'completed',
+        savedAt: DateTime.now(),
+        totalBytes: bytes.length,
+        downloadedBytes: bytes.length,
+        progress: 100,
+        filePath: path,
+      ));
+      return;
+    }
     final id = 'dl-${DateTime.now().microsecondsSinceEpoch}';
     final now = DateTime.now();
 
@@ -156,7 +176,7 @@ class DownloadManager {
     final downloadsDir = await _downloadsDir();
     final path =
         download.filePath ??
-        '${downloadsDir.path}/${_safeFileName(download.name, download.url, null)}';
+            '${downloadsDir.path}/${_safeFileName(download.name, download.url, null)}';
     final restarted = download.copyWith(
       status: 'downloading',
       progress: 0,

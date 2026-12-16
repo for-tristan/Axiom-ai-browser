@@ -742,34 +742,29 @@ class _RecentActivity extends StatelessWidget {
       children: [
         _SectionHeader(title: 'Recent Activity', onSeeAll: onSeeAll),
         const SizedBox(height: BSpace.sm),
-        Container(
-          decoration: BoxDecoration(
-            color: BColors.surfaceContainerLow.withValues(alpha: 210),
-            border: Border.all(color: BColors.outlineSubtle),
-            borderRadius: BRadius.md,
-          ),
-          child: recent.isEmpty
-              ? Padding(
+        if (recent.isEmpty)
+          Container(
             padding: const EdgeInsets.all(BSpace.md),
+            decoration: bubbleDecoration(),
             child: Text(
               'No recent activity. Pages you visit will appear here.',
               style: BTypography.bodySmallMuted(),
             ),
           )
-              : Column(
-            children: [
-              for (final entry in recent)
-                _ActivityRow(
-                  entry.title,
-                  _relativeTime(entry.timestamp),
-                  historyIcon(entry.icon),
-                  bookmarkColor(_domainForUrl(entry.url)),
-                  entry.url,
-                      () => onOpen(entry.url),
-                ),
-            ],
-          ),
-        ),
+        else
+          for (final entry in recent)
+            Container(
+              margin: const EdgeInsets.only(bottom: BSpace.sm),
+              decoration: bubbleDecoration(),
+              child: _ActivityRow(
+                entry.title,
+                _relativeTime(entry.timestamp),
+                historyIcon(entry.icon),
+                bookmarkColor(_domainForUrl(entry.url)),
+                entry.url,
+                    () => onOpen(entry.url),
+              ),
+            ),
       ],
     );
   }

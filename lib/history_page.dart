@@ -351,13 +351,11 @@ class _HistoryRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
+      borderRadius: BRadius.md,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: BSpace.sm),
-        decoration: BoxDecoration(
-          color: selected
-              ? BColors.accentPurpleSoft.withValues(alpha: 140)
-              : null,
-        ),
+        margin: const EdgeInsets.only(bottom: BSpace.sm),
+        padding: const EdgeInsets.all(BSpace.sm),
+        decoration: bubbleDecoration(selected: selected),
         child: Row(
           children: [
             SiteIcon(
