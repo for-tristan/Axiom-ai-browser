@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bookmarks_page.dart' as bookmarks;
 import 'browser_page.dart' as browser;
@@ -20,6 +23,39 @@ class BrowserTab {
   final TabKind kind;
   String title;
   String url;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'kind': kind.name,
+    'title': title,
+    'url': url,
+  };
+
+  static BrowserTab? fromJson(Map<String, dynamic> map) {
+    final rawId = map['id']?.toString();
+    final rawKind = map['kind']?.toString();
+    final rawTitle = map['title']?.toString();
+    final rawUrl = map['url']?.toString() ?? '';
+    if (rawId == null || rawId.isEmpty || rawKind == null || rawTitle == null) {
+      return null;
+    }
+
+    TabKind? matchedKind;
+    for (final k in TabKind.values) {
+      if (k.name == rawKind) {
+        matchedKind = k;
+        break;
+      }
+    }
+    if (matchedKind == null) return null;
+
+    return BrowserTab(
+      id: rawId,
+      kind: matchedKind,
+      title: rawTitle,
+      url: rawUrl,
+    );
+  }
 }
 
 class TabsManager extends ChangeNotifier {
@@ -29,8 +65,12 @@ class TabsManager extends ChangeNotifier {
 
   static final TabsManager instance = TabsManager._();
 
+  static const _tabsKey = 'axiom.tabs.v1';
+  static const _seqKey = 'axiom.tabs_seq.v1';
+
   final List<BrowserTab> _tabs = <BrowserTab>[];
   int _seq = 0;
+  bool _loaded = false;
 
   /// True while the stack is being rebuilt to switch tabs, so popped routes
   /// are not treated as closed tabs.
@@ -38,6 +78,64 @@ class TabsManager extends ChangeNotifier {
 
   List<BrowserTab> get tabs => List.unmodifiable(_tabs);
   int get count => _tabs.length;
+  bool get loaded => _loaded;
+
+  Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedSeq = prefs.getInt(_seqKey);
+    if (savedSeq != null && savedSeq > _seq) {
+      _seq = savedSeq;
+    }
+
+    final rawTabs = prefs.getString(_tabsKey);
+    if (rawTabs != null && rawTabs.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawTabs);
+        if (decoded is List) {
+          final restored = <BrowserTab>[];
+          for (final item in decoded) {
+            if (item is Map<String, dynamic>) {
+              final tab = BrowserTab.fromJson(item);
+              if (tab != null) {
+                restored.add(tab);
+                final match = RegExp(r'^tab-(\d+)$').firstMatch(tab.id);
+                if (match != null) {
+                  final numId = int.tryParse(match.group(1)!);
+                  if (numId != null && numId >= _seq) {
+                    _seq = numId + 1;
+                  }
+                }
+              }
+            }
+          }
+          if (restored.isNotEmpty) {
+            _tabs
+              ..clear()
+              ..addAll(restored);
+          }
+        }
+      } catch (_) {
+        // Keep current tabs if stored JSON is malformed.
+      }
+    }
+
+    if (_tabs.isEmpty) {
+      _tabs.add(_newTab(TabKind.home, 'Home', 'browser://home'));
+    }
+
+    _loaded = true;
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> _persist() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _tabsKey,
+      jsonEncode(_tabs.map((t) => t.toJson()).toList()),
+    );
+    await prefs.setInt(_seqKey, _seq);
+  }
 
   BrowserTab _newTab(TabKind kind, String title, String url) {
     return BrowserTab(id: 'tab-${_seq++}', kind: kind, title: title, url: url);
@@ -65,6 +163,7 @@ class TabsManager extends ChangeNotifier {
   BrowserTab create(TabKind kind, {String? title, String url = ''}) {
     final tab = _newTab(kind, title ?? defaultTitle(kind), url);
     _tabs.add(tab);
+    _persist();
     notifyListeners();
     return tab;
   }
@@ -81,7 +180,10 @@ class TabsManager extends ChangeNotifier {
       tab.url = url;
       changed = true;
     }
-    if (changed) notifyListeners();
+    if (changed) {
+      _persist();
+      notifyListeners();
+    }
   }
 
   void close(String? id) {
@@ -92,12 +194,14 @@ class TabsManager extends ChangeNotifier {
     if (_tabs.isEmpty) {
       _tabs.add(_newTab(TabKind.home, 'Home', 'browser://home'));
     }
+    _persist();
     notifyListeners();
   }
 
   void closeAll() {
     _tabs.clear();
     _tabs.add(_newTab(TabKind.home, 'Home', 'browser://home'));
+    _persist();
     notifyListeners();
   }
 }

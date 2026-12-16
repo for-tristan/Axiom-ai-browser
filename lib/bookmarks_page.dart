@@ -6,6 +6,7 @@ import 'data.dart';
 import 'store.dart';
 import 'tabs_manager.dart';
 import 'site_icon.dart';
+import 'main_menu_sheet.dart';
 
 class BookmarksPage extends StatefulWidget {
   const BookmarksPage({super.key});
@@ -66,8 +67,6 @@ class _BookmarksPageState extends State<BookmarksPage> {
     _snack('Removed from bookmarks');
   }
 
-  // ---------------------------------------------------------------- delete all
-
   Future<void> _deleteAll() async {
     if (_bookmarks.isEmpty) {
       _snack('No bookmarks to delete');
@@ -121,8 +120,30 @@ class _BookmarksPageState extends State<BookmarksPage> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
+  }
+
+  void _showMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: BColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => MainMenuSheet(
+        onNewTab: () => TabRouter.goHome(Navigator.of(context)),
+        onPrivateTab: () => TabRouter.openWeb(context, 'browser://private'),
+        onBookmarks: () {},
+        onHistory: () => TabRouter.openPage(context, TabKind.history),
+        onDownloads: () => TabRouter.openPage(context, TabKind.downloads),
+        onSettings: () => TabRouter.openPage(context, TabKind.settings),
+        onClearData: _deleteAll,
+      ),
     );
   }
 
@@ -179,7 +200,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
             BrowserTopBar(
               address: 'browser://bookmarks',
               onBack: () => Navigator.of(context).pop(),
-              onMenu: () => _snack('Main menu'),
+              onMenu: _showMenu,
             ),
             Expanded(
               child: SingleChildScrollView(
@@ -301,6 +322,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: BSpace.md),
                     if (_selected.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(bottom: BSpace.sm),
@@ -308,8 +330,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
                           count: _selected.length,
                           onMove: _moveSelected,
                           onDelete: _deleteSelected,
-                          onClose: () =>
-                              setState(() => _selected.clear()),
+                          onClose: () => setState(() => _selected.clear()),
                         ),
                       ),
                     if (visible.isEmpty)

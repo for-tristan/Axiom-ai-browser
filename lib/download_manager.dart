@@ -14,7 +14,16 @@ class DownloadManager {
 
   static final DownloadManager instance = DownloadManager._();
 
-  final Dio _dio = Dio();
+  final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(seconds: 60),
+      headers: {
+        'User-Agent':
+        'Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36',
+      },
+    ),
+  );
   final Map<String, CancelToken> _tokens = <String, CancelToken>{};
 
   Future<void> start(DownloadStartRequest request) async {
@@ -27,25 +36,27 @@ class DownloadManager {
     );
     final path = '${downloadsDir.path}/$fileName';
 
-    // Inline images (data: URLs, e.g. thumbnails) are written directly.
     if (url.startsWith('data:')) {
       final bytes = UriData.parse(url).contentAsBytes();
       await File(path).writeAsBytes(bytes);
-      await AppStore.instance.addDownload(Download(
-        id: 'dl-${DateTime.now().microsecondsSinceEpoch}',
-        name: fileName,
-        type: 'file',
-        icon: 'description',
-        url: 'data:',
-        status: 'completed',
-        savedAt: DateTime.now(),
-        totalBytes: bytes.length,
-        downloadedBytes: bytes.length,
-        progress: 100,
-        filePath: path,
-      ));
+      await AppStore.instance.addDownload(
+        Download(
+          id: 'dl-${DateTime.now().microsecondsSinceEpoch}',
+          name: fileName,
+          type: 'file',
+          icon: 'description',
+          url: 'data:',
+          status: 'completed',
+          savedAt: DateTime.now(),
+          totalBytes: bytes.length,
+          downloadedBytes: bytes.length,
+          progress: 100,
+          filePath: path,
+        ),
+      );
       return;
     }
+
     final id = 'dl-${DateTime.now().microsecondsSinceEpoch}';
     final now = DateTime.now();
 
@@ -82,20 +93,28 @@ class DownloadManager {
         path,
         cancelToken: token,
         onReceiveProgress: (received, total) {
-          if (total > 0) lastTotal = total;
-          if (total <= 0) return;
+          if (total > 0) {
+            lastTotal = total;
+          }
 
           final now = DateTime.now();
           final elapsed = now.difference(lastUpdate).inMilliseconds;
           if (elapsed < 120) return;
 
           final delta = received - lastBytes;
-          final speed = delta <= 0 ? 0 : delta * 1000 / elapsed;
-          final remaining = speed > 0 ? (lastTotal - received) / speed : null;
+          final speed = delta <= 0 ? 0.0 : delta * 1000.0 / elapsed;
+          final remaining = (speed > 0 && lastTotal > 0)
+              ? (lastTotal - received) / speed
+              : null;
+
+          final progress = lastTotal > 0
+              ? (received / lastTotal * 100).clamp(0.0, 99.0)
+              : current.progress;
 
           final updated = current.copyWith(
+            totalBytes: lastTotal > 0 ? lastTotal : current.totalBytes,
             downloadedBytes: received,
-            progress: (received / lastTotal * 100).clamp(0, 100),
+            progress: progress,
             speed: speed > 0 ? _formatSpeed(speed) : null,
             remaining: remaining == null ? null : _formatDuration(remaining),
           );
@@ -107,10 +126,22 @@ class DownloadManager {
         },
       );
 
+      var finalBytes = lastTotal > 0 ? lastTotal : current.downloadedBytes;
+      try {
+        final file = File(path);
+        if (await file.exists()) {
+          final len = await file.length();
+          if (len > 0) {
+            finalBytes = len;
+            if (lastTotal <= 0) lastTotal = len;
+          }
+        }
+      } catch (_) {}
+
       final completed = current.copyWith(
         status: 'completed',
-        totalBytes: lastTotal > 0 ? lastTotal : current.totalBytes,
-        downloadedBytes: lastTotal > 0 ? lastTotal : current.downloadedBytes,
+        totalBytes: lastTotal > 0 ? lastTotal : finalBytes,
+        downloadedBytes: finalBytes,
         progress: 100,
         speed: null,
         remaining: null,
@@ -140,9 +171,7 @@ class DownloadManager {
     if (token != null) {
       try {
         token.cancel('paused');
-      } catch (_) {
-        // The download may already be finished; the status update below still wins.
-      }
+      } catch (_) {}
     }
 
     final current = _find(id);
@@ -174,9 +203,8 @@ class DownloadManager {
 
   Future<void> retry(Download download) async {
     final downloadsDir = await _downloadsDir();
-    final path =
-        download.filePath ??
-            '${downloadsDir.path}/${_safeFileName(download.name, download.url, null)}';
+    final path = download.filePath ??
+        '${downloadsDir.path}/${_safeFileName(download.name, download.url, null)}';
     final restarted = download.copyWith(
       status: 'downloading',
       progress: 0,
@@ -196,18 +224,14 @@ class DownloadManager {
     if (token != null) {
       try {
         token.cancel('deleted');
-      } catch (_) {
-        // Ignore already-finished downloads.
-      }
+      } catch (_) {}
     }
     final path = download.filePath;
     if (path != null) {
       try {
         final file = File(path);
         if (await file.exists()) await file.delete();
-      } catch (_) {
-        // The record is removed even if the file is locked or already gone.
-      }
+      } catch (_) {}
     }
     await AppStore.instance.deleteDownload(download.id);
   }
@@ -241,10 +265,8 @@ class DownloadManager {
     var name = suggested?.trim() ?? '';
     if (name.isEmpty) {
       final path = Uri.tryParse(url)?.path ?? '';
-      final segments = path
-          .split('/')
-          .where((part) => part.isNotEmpty)
-          .toList();
+      final segments =
+      path.split('/').where((part) => part.isNotEmpty).toList();
       if (segments.isNotEmpty) name = segments.last;
     }
     name = name.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_').trim();
@@ -262,8 +284,9 @@ class DownloadManager {
     if (mime.contains('zip')) return '.zip';
     if (mime.contains('mp4') || mime.contains('video')) return '.mp4';
     if (mime.contains('json')) return '.json';
-    if (mime.contains('javascript') || mime.contains('text/plain'))
+    if (mime.contains('javascript') || mime.contains('text/plain')) {
       return '.txt';
+    }
     if (mime.contains('image/png')) return '.png';
     if (mime.contains('image/jpeg')) return '.jpg';
     return null;
@@ -305,10 +328,11 @@ class DownloadManager {
     return _typeForMime(mimeType) == 'archive' ? 'folder_zip' : 'description';
   }
 
-  String _formatSpeed(bytesPerSecond) {
+  String _formatSpeed(double bytesPerSecond) {
     if (bytesPerSecond <= 0) return '0 B/s';
-    if (bytesPerSecond < 1024)
+    if (bytesPerSecond < 1024) {
       return '${bytesPerSecond.toStringAsFixed(0)} B/s';
+    }
     if (bytesPerSecond < 1024 * 1024) {
       return '${(bytesPerSecond / 1024).toStringAsFixed(1)} KB/s';
     }
@@ -318,7 +342,7 @@ class DownloadManager {
   String _formatDuration(double seconds) {
     final total = seconds <= 0 ? 0 : seconds.round();
     if (total < 60) return '${total}s left';
-    if (total < 3600) return '${(total / 60).floor()}m ${(total % 60)}s left';
+    if (total < 3600) return '${(total / 60).floor()}m ${total % 60}s left';
     return '${(total / 3600).floor()}h ${((total % 3600) / 60).floor()}m left';
   }
 }

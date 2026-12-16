@@ -4,8 +4,8 @@ import 'theme.dart';
 
 /// Main menu sheet, matching the mobile design's "Browser Navigation & Main
 /// Menu" screen. Every row is wired through callbacks so the host page can
-/// act on it; rows without a callback (or decorative rows such as Extensions
-/// and Password Manager) show a short message instead.
+/// act on it; rows without a callback (or decorative rows such as Password
+/// Manager) show a short message instead.
 class MainMenuSheet extends StatefulWidget {
   const MainMenuSheet({
     super.key,
@@ -155,7 +155,7 @@ class _MainMenuSheetState extends State<MainMenuSheet> {
                   onTap: () => _run(widget.onPrivateTab),
                 ),
               ]),
-              _MenuSection('Library, Extensions, Security & Data', [
+              _MenuSection('Library, Security & Data', [
                 _MenuRow(
                   icon: Icons.bookmarks,
                   title: 'Bookmarks',
@@ -173,11 +173,6 @@ class _MainMenuSheetState extends State<MainMenuSheet> {
                   title: 'Downloads',
                   trailing: const _Chevron(),
                   onTap: () => _run(widget.onDownloads),
-                ),
-                _MenuRow(
-                  icon: Icons.extension,
-                  title: 'Extensions',
-                  onTap: () => _toast('Extensions are not supported on mobile'),
                 ),
                 _MenuRow(
                   icon: Icons.key,

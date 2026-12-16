@@ -15,34 +15,107 @@ import 'store.dart';
 import 'tabs_manager.dart';
 import 'theme.dart';
 
-Future<void> _showDownloadSheet(BuildContext context, String url, {bool video = false}) async {
-  final ok = url.startsWith('http') || url.startsWith('data:');
+Future<void> _showDownloadSheet(
+    BuildContext context,
+    String url, {
+      bool video = false,
+      bool isLink = false,
+    }) async {
+  final cleanUrl = url.trim();
+  if (cleanUrl.isEmpty) return;
+
+  final ok = cleanUrl.startsWith('http://') ||
+      cleanUrl.startsWith('https://') ||
+      cleanUrl.startsWith('data:');
   final messenger = ScaffoldMessenger.of(context);
+
   if (!ok) {
-    messenger.showSnackBar(const SnackBar(content: Text('This is a streaming video and cannot be downloaded')));
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('This is a streaming video and cannot be downloaded'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     return;
   }
+
+  final label = isLink
+      ? 'Download link'
+      : (video ? 'Download video' : 'Download image');
+
   final yes = await showModalBottomSheet<bool>(
     context: context,
     backgroundColor: BColors.surfaceContainer,
     builder: (sheet) => SafeArea(
-      child: ListTile(
-        leading: const Icon(Icons.download, color: BColors.primary),
-        title: Text(video ? 'Download video' : 'Download image'),
-        onTap: () => Navigator.pop(sheet, true),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.download, color: BColors.primary),
+            title: Text(label),
+            subtitle: Text(
+              cleanUrl,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: BTypography.bodySmallMuted(),
+            ),
+            onTap: () => Navigator.pop(sheet, true),
+          ),
+        ],
       ),
     ),
   );
+
   if (yes != true) return;
-  messenger.showSnackBar(const SnackBar(content: Text('Download started, check Downloads')));
-  final ext = RegExp(r'\.(png|jpe?g|gif|webp|mp4|webm|mov)($|\?)', caseSensitive: false)
-      .firstMatch(url)?.group(1) ?? (video ? 'mp4' : 'jpg');
-  await DownloadManager.instance.start(DownloadStartRequest(
-    url: WebUri(url),
-    contentLength: 0,
-    mimeType: video ? 'video/mp4' : 'image/jpeg',
-    suggestedFilename: '${video ? 'video' : 'image'}_${DateTime.now().millisecondsSinceEpoch}.$ext',
-  ));
+
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      const SnackBar(
+        content: Text('Download started, check Downloads'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+
+  final match = RegExp(
+    r'\.(png|jpe?g|gif|webp|bmp|mp4|webm|mov|pdf|zip|apk|mp3|wav)($|\?)',
+    caseSensitive: false,
+  ).firstMatch(cleanUrl);
+
+  final ext = match?.group(1)?.toLowerCase() ??
+      (video ? 'mp4' : (isLink ? 'bin' : 'jpg'));
+
+  final mimeType = switch (ext) {
+    'png' => 'image/png',
+    'gif' => 'image/gif',
+    'webp' => 'image/webp',
+    'bmp' => 'image/bmp',
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'mp4' => 'video/mp4',
+    'webm' => 'video/webm',
+    'mov' => 'video/quicktime',
+    'pdf' => 'application/pdf',
+    'zip' => 'application/zip',
+    'apk' => 'application/vnd.android.package-archive',
+    'mp3' => 'audio/mpeg',
+    'wav' => 'audio/wav',
+    _ => video ? 'video/mp4' : 'image/jpeg',
+  };
+
+  final prefix = video ? 'video' : (isLink ? 'file' : 'image');
+  final suggestedFilename =
+      '${prefix}_${DateTime.now().millisecondsSinceEpoch}.$ext';
+
+  await DownloadManager.instance.start(
+    DownloadStartRequest(
+      url: WebUri(cleanUrl),
+      contentLength: 0,
+      mimeType: mimeType,
+      suggestedFilename: suggestedFilename,
+    ),
+  );
 }
 
 class BrowserPage extends StatefulWidget {
@@ -67,11 +140,23 @@ class _BrowserPageState extends State<BrowserPage> {
   bool _sheetOpen = false;
   int _zoom = 100;
 
-  Future<void> _offerDownload(String url, {bool video = false}) async {
+  Future<void> _offerDownload(
+      String url, {
+        bool video = false,
+        bool isLink = false,
+      }) async {
     if (_sheetOpen || !mounted) return;
     _sheetOpen = true;
-    await _showDownloadSheet(context, url, video: video);
-    _sheetOpen = false;
+    try {
+      await _showDownloadSheet(
+        context,
+        url,
+        video: video,
+        isLink: isLink,
+      );
+    } finally {
+      _sheetOpen = false;
+    }
   }
 
   @override
@@ -191,12 +276,33 @@ class _BrowserPageState extends State<BrowserPage> {
                     _controller = controller;
                     controller.addJavaScriptHandler(
                       handlerName: 'video',
-                      callback: (args) =>
-                          _offerDownload('${args.first}', video: true),
+                      callback: (args) {
+                        final src = args.isNotEmpty ? '${args.first}' : '';
+                        if (src.isNotEmpty) {
+                          _offerDownload(src, video: true);
+                        }
+                      },
                     );
                   },
-                  // Long press on a video (images use the hit test below).
                   initialUserScripts: UnmodifiableListView([
+                    UserScript(
+                      injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                      source: '''
+window.__axiomLastTouchX = 0;
+window.__axiomLastTouchY = 0;
+function recordPoint(e) {
+  if (e.touches && e.touches.length > 0) {
+    window.__axiomLastTouchX = e.touches[0].clientX;
+    window.__axiomLastTouchY = e.touches[0].clientY;
+  } else if (typeof e.clientX === 'number') {
+    window.__axiomLastTouchX = e.clientX;
+    window.__axiomLastTouchY = e.clientY;
+  }
+}
+document.addEventListener('touchstart', recordPoint, { passive: true, capture: true });
+document.addEventListener('pointerdown', recordPoint, { passive: true, capture: true });
+''',
+                    ),
                     UserScript(
                       injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
                       source: '''
@@ -207,20 +313,69 @@ document.addEventListener('contextmenu', function (e) {
   e.preventDefault();
   window.flutter_inappwebview.callHandler('video',
       v.currentSrc || (v.querySelector('source') || {}).src || '');
-}, true);''',
+}, true);
+''',
                     ),
                   ]),
-                  onLongPressHitTestResult: (controller, hit) {
-                    final image =
-                        hit.type == InAppWebViewHitTestResultType.IMAGE_TYPE ||
-                            hit.type ==
-                                InAppWebViewHitTestResultType.SRC_IMAGE_ANCHOR_TYPE;
-                    final src = hit.extra;
-                    if (image && src != null) _offerDownload(src);
+                  onLongPressHitTestResult: (controller, hit) async {
+                    final extra = hit.extra?.toString().trim() ?? '';
+                    if (extra.isNotEmpty) {
+                      final isImage =
+                          hit.type == InAppWebViewHitTestResultType.IMAGE_TYPE ||
+                              hit.type ==
+                                  InAppWebViewHitTestResultType.SRC_IMAGE_ANCHOR_TYPE;
+                      final isLink =
+                          hit.type == InAppWebViewHitTestResultType.SRC_ANCHOR_TYPE;
+
+                      if (isImage) {
+                        _offerDownload(extra, video: false, isLink: false);
+                        return;
+                      }
+                      if (isLink) {
+                        _offerDownload(extra, video: false, isLink: true);
+                        return;
+                      }
+                    }
+
+                    try {
+                      final raw = await controller.evaluateJavascript(source: '''
+(function() {
+  const x = window.__axiomLastTouchX ?? 0;
+  const y = window.__axiomLastTouchY ?? 0;
+  const els = document.elementsFromPoint(x, y);
+  const img = els.find(el => el.tagName === 'IMG');
+  if (img) {
+    const src = img.currentSrc || img.src || img.getAttribute('data-src') || '';
+    if (src) return JSON.stringify({ url: src, kind: 'image' });
+  }
+  const vid = els.find(el => el.tagName === 'VIDEO');
+  if (vid) {
+    const vsrc = vid.currentSrc || (vid.querySelector('source') || {}).src || '';
+    if (vsrc) return JSON.stringify({ url: vsrc, kind: 'video' });
+  }
+  const link = els.find(el => el.tagName === 'A' && el.href);
+  if (link) {
+    return JSON.stringify({ url: link.href, kind: 'link' });
+  }
+  return '';
+})();
+''');
+
+                      if (raw is String && raw.isNotEmpty) {
+                        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+                        final targetUrl =
+                        (decoded['url'] ?? '').toString().trim();
+                        final kind = (decoded['kind'] ?? '').toString();
+                        if (targetUrl.isNotEmpty) {
+                          _offerDownload(
+                            targetUrl,
+                            video: kind == 'video',
+                            isLink: kind == 'link',
+                          );
+                        }
+                      }
+                    } catch (_) {}
                   },
-                  // Keeps every navigation inside the app: external schemes
-                  // (intent://, market://, googlechrome://, ...) are blocked
-                  // so Google / other apps never take over the page.
                   shouldOverrideUrlLoading: (controller, action) async {
                     final uri = action.request.url;
                     if (uri == null) return NavigationActionPolicy.ALLOW;
@@ -356,7 +511,9 @@ document.addEventListener('contextmenu', function (e) {
     final target = Uri.encodeComponent(_url);
     _controller?.loadUrl(
       urlRequest: URLRequest(
-        url: WebUri('https://translate.google.com/translate?sl=auto&tl=en&u=$target'),
+        url: WebUri(
+          'https://translate.google.com/translate?sl=auto&tl=en&u=$target',
+        ),
       ),
     );
   }
@@ -402,8 +559,7 @@ document.addEventListener('contextmenu', function (e) {
   Future<void> _applyZoom() async {
     try {
       await _controller?.evaluateJavascript(
-        source:
-        "document.documentElement.style.zoom = '${_zoom / 100}';",
+        source: "document.documentElement.style.zoom = '${_zoom / 100}';",
       );
     } catch (_) {}
   }

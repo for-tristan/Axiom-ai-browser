@@ -9,6 +9,7 @@ import 'theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppStore.instance.load();
+  await TabsManager.instance.load();
   runApp(const BrowserApp());
 }
 

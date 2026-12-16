@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'app_settings.dart' hide AxiomApi;
 import 'axiom_api.dart';
 import 'common.dart';
+import 'main_menu_sheet.dart';
+import 'tabs_manager.dart';
 import 'theme.dart';
 
 const List<String> _kLanguages = [
@@ -48,6 +50,26 @@ class _SettingsPageState extends State<SettingsPage> {
       ..showSnackBar(
         SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
       );
+  }
+
+  void _showMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: BColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => MainMenuSheet(
+        onNewTab: () => TabRouter.goHome(Navigator.of(context)),
+        onPrivateTab: () => TabRouter.openWeb(context, 'browser://private'),
+        onBookmarks: () => TabRouter.openPage(context, TabKind.bookmarks),
+        onHistory: () => TabRouter.openPage(context, TabKind.history),
+        onDownloads: () => TabRouter.openPage(context, TabKind.downloads),
+        onSettings: () {},
+        onClearData: () => _snack('Open History or Downloads to clear data'),
+      ),
+    );
   }
 
   Future<void> _update(void Function(AppSettings s) mutate) async {
@@ -101,7 +123,7 @@ class _SettingsPageState extends State<SettingsPage> {
             BrowserTopBar(
               address: 'browser://settings/${_tab.toLowerCase()}',
               onBack: () => Navigator.of(context).pop(),
-              onMenu: () => _snack('Use Back to return to the browser'),
+              onMenu: _showMenu,
             ),
             SizedBox(
               height: 52,

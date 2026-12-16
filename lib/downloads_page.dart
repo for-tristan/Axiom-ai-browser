@@ -7,6 +7,8 @@ import 'common.dart';
 import 'data.dart';
 import 'store.dart';
 import 'download_manager.dart';
+import 'main_menu_sheet.dart';
+import 'tabs_manager.dart';
 
 class DownloadsPage extends StatefulWidget {
   const DownloadsPage({super.key});
@@ -26,9 +28,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
     super.dispose();
   }
 
-  List<Download> get _visible {
+  List<Download> _visibleFor(List<Download> items) {
     final q = _search.text.trim().toLowerCase();
-    return _downloads.where((download) {
+    return items.where((download) {
       final filterMatch = switch (_filter) {
         'All' => true,
         'Downloading' => download.isActive,
@@ -45,8 +47,31 @@ class _DownloadsPageState extends State<DownloadsPage> {
   }
 
   void _snack(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
+  }
+
+  void _showMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: BColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => MainMenuSheet(
+        onNewTab: () => TabRouter.goHome(Navigator.of(context)),
+        onPrivateTab: () => TabRouter.openWeb(context, 'browser://private'),
+        onBookmarks: () => TabRouter.openPage(context, TabKind.bookmarks),
+        onHistory: () => TabRouter.openPage(context, TabKind.history),
+        onDownloads: () {},
+        onSettings: () => TabRouter.openPage(context, TabKind.settings),
+        onClearData: _clearHistory,
+      ),
     );
   }
 
@@ -61,6 +86,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   Future<void> _deleteDownload(Download download) async {
     await DownloadManager.instance.delete(download);
+    if (!mounted) return;
+    setState(() {});
     _snack('Download removed');
   }
 
@@ -91,9 +118,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final visible = _visible;
-    final counts = downloadFilters(_downloads);
-
     return Scaffold(
       backgroundColor: BColors.surface,
       body: SafeArea(
@@ -103,152 +127,170 @@ class _DownloadsPageState extends State<DownloadsPage> {
             BrowserTopBar(
               address: 'browser://downloads',
               onBack: () => Navigator.of(context).pop(),
-              onMenu: () => _snack('Main menu'),
+              onMenu: _showMenu,
             ),
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(BSpace.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              child: ListenableBuilder(
+                listenable: AppStore.instance,
+                builder: (context, _) {
+                  final downloads = AppStore.instance.downloads;
+                  final visible = _visibleFor(downloads);
+                  final counts = downloadFilters(downloads);
+
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.all(BSpace.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            'Downloads',
-                            style: BTypography.headline(),
-                          ),
-                        ),
-                        Text(
-                          '${_downloads.length} files',
-                          style: BTypography.monoSmall(),
-                        ),
-                        const SizedBox(width: BSpace.sm),
-                        TextButton.icon(
-                          onPressed: _clearHistory,
-                          icon: const Icon(Icons.clear_all, size: 18),
-                          label: const Text('Clear History'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: BSpace.sm),
-                    TextField(
-                      controller: _search,
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        hintText: 'Search downloads...',
-                        prefixIcon: const Icon(Icons.search, size: 20),
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: 10,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: BSpace.sm),
-                    SizedBox(
-                      height: 36,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children: [
-                          for (final filter in [
-                            'All',
-                            'Downloading',
-                            'Completed',
-                            'Failed',
-                          ])
-                            Padding(
-                              padding: const EdgeInsets.only(right: BSpace.xs),
-                              child: _FilterChip(
-                                label: filter,
-                                count: counts[filter] ?? 0,
-                                selected: _filter == filter,
-                                onTap: () => setState(() => _filter = filter),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Downloads',
+                                style: BTypography.headline(),
                               ),
                             ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: BSpace.md),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _SummaryCard(
-                            label: 'Active Downloads',
-                            value:
-                            '${_downloads.where((d) => d.isActive).length} active',
+                            Text(
+                              '${downloads.length} files',
+                              style: BTypography.monoSmall(),
+                            ),
+                            const SizedBox(width: BSpace.sm),
+                            TextButton.icon(
+                              onPressed: _clearHistory,
+                              icon: const Icon(Icons.clear_all, size: 18),
+                              label: const Text('Clear History'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: BSpace.sm),
+                        TextField(
+                          controller: _search,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            hintText: 'Search downloads...',
+                            prefixIcon: const Icon(Icons.search, size: 20),
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: BSpace.sm),
+                        SizedBox(
+                          height: 36,
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            children: [
+                              for (final filter in [
+                                'All',
+                                'Downloading',
+                                'Completed',
+                                'Failed',
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    right: BSpace.xs,
+                                  ),
+                                  child: _FilterChip(
+                                    label: filter,
+                                    count: counts[filter] ?? 0,
+                                    selected: _filter == filter,
+                                    onTap: () =>
+                                        setState(() => _filter = filter),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: BSpace.md),
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _SummaryCard(
+                                label: 'Active Downloads',
+                                value:
+                                '${downloads.where((d) => d.isActive).length} active',
+                                icon: Icons.download,
+                              ),
+                              const SizedBox(width: BSpace.sm),
+                              _SummaryCard(
+                                label: 'Completed Downloads',
+                                value:
+                                '${downloads.where((d) => !d.isActive).length} items',
+                                icon: Icons.check_circle,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: BSpace.md),
+                        if (visible.isEmpty)
+                          EmptyState(
                             icon: Icons.download,
-                          ),
-                          const SizedBox(width: BSpace.sm),
-                          _SummaryCard(
-                            label: 'Completed Downloads',
-                            value:
-                            '${_downloads.where((d) => !d.isActive).length} items',
-                            icon: Icons.check_circle,
-                          ),
+                            title: 'No downloads found',
+                            message:
+                            'Files you download in Browser will appear here with live progress, speed, and quick folder access.',
+                            action: FilledButton.icon(
+                              onPressed: () {
+                                setState(() {
+                                  _filter = 'All';
+                                  _search.clear();
+                                });
+                              },
+                              icon: const Icon(Icons.download),
+                              label: const Text('Show All Downloads'),
+                            ),
+                          )
+                        else ...[
+                          if (_filter == 'All' || _filter == 'Downloading')
+                            _DownloadSection(
+                              title: 'Active Downloads',
+                              entries:
+                              visible.where((d) => d.isActive).toList(),
+                              onPause: (id) =>
+                                  DownloadManager.instance.pause(id),
+                              onResume: (download) =>
+                                  DownloadManager.instance.resume(download),
+                              onOpen: _openDownload,
+                              onRetry: (download) =>
+                                  DownloadManager.instance.retry(download),
+                              onDelete: _deleteDownload,
+                            ),
+                          if (_filter == 'All' || _filter == 'Completed')
+                            _DownloadSection(
+                              title: 'Completed Downloads',
+                              entries: visible
+                                  .where((d) => d.isCompleted)
+                                  .toList(),
+                              onPause: (id) =>
+                                  DownloadManager.instance.pause(id),
+                              onResume: (download) =>
+                                  DownloadManager.instance.resume(download),
+                              onOpen: _openDownload,
+                              onRetry: (download) =>
+                                  DownloadManager.instance.retry(download),
+                              onDelete: _deleteDownload,
+                            ),
+                          if (_filter == 'All' || _filter == 'Failed')
+                            _DownloadSection(
+                              title: 'Failed Downloads',
+                              entries:
+                              visible.where((d) => d.isFailed).toList(),
+                              onPause: (id) =>
+                                  DownloadManager.instance.pause(id),
+                              onResume: (download) =>
+                                  DownloadManager.instance.resume(download),
+                              onOpen: _openDownload,
+                              onRetry: (download) =>
+                                  DownloadManager.instance.retry(download),
+                              onDelete: _deleteDownload,
+                            ),
                         ],
-                      ),
+                        const SizedBox(height: BSpace.xl),
+                      ],
                     ),
-                    const SizedBox(height: BSpace.md),
-                    if (visible.isEmpty)
-                      EmptyState(
-                        icon: Icons.download,
-                        title: 'No downloads found',
-                        message: 'Files you download in Browser will appear here with live progress, speed, and quick folder access.',
-                        action: FilledButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _filter = 'All';
-                              _search.clear();
-                            });
-                          },
-                          icon: const Icon(Icons.download),
-                          label: const Text('Show All Downloads'),
-                        ),
-                      )
-                    else ...[
-                      if (_filter == 'All' || _filter == 'Downloading')
-                        _DownloadSection(
-                          title: 'Active Downloads',
-                          entries: _visible.where((d) => d.isActive).toList(),
-                          onPause: (id) => DownloadManager.instance.pause(id),
-                          onResume: (download) =>
-                              DownloadManager.instance.resume(download),
-                          onOpen: _openDownload,
-                          onRetry: (download) =>
-                              DownloadManager.instance.retry(download),
-                          onDelete: _deleteDownload,
-                        ),
-                      if (_filter == 'All' || _filter == 'Completed')
-                        _DownloadSection(
-                          title: 'Completed Downloads',
-                          entries: _visible
-                              .where((d) => d.isCompleted)
-                              .toList(),
-                          onPause: (id) => DownloadManager.instance.pause(id),
-                          onResume: (download) =>
-                              DownloadManager.instance.resume(download),
-                          onOpen: _openDownload,
-                          onRetry: (download) =>
-                              DownloadManager.instance.retry(download),
-                          onDelete: _deleteDownload,
-                        ),
-                      if (_filter == 'All' || _filter == 'Failed')
-                        _DownloadSection(
-                          title: 'Failed Downloads',
-                          entries: _visible.where((d) => d.isFailed).toList(),
-                          onPause: (id) => DownloadManager.instance.pause(id),
-                          onResume: (download) =>
-                              DownloadManager.instance.resume(download),
-                          onOpen: _openDownload,
-                          onRetry: (download) =>
-                              DownloadManager.instance.retry(download),
-                          onDelete: _deleteDownload,
-                        ),
-                    ],
-                    const SizedBox(height: BSpace.xl),
-                  ],
-                ),
+                  );
+                },
               ),
             ),
           ],
@@ -418,8 +460,10 @@ class _DownloadRow extends StatelessWidget {
   Widget _thumbnail(Color color) {
     final icon = Icon(downloadIcon(download.icon), size: 22, color: color);
     final path = download.filePath;
-    final isImage = RegExp(r'\.(png|jpe?g|gif|webp|bmp)$', caseSensitive: false)
-        .hasMatch(path ?? '');
+    final isImage = RegExp(
+      r'\.(png|jpe?g|gif|webp|bmp)$',
+      caseSensitive: false,
+    ).hasMatch(path ?? '');
     if (path == null || !isImage || !download.isCompleted) return icon;
     return Image.file(
       File(path),

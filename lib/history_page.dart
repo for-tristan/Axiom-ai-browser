@@ -6,6 +6,7 @@ import 'data.dart';
 import 'store.dart';
 import 'tabs_manager.dart';
 import 'site_icon.dart';
+import 'main_menu_sheet.dart';
 
 class HistoryPage extends StatefulWidget {
   const HistoryPage({super.key});
@@ -75,8 +76,30 @@ class _HistoryPageState extends State<HistoryPage> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
+  }
+
+  void _showMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: BColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => MainMenuSheet(
+        onNewTab: () => TabRouter.goHome(Navigator.of(context)),
+        onPrivateTab: () => TabRouter.openWeb(context, 'browser://private'),
+        onBookmarks: () => TabRouter.openPage(context, TabKind.bookmarks),
+        onHistory: () {},
+        onDownloads: () => TabRouter.openPage(context, TabKind.downloads),
+        onSettings: () => TabRouter.openPage(context, TabKind.settings),
+        onClearData: _clearData,
+      ),
     );
   }
 
@@ -147,7 +170,7 @@ class _HistoryPageState extends State<HistoryPage> {
             BrowserTopBar(
               address: 'browser://history',
               onBack: () => Navigator.of(context).pop(),
-              onMenu: () => _snack('Main menu'),
+              onMenu: _showMenu,
             ),
             Expanded(
               child: SingleChildScrollView(
@@ -223,7 +246,8 @@ class _HistoryPageState extends State<HistoryPage> {
                       EmptyState(
                         icon: Icons.restart_alt,
                         title: 'No browsing history',
-                        message: 'Pages you visit in Browser will appear here grouped by date, or adjust your search and time filter.',
+                        message:
+                        'Pages you visit in Browser will appear here grouped by date, or adjust your search and time filter.',
                         action: FilledButton.icon(
                           onPressed: () {
                             setState(() {
