@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'home_page.dart';
+import 'splash_screen.dart';
 import 'store.dart';
 import 'tabs_manager.dart';
 import 'theme.dart';
@@ -21,7 +22,7 @@ class BrowserApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: browserTheme(),
       navigatorObservers: [TabsObserver()],
-      home: const HomePage(),
+      home: const SplashScreen(),
     );
   }
 }
