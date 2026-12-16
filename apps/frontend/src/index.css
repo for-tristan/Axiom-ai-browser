@@ -39,6 +39,10 @@ body {
   font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
 }
 
+/* Component hooks used by the ported designs (the elements are styled by
+   utilities; these just add the smooth state transitions). */
+.radio-dot { transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1); }
+
 /* =========================================================================
    Design-system effect layer (hand-written component classes from the
    Stitch exports — tactile buttons, glassmorphism, ambient gradients,

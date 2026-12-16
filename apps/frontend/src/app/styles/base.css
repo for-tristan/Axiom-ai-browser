@@ -4,44 +4,41 @@
    dark-theme.css. */
 
 :root {
-  /* Plain light mode — solid surface colors, no gradients or color shifts.
-     --bg is the browser-window background; --tab-bar-bg is the tab strip /
-     nav bar / native window-controls color (set at runtime by useTheme). */
-  --bg: #edeff3;
-  --border: rgba(15, 23, 42, 0.08);
-  --text-main: #2d3748;
-  --text-muted: #718096;
-  --accent-purple: #7c5cfc;
-  --accent-light: #ece7fe;
+  /* Design system: dark Material-3 (#111216 surface, #8B7CFF primary).
+     The app is dark-themed; these tokens drive the legacy CSS components
+     (AIChat, PdfViewer, internal-page chrome, dead modals) that still use
+     var(). Mirrors the Tailwind theme in tailwind.config.js. */
+  --bg: #111216;
+  --border: rgba(255, 255, 255, 0.08);
+  --text-main: #F5F5F7;
+  --text-muted: #92939F;
+  --accent-purple: #8B7CFF;
+  --accent-light: #C7BFFF;
+  --accent-glow: rgba(139, 124, 255, 0.35);
   --radius: 16px;
-  --tab-bar-bg: #d3d6db;
-  /* Surface tokens — derived from --tab-bar-bg so the address bar, active
-     tab and search bar get a subtle tint of the strip color. These are
-     plain neutrals now (no per-theme color). */
-  --surface: color-mix(in srgb, var(--tab-bar-bg) 35%, rgba(255, 255, 255, 0.6));
-  --surface-hover: color-mix(in srgb, var(--tab-bar-bg) 25%, rgba(255, 255, 255, 0.8));
-  --surface-active: color-mix(in srgb, var(--tab-bar-bg) 15%, rgba(255, 255, 255, 0.96));
-  --surface-color: color-mix(in srgb, var(--tab-bar-bg) 40%, rgba(255, 255, 255, 0.45));
+  --tab-bar-bg: #191A20;
+  --surface: #191A20;
+  --surface-hover: #22232B;
+  --surface-active: #2B2C36;
+  --surface-color: #22232B;
 
-  /* Top-chrome palette. The strip keeps the neutral tab-bar color while the
-     toolbar and the active tab share one light tint so they weld together. */
-  --chrome-bg: color-mix(in srgb, var(--tab-bar-bg) 16%, #ffffff);
-  --chrome-strip: var(--tab-bar-bg);
-  --chrome-surface: color-mix(in srgb, var(--tab-bar-bg) 34%, #ffffff);
-  --chrome-hover: color-mix(in srgb, var(--tab-bar-bg) 52%, #ffffff);
-  --chrome-border: rgba(45, 55, 72, 0.12);
+  --chrome-bg: #191A20;
+  --chrome-strip: #191A20;
+  --chrome-surface: #22232B;
+  --chrome-hover: #2B2C36;
+  --chrome-border: rgba(255, 255, 255, 0.08);
   --chrome-fg: var(--text-main);
   --chrome-muted: var(--text-muted);
 
-  /* Assistant panel defaults — follow the light/dark mode (no site color). */
-  --ai-bg: rgba(255, 255, 255, 0.9);
-  --ai-surface: #ffffff;
-  --ai-subtle: rgba(15, 23, 42, 0.03);
-  --ai-hover: rgba(15, 23, 42, 0.06);
-  --ai-border: rgba(15, 23, 42, 0.1);
+  /* Assistant panel defaults — dark surfaces + purple accent. */
+  --ai-bg: rgba(17, 18, 22, 0.92);
+  --ai-surface: #191A20;
+  --ai-subtle: rgba(255, 255, 255, 0.04);
+  --ai-hover: rgba(255, 255, 255, 0.06);
+  --ai-border: rgba(255, 255, 255, 0.08);
   --ai-fg: var(--text-main);
   --ai-muted: var(--text-muted);
-  --ai-shadow: 0 10px 35px rgba(0, 0, 0, 0.06);
+  --ai-shadow: 0 10px 35px rgba(0, 0, 0, 0.5);
 }
 
 /* ── Dark mode ──────────────────────────────────────────────────────────

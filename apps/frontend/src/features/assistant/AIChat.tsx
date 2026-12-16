@@ -584,7 +584,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                   type="button"
                   onClick={() => setMessages([])}
                 >
-                  <i className="fa-solid fa-rotate-left"></i>
+                  <span className="material-symbols-outlined" aria-hidden="true">restart_alt</span>
                 </button>
               )}
               <button
@@ -593,7 +593,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                 type="button"
                 onClick={onClose}
               >
-                <i className="fa-solid fa-xmark"></i>
+                <span className="material-symbols-outlined" aria-hidden="true">close</span>
               </button>
             </div>
           </div>
@@ -643,7 +643,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                 {/* ── Toolbar: page context + generate actions ───────── */}
                 <div className="ai-notes-toolbar">
                   <div className="ai-notes-toolbar-context">
-                    <i className="fa-solid fa-compass"></i>
+                    <span className="material-symbols-outlined" aria-hidden="true">explore</span>
                     {activeUrl ? (
                       <div className="ai-notes-toolbar-page">
                         <span className="ai-notes-toolbar-label"></span>
@@ -663,7 +663,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                       disabled={!activeUrl || isTyping}
                       title={activeUrl ? "Generate notes from the current page (saved automatically)" : "Open a page first"}
                     >
-                      <i className="fa-solid fa-wand-magic-sparkles"></i> Take notes of this page
+                      <span className="material-symbols-outlined" aria-hidden="true">auto_awesome</span> Take notes of this page
                     </button>
                   </div>
                 </div>
@@ -689,8 +689,8 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                               onClick={() => setSelectedNoteId(note.id)}
                             >
                               <span className="ai-notes-rail-title">
-                                {note.generating && <i className="fa-solid fa-spinner fa-spin"></i>}
-                                {note.error && <i className="fa-solid fa-circle-exclamation"></i>}
+                                {note.generating && <span className="material-symbols-outlined is-spinning" aria-hidden="true">progress_activity</span>}
+                                {note.error && <span className="material-symbols-outlined" aria-hidden="true">error</span>}
                                 {" "}{note.title}
                               </span>
                               {note.sourceTitle && (
@@ -714,7 +714,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                       if (!note) {
                         return (
                           <div className="ai-notes-reader-empty">
-                            <i className="fa-solid fa-feather-pointed"></i>
+                            <span className="material-symbols-outlined" aria-hidden="true">edit_note</span>
                             <h3>AI Notes</h3>
                             <p>Take notes of the page you’re on, or pick a saved note from the left.</p>
                           </div>
@@ -733,7 +733,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                                   rel="noreferrer"
                                   title={note.sourceUrl}
                                 >
-                                  <i className="fa-solid fa-link"></i> {note.sourceTitle || note.sourceUrl}
+                                  <span className="material-symbols-outlined" aria-hidden="true">link</span> {note.sourceTitle || note.sourceUrl}
                                 </a>
                               )}
                               <span className="ai-notes-reader-time">{note.createdAt}</span>
@@ -747,21 +747,21 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                                 disabled={note.generating || !!note.error || !note.body}
                                 title="Download this note as a Markdown file"
                               >
-                                <i className="fa-solid fa-file-arrow-down"></i> Save
+                                <span className="material-symbols-outlined" aria-hidden="true">download</span> Save
                               </button>
                               <button
                                 type="button"
                                 className="ai-notes-reader-btn ai-notes-reader-delete"
                                 onClick={() => handleDeleteNote(note.id)}
                               >
-                                <i className="fa-solid fa-trash"></i> Delete
+                                <span className="material-symbols-outlined" aria-hidden="true">delete</span> Delete
                               </button>
                             </div>
                           </header>
 
                           {note.generating ? (
                             <div className="ai-notes-reader-loading">
-                              <i className="fa-solid fa-spinner fa-spin"></i>
+                              <span className="material-symbols-outlined is-spinning" aria-hidden="true">progress_activity</span>
                               <p>Generating notes…</p>
                             </div>
                           ) : note.error ? (
@@ -797,7 +797,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                     onClick={() => pdfInputRef.current?.click()}
                   >
                     <div className="ai-pdf-dropzone-icon">
-                      <i className="fa-regular fa-file-pdf"></i>
+                      <span className="material-symbols-outlined" aria-hidden="true">picture_as_pdf</span>
                     </div>
                     <h3>Upload a PDF</h3>
                     <p>Drop a PDF here or click to choose one, then ask questions about it.</p>
@@ -808,17 +808,17 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                   <div className="ai-pdf-loaded">
                     <div className="ai-pdf-file-card">
                       <div className="ai-pdf-file-icon">
-                        <i className="fa-regular fa-file-pdf"></i>
+                        <span className="material-symbols-outlined" aria-hidden="true">picture_as_pdf</span>
                       </div>
                       <div className="ai-pdf-file-info">
                         <strong title={pdfFileName}>{pdfFileName}</strong>
                         <span className={`ai-pdf-file-status ${pdfUploading ? "is-busy" : pdfDocId ? "is-ready" : "is-busy"}`}>
                           {pdfUploading ? (
-                            <><i className="fa-solid fa-spinner fa-spin"></i> {pdfStatus || "Uploading…"}</>
+                            <><span className="material-symbols-outlined is-spinning" aria-hidden="true">progress_activity</span> {pdfStatus || "Uploading…"}</>
                           ) : pdfDocId ? (
-                            <><i className="fa-solid fa-circle-check"></i> {pdfStatus || "Ready — ask away"}</>
+                            <><span className="material-symbols-outlined" aria-hidden="true">check_circle</span> {pdfStatus || "Ready — ask away"}</>
                           ) : (
-                            <><i className="fa-solid fa-triangle-exclamation"></i> {pdfStatus || "Upload failed"}</>
+                            <><span className="material-symbols-outlined" aria-hidden="true">warning</span> {pdfStatus || "Upload failed"}</>
                           )}
                         </span>
                       </div>
@@ -829,7 +829,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                           onClick={() => pdfInputRef.current?.click()}
                           title="Choose a different PDF"
                         >
-                          <i className="fa-solid fa-arrow-rotate-right"></i> Change
+                          <span className="material-symbols-outlined" aria-hidden="true">refresh</span> Change
                         </button>
                         <button
                           type="button"
@@ -837,7 +837,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                           onClick={handleClearPdf}
                           title="Remove this PDF"
                         >
-                          <i className="fa-solid fa-trash"></i> Remove
+                          <span className="material-symbols-outlined" aria-hidden="true">delete</span> Remove
                         </button>
                       </div>
                     </div>
@@ -850,7 +850,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                         onClick={() => handleSendMessage(`Summarize ${pdfFileName}`)}
                         disabled={pdfUploading || !pdfDocId}
                       >
-                        <i className="fa-regular fa-file-lines"></i> Summarize this PDF
+                        <span className="material-symbols-outlined" aria-hidden="true">description</span> Summarize this PDF
                       </button>
                       <button
                         type="button"
@@ -858,7 +858,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                         onClick={() => handleSendMessage(`What are the key points of ${pdfFileName}?`)}
                         disabled={pdfUploading || !pdfDocId}
                       >
-                        <i className="fa-solid fa-list-check"></i> Key points
+                        <span className="material-symbols-outlined" aria-hidden="true">checklist</span> Key points
                       </button>
                       <button
                         type="button"
@@ -866,12 +866,12 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                         onClick={() => handleSendMessage(`Give me a brief overview of ${pdfFileName}`)}
                         disabled={pdfUploading || !pdfDocId}
                       >
-                        <i className="fa-solid fa-circle-info"></i> Quick overview
+                        <span className="material-symbols-outlined" aria-hidden="true">info</span> Quick overview
                       </button>
                     </div>
 
                     <p className="ai-pdf-hint">
-                      <i className="fa-regular fa-lightbulb"></i>
+                      <span className="material-symbols-outlined" aria-hidden="true">lightbulb</span>
                       Your questions about the PDF go in the chat box below.
                     </p>
 
@@ -885,7 +885,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                           <div key={m.id} className={`ai-message-row ${m.role}`}>
                             {m.role === "assistant" && (
                               <div className="ai-bot-avatar-sm">
-                                <h3 className="fa-solid">✦</h3>
+                                <span className="material-symbols-outlined text-primary" aria-hidden="true">auto_awesome</span>
                               </div>
                             )}
                             <div className="ai-message-bubble">
@@ -926,7 +926,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                         {isTyping && (
                           <div className="ai-message-row assistant">
                             <div className="ai-bot-avatar-sm">
-                              <h3 className="fa-solid">✦</h3>
+                              <span className="material-symbols-outlined text-primary" aria-hidden="true">auto_awesome</span>
                             </div>
                             <div className="ai-message-bubble ai-typing-bubble">
                               <span className="typing-dot"></span>
@@ -960,7 +960,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                   <div key={m.id} className={`ai-message-row ${m.role}`}>
                     {m.role === "assistant" && (
                       <div className="ai-bot-avatar-sm">
-                        <h3 className="fa-solid">✦</h3>
+                        <span className="material-symbols-outlined text-primary" aria-hidden="true">auto_awesome</span>
                       </div>
                     )}
                     <div className="ai-message-bubble">
@@ -1003,7 +1003,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                 {isTyping && (
                   <div className="ai-message-row assistant">
                     <div className="ai-bot-avatar-sm">
-                      <h3 className="fa-solid">✦</h3>
+                      <span className="material-symbols-outlined text-primary" aria-hidden="true">auto_awesome</span>
                     </div>
                     <div className="ai-message-bubble ai-typing-bubble">
                       <span className="typing-dot"></span>
@@ -1048,7 +1048,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                   onClick={() => setChatMode((prev) => (prev === "web" ? "ai" : "web"))}
                   title="Toggle Web search"
                 >
-                  <i className="fa-solid fa-globe"></i> Web search
+                  <span className="material-symbols-outlined" aria-hidden="true">public</span> Web search
                 </button>
               </div>
               <button
@@ -1058,7 +1058,7 @@ export function AIChat({ isOpen, onClose, activeUrl, activeTitle, getPageContent
                 onClick={() => void handleSendMessage()}
                 disabled={!input.trim() || isTyping || pdfUploading}
               >
-                <i className="fa-solid fa-arrow-up"></i>
+                <span className="material-symbols-outlined" aria-hidden="true">arrow_upward</span>
               </button>
             </div>
           </div>
