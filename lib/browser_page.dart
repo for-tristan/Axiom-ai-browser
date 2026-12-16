@@ -42,21 +42,6 @@ Future<void> _showDownloadSheet(BuildContext context, String url, {bool video = 
   ));
 }
 
-const _lucky = 'https://duckduckgo.com/?q=%5C';
-
-/// Names that open their website immediately.
-const _sites = {
-  'youtube': 'm.youtube.com', 'يوتيوب': 'm.youtube.com',
-  'facebook': 'm.facebook.com', 'فيسبوك': 'm.facebook.com', 'فيس': 'm.facebook.com',
-  'instagram': 'www.instagram.com', 'انستجرام': 'www.instagram.com',
-  'twitter': 'x.com', 'x': 'x.com', 'تويتر': 'x.com',
-  'tiktok': 'www.tiktok.com', 'تيك توك': 'www.tiktok.com',
-  'whatsapp': 'web.whatsapp.com', 'واتساب': 'web.whatsapp.com',
-  'gmail': 'mail.google.com', 'github': 'github.com',
-  'linkedin': 'www.linkedin.com', 'reddit': 'www.reddit.com',
-  'wikipedia': 'www.wikipedia.org', 'codeforces': 'codeforces.com',
-};
-
 class BrowserPage extends StatefulWidget {
   const BrowserPage({super.key, required this.address, this.tabId});
 
@@ -295,7 +280,6 @@ document.addEventListener('contextmenu', function (e) {
                       title: safeTitle,
                       url: value,
                     );
-                    if (value.startsWith(_lucky)) return;
                     await AppStore.instance.recordHistory(safeTitle, value);
                   },
                   onDownloadStartRequest: (controller, request) {
@@ -324,12 +308,7 @@ document.addEventListener('contextmenu', function (e) {
 
   Future<void> _goBack(BuildContext context) async {
     final controller = _controller;
-    final list = await controller?.getCopyBackForwardList();
-    final index = list?.currentIndex ?? 0;
-    // Never go back onto the redirect page: it would jump forward again.
-    final onRedirect = index > 0 &&
-        '${list?.list?[index - 1].url}'.contains('duckduckgo.com');
-    if (controller != null && !onRedirect && await controller.canGoBack()) {
+    if (controller != null && await controller.canGoBack()) {
       controller.goBack();
     } else if (context.mounted) {
       Navigator.of(context).pop();
@@ -417,17 +396,7 @@ document.addEventListener('contextmenu', function (e) {
       return value;
     }
     if (_looksLikeUrl(value)) return 'https://$value';
-    // A shortcut's name opens its saved link, the same as tapping its tile.
-    for (final shortcut in AppStore.instance.shortcuts) {
-      if (shortcut.title.trim().toLowerCase() == value.toLowerCase()) {
-        final link = shortcut.url.trim();
-        return link.contains('://') ? link : 'https://$link';
-      }
-    }
-    final site = _sites[value.toLowerCase()];
-    if (site != null) return 'https://$site';
-    // A leading backslash makes DuckDuckGo jump straight to the first website.
-    return '$_lucky${Uri.encodeComponent(value)}';
+    return 'https://www.google.com/search?q=${Uri.encodeComponent(value)}';
   }
 
   bool _looksLikeUrl(String value) {
