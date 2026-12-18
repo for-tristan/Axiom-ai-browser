@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Tab } from "../../types/browser";
 import type { BookmarkEntry } from "../../hooks/useBookmarks";
 import type { HistoryEntry } from "../../hooks/useHistory";
@@ -84,6 +84,7 @@ function CommandPaletteContent({
 }: Omit<CommandPaletteProps, "isOpen">) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const items = useMemo<PaletteItem[]>(() => {
     const q = query.trim().toLowerCase();
@@ -251,6 +252,13 @@ function CommandPaletteContent({
 
   const safeIndex = items.length === 0 ? -1 : Math.min(activeIndex, items.length - 1);
 
+  useEffect(() => {
+    if (safeIndex < 0) return;
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-palette-index="${safeIndex}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [safeIndex]);
+
   function executeItem(item: PaletteItem) {
     onClose();
     if (item.kind === "tab") {
@@ -314,7 +322,7 @@ function CommandPaletteContent({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-0.5">
+        <div ref={listRef} className="flex-1 overflow-y-auto p-2 flex flex-col gap-0.5">
           {items.length === 0 ? (
             <div className="py-10 text-center font-body text-body-sm text-on-surface-variant">
               No matching tabs, bookmarks, or commands.
@@ -336,6 +344,7 @@ function CommandPaletteContent({
               return (
                 <button
                   key={item.id}
+                  data-palette-index={idx}
                   type="button"
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => executeItem(item)}
