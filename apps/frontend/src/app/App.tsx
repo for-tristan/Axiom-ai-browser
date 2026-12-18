@@ -4,13 +4,16 @@ import AIChat from "../features/assistant/AIChat";
 import { TabBar } from "../components/layout/TabBar";
 import { NavigationBar } from "../components/layout/NavigationBar";
 import { ShortcutsGrid } from "../components/search/ShortcutsGrid";
+import { HomeSearchComposer } from "../components/search/HomeSearchComposer";
+import { FindInPageBar } from "../components/search/FindInPageBar";
+import { SplitPaneHeader } from "../components/split/SplitPaneHeader";
+import { SplitPanePicker } from "../components/split/SplitPanePicker";
 import { HistoryPage } from "../components/history/HistoryPage";
-import { BookmarksModal } from "../components/bookmarks/BookmarksModal";
 import { BookmarksPage } from "../components/bookmarks/BookmarksPage";
-import { SettingsModal } from "../components/settings/SettingsModal";
 import { SettingsPage } from "../components/settings/SettingsPage";
 import { DownloadsPanel } from "../components/downloads/DownloadsPanel";
 import { PdfViewer } from "../components/pdf/PdfViewer";
+import { SiteFavicon } from "../components/common/SiteFavicon";
 import { useTabs } from "../hooks/useTabs";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { useTheme } from "../hooks/useTheme";
@@ -18,7 +21,7 @@ import { useHistory } from "../hooks/useHistory";
 import { useBookmarks } from "../hooks/useBookmarks";
 import { useDownloads } from "../hooks/useDownloads";
 import { useSearchEngine, buildSearchUrl } from "../hooks/useSearchEngine";
-import type { InternalPageId } from "../types/browser";
+import type { InternalPageId, Tab } from "../types/browser";
 import {
   parseShortcutMessage, WEBVIEW_SHORTCUTS_SCRIPT,
 } from "../features/webviewShortcuts";
@@ -126,12 +129,14 @@ type LoadFailureEvent = Event & {
 };
 type NavigationEvent = Event & { url: string };
 type ConsoleMessageEvent = Event & { message?: string };
+type FoundInPageEvent = Event & {
+  result?: { activeMatchOrdinal: number; matches: number; finalUpdate: boolean };
+};
 
 function App() {
   const { tabs, setTabs, activeTab, addTab, openPdfTab, closeTab, selectTab, reopenClosedTab, updateTab, activeTabId, closeOthers, closeTabsToRight, duplicateTab } = useTabs();
   const { shortcuts, addShortcut, removeShortcut } = useShortcuts();
   const {
-    themeMode,
     setThemeMode,
     isDark,
     tabBarColor,
@@ -158,6 +163,7 @@ function App() {
     addFolder,
     renameFolder,
     removeFolder,
+    reorderFolders,
   } = useBookmarks();
 
   const { engineId: searchEngineId, setEngineId: setSearchEngineId } = useSearchEngine();
@@ -175,28 +181,39 @@ function App() {
   const [query, setQuery] = useState("");
   const [addressQuery, setAddressQuery] = useState("");
   const addressInputRef = useRef<HTMLInputElement>(null);
-  
+  const homeSearchInputRef = useRef<HTMLInputElement>(null);
+
   const webviewRefs = useRef(new Map<number, ElectronWebviewElement>());
-  
+
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
   const [aiOpen, setAiOpen] = useState(() => localStorage.getItem(AI_OPEN_KEY) !== "0");
+  const [pendingAiPrompt, setPendingAiPrompt] = useState<{ id: number; text: string } | null>(null);
 
-  // Per-window zoom of the active webview (display value: 100 = 100%). The
-  // webview keeps its own zoom factor; this state drives the control-center
-  // readout and is reset to 100 when the active tab changes.
-  const [zoomLevel, setZoomLevel] = useState(100);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findMatchCase, setFindMatchCase] = useState(false);
+  const [findResult, setFindResult] = useState({ active: 0, total: 0 });
+  const findInputRef = useRef<HTMLInputElement>(null);
 
-  // Per-tab site colors are no longer tracked: the tab bar / AI chat follow
-  // only the light/dark mode, so site-adaptive chrome (the old
-  // SITE_THEME_SCRIPT sampler) was removed entirely.
+  // Per-tab zoom (display value: 100 = 100%). Kept per tab so switching tabs
+  // and returning preserves the exact zoom level in both the webview and menu.
+  const [zoomByTab, setZoomByTab] = useState<Record<number, number>>({});
+  const zoomByTabRef = useRef(zoomByTab);
+  const zoomLevel = zoomByTab[activeTabId] ?? 100;
+
   const activeTabIdRef = useRef(activeTabId);
+  const selectTabRef = useRef(selectTab);
+  useEffect(() => { selectTabRef.current = selectTab; }, [selectTab]);
 
-  // New Modals state
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isBookmarksOpen, setIsBookmarksOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isDownloadsOpen, setIsDownloadsOpen] = useState(false);
+  // Split View state: pairs of { leftId, rightId }. When rightId is null, the
+  // right pane shows SplitPanePicker. Pairs survive switching to a third tab.
+  const [splitPairs, setSplitPairs] = useState<Array<{ leftId: number; rightId: number | null }>>([]);
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const splitRafRef = useRef<number | null>(null);
+  const pendingSplitRatioRef = useRef(0.5);
 
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -236,7 +253,7 @@ function App() {
       try { clearHistory(); clearCompletedDownloads(); } catch { /* ignore */ }
     };
     window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [clearHistory, clearCompletedDownloads]);
 
   // Keep the ref in sync so the once-bound webview listeners always compare
@@ -245,11 +262,9 @@ function App() {
     activeTabIdRef.current = activeTabId;
   }, [activeTabId]);
 
-  // Reset the zoom readout when switching tabs (each webview keeps its own
-  // zoom factor; the control-center display returns to the default 100%).
   useEffect(() => {
-    setZoomLevel(100);
-  }, [activeTabId]);
+    zoomByTabRef.current = zoomByTab;
+  }, [zoomByTab]);
 
   // Tell Electron the effective chrome color so the native window controls
   // (minimize/maximize/close) match the tab strip. The tab bar color now
@@ -262,7 +277,40 @@ function App() {
     });
   }, [isDark, tabBarColor]);
 
-  // Keep the address bar in sync with the active tab. Without this,
+  const activeSplitPair = useMemo(() => {
+    const pair = splitPairs.find((p) => p.leftId === activeTabId || p.rightId === activeTabId);
+    if (!pair) return undefined;
+    const left = tabs.find((t) => t.id === pair.leftId && !t.closing);
+    if (!left) return undefined;
+    if (pair.rightId !== null) {
+      const right = tabs.find((t) => t.id === pair.rightId && !t.closing);
+      if (!right) return undefined;
+    }
+    return pair;
+  }, [splitPairs, activeTabId, tabs]);
+
+  const leftTab = activeSplitPair ? tabs.find((t) => t.id === activeSplitPair.leftId && !t.closing) : undefined;
+  const rightTab = activeSplitPair?.rightId != null ? tabs.find((t) => t.id === activeSplitPair.rightId && !t.closing) : undefined;
+
+  const splitTabIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const p of splitPairs) {
+      const leftOk = tabs.some((t) => t.id === p.leftId && !t.closing);
+      const rightOk = p.rightId === null || tabs.some((t) => t.id === p.rightId && !t.closing);
+      if (leftOk && rightOk) {
+        ids.add(p.leftId);
+        if (p.rightId !== null) ids.add(p.rightId);
+      }
+    }
+    return ids;
+  }, [splitPairs, tabs]);
+
+  // Keep Back/Forward buttons synced when switching active tab or split pane.
+  useEffect(() => {
+    const wv = webviewRefs.current.get(activeTabId);
+    setCanGoBack(wv?.canGoBack?.() ?? false);
+    setCanGoForward(wv?.canGoForward?.() ?? false);
+  }, [activeTabId]);
   // closing a tab leaves the old URL in the address bar because the
   // onSelectTab handler (which updates addressQuery) doesn't fire on
   // close — closeTab switches the active tab internally.
@@ -272,25 +320,11 @@ function App() {
   }, [activeTabId, activeTab?.url]);
 
   useEffect(() => {
-    if (!aiOpen || isHistoryOpen || isBookmarksOpen || isSettingsOpen || isDownloadsOpen) return;
+    if (!aiOpen) return;
     const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") setAiOpen(false); };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [aiOpen, isHistoryOpen, isBookmarksOpen, isSettingsOpen, isDownloadsOpen]);
-
-  // Global escape key to close open modals
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (isHistoryOpen) setIsHistoryOpen(false);
-        else if (isBookmarksOpen) setIsBookmarksOpen(false);
-        else if (isSettingsOpen) setIsSettingsOpen(false);
-        else if (isDownloadsOpen) setIsDownloadsOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isHistoryOpen, isBookmarksOpen, isSettingsOpen, isDownloadsOpen]);
+  return () => document.removeEventListener("keydown", onKeyDown);
+  }, [aiOpen]);
 
   function handleAddShortcut(e: FormEvent) {
     e.preventDefault();
@@ -325,7 +359,7 @@ function App() {
 
   function getWebviewRef(id: number, initialUrl: string) {
     const fallbackTitle = hostnameOf(initialUrl);
-    return (element: ElectronWebviewElement | null) => {
+  return (element: ElectronWebviewElement | null) => {
       if (!element) {
         webviewRefs.current.delete(id);
         return;
@@ -388,21 +422,36 @@ function App() {
         // Hide the page's scrollbars so loaded sites render without the
         // browser scrollbar gutter (matches the app's chrome-less feel).
         element.insertCSS(HIDE_SCROLLBAR_CSS).catch(() => {});
+        const savedZoom = zoomByTabRef.current[id] ?? 100;
+        if (savedZoom !== 100) {
+          element.setZoomFactor?.(savedZoom / 100);
+        }
       });
 
       // The injected shortcut script reports through console.log. We filter
-      // by prefix so normal page logs are ignored. (Site-theme messages are
-      // no longer produced since the sampler isn't injected.)
+      // by prefix so normal page logs are ignored.
       element.addEventListener("console-message", ((event: ConsoleMessageEvent) => {
         if (!event.message) return;
-        // A tab shortcut pressed inside the page: replay it on the window
-        // so the global handler below acts on it.
         const shortcut = parseShortcutMessage(event.message);
         if (shortcut) {
-          window.dispatchEvent(new KeyboardEvent("keydown", { ...shortcut, ctrlKey: true, bubbles: true, cancelable: true }));
+          window.dispatchEvent(new KeyboardEvent("keydown", { ...shortcut, bubbles: true, cancelable: true }));
           return;
         }
       }) as EventListener);
+
+      element.addEventListener("found-in-page", ((event: FoundInPageEvent) => {
+        if (activeTabIdRef.current !== id || !event.result) return;
+        setFindResult({
+          active: event.result.activeMatchOrdinal,
+          total: event.result.matches,
+        });
+      }) as EventListener);
+
+      element.addEventListener("focus", () => {
+        if (activeTabIdRef.current !== id) {
+          selectTabRef.current(id);
+        }
+      });
     };
   }
 
@@ -519,30 +568,193 @@ function App() {
     try { await window.electronAPI?.clearBrowsingData?.(); } catch { /* soft-fail */ }
   }
 
-  // Zoom the active webview. setZoomFactor keeps the page zoom; the readout
-  // state drives the control-center percentage. Clamped to 25–500%.
-  function applyZoom(next: number) {
-    const clamped = Math.max(25, Math.min(500, next));
-    setZoomLevel(clamped);
-    const wv = webviewRefs.current.get(activeTabId);
-    wv?.setZoomFactor?.(clamped / 100);
+  // Zoom the active webview. setZoomFactor keeps the page zoom; zoomByTab
+  // keeps the per-tab percentage synced with the menu and shortcuts. Clamped to 25–500%.
+  function applyZoomDelta(delta: number | "reset") {
+    const tabId = activeTabIdRef.current;
+    setZoomByTab((prev) => {
+      const current = prev[tabId] ?? 100;
+      const next = delta === "reset" ? 100 : Math.max(25, Math.min(500, current + delta));
+      webviewRefs.current.get(tabId)?.setZoomFactor?.(next / 100);
+      return { ...prev, [tabId]: next };
+    });
   }
-  function handleZoomIn() { applyZoom(zoomLevel + 10); }
-  function handleZoomOut() { applyZoom(zoomLevel - 10); }
-  function handleZoomReset() { applyZoom(100); }
+  function handleZoomIn() { applyZoomDelta(10); }
+  function handleZoomOut() { applyZoomDelta(-10); }
+  function handleZoomReset() { applyZoomDelta("reset"); }
+
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api?.on) return;
+    return api.on("webview-zoom", (action) => {
+      if (action === "in") applyZoomDelta(10);
+      else if (action === "out") applyZoomDelta(-10);
+      else if (action === "reset") applyZoomDelta("reset");
+    });
+  }, []);
+
+  function handleToggleSplitView() {
+    if (activeSplitPair) {
+      setSplitPairs((prev) => prev.filter((p) => p !== activeSplitPair));
+      return;
+    }
+    setSplitPairs((prev) => [...prev, { leftId: activeTabId, rightId: null }]);
+  }
+
+  function handleSplitWithTab(targetId: number) {
+    if (targetId === activeTabId) {
+      if (!activeSplitPair) {
+        setSplitPairs((prev) => [...prev, { leftId: activeTabId, rightId: null }]);
+      }
+      return;
+    }
+    setSplitPairs((prev) => [
+      ...prev.filter((p) => p.leftId !== activeTabId && p.rightId !== activeTabId && p.leftId !== targetId && p.rightId !== targetId),
+      { leftId: activeTabId, rightId: targetId },
+    ]);
+    selectTab(targetId);
+  }
+
+  function handlePickSplitTab(tabId: number) {
+    if (!activeSplitPair) return;
+    setSplitPairs((prev) =>
+      prev
+        .filter((p) => p === activeSplitPair || (p.leftId !== tabId && p.rightId !== tabId))
+        .map((p) => (p === activeSplitPair ? { ...p, rightId: tabId } : p)),
+    );
+    selectTab(tabId);
+  }
+
+  function handlePickSplitUrl(input: string) {
+    if (!activeSplitPair) return;
+    const url = getSearchUrl(input);
+    if (!url) return;
+    const leftId = activeSplitPair.leftId;
+    const newId = addTab(url, hostnameOf(url));
+    setSplitPairs((prev) =>
+      prev.map((p) => (p.leftId === leftId && p.rightId === null ? { ...p, rightId: newId } : p)),
+    );
+  }
+
+  function handleSwapSplitPanes() {
+    if (!activeSplitPair || activeSplitPair.rightId === null) return;
+    setSplitPairs((prev) =>
+      prev.map((p) => (p === activeSplitPair ? { leftId: p.rightId!, rightId: p.leftId } : p)),
+    );
+  }
+
+  function handleExitSplitToTab(keepTabId: number) {
+    if (!activeSplitPair) return;
+    setSplitPairs((prev) => prev.filter((p) => p !== activeSplitPair));
+    selectTab(keepTabId);
+  }
+
+  function handleCloseSplitPane(side: "left" | "right") {
+    if (!activeSplitPair) return;
+    if (side === "right" && activeSplitPair.rightId === null) {
+      setSplitPairs((prev) => prev.filter((p) => p !== activeSplitPair));
+      return;
+    }
+    const closingId = side === "left" ? activeSplitPair.leftId : activeSplitPair.rightId!;
+    const survivingId = side === "left" ? activeSplitPair.rightId : activeSplitPair.leftId;
+    setSplitPairs((prev) => prev.filter((p) => p !== activeSplitPair));
+    if (survivingId != null) selectTab(survivingId);
+    if (tabs.length > 1) closeTab(closingId);
+  }
+
+  function handleSplitDividerPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const divider = e.currentTarget;
+    divider.setPointerCapture(e.pointerId);
+    setIsDraggingSplit(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const container = splitContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const raw = (ev.clientX - rect.left) / rect.width;
+      pendingSplitRatioRef.current = Math.max(0.25, Math.min(0.75, raw));
+      if (splitRafRef.current == null) {
+        splitRafRef.current = requestAnimationFrame(() => {
+          splitRafRef.current = null;
+          setSplitRatio(pendingSplitRatioRef.current);
+        });
+      }
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (splitRafRef.current != null) {
+        cancelAnimationFrame(splitRafRef.current);
+        splitRafRef.current = null;
+      }
+      setSplitRatio(pendingSplitRatioRef.current);
+      setIsDraggingSplit(false);
+      divider.removeEventListener("pointermove", onMove);
+      divider.removeEventListener("pointerup", onUp);
+      divider.removeEventListener("pointercancel", onUp);
+      try { divider.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
+    };
+
+    divider.addEventListener("pointermove", onMove);
+    divider.addEventListener("pointerup", onUp);
+    divider.addEventListener("pointercancel", onUp);
+  }
 
   // Print the active page through the page's own window.print().
   function handlePrint() {
     webviewRefs.current.get(activeTabId)?.executeJavaScript?.("window.print()").catch(() => {});
   }
 
-  // Lightweight find-in-page: prompt for a term and use the page's window.find
-  // (works in Chromium/Electron). Not a full find bar, but a working Find.
   function handleFindInPage() {
-    const term = window.prompt("Find on page:");
-    if (!term) return;
-    webviewRefs.current.get(activeTabId)?.executeJavaScript?.(`window.find(${JSON.stringify(term)}, false, false, true)`).catch(() => {});
+    if (!activeTab?.initialUrl || activeTab.internalPage) return;
+    setFindOpen(true);
+    requestAnimationFrame(() => {
+      findInputRef.current?.focus();
+      findInputRef.current?.select();
+    });
   }
+
+  function handleFindClose() {
+    setFindOpen(false);
+    setFindResult({ active: 0, total: 0 });
+    webviewRefs.current.get(activeTabIdRef.current)?.stopFindInPage?.("clearSelection");
+  }
+
+  function handleFindNext(forward: boolean) {
+    if (!findQuery.trim()) return;
+    webviewRefs.current.get(activeTabIdRef.current)?.findInPage?.(findQuery, {
+      forward,
+      findNext: true,
+      matchCase: findMatchCase,
+    });
+  }
+
+  useEffect(() => {
+    if (!findOpen) return;
+    const wv = webviewRefs.current.get(activeTabId);
+    if (!wv) return;
+    if (!findQuery.trim()) {
+      wv.stopFindInPage?.("clearSelection");
+      queueMicrotask(() => setFindResult({ active: 0, total: 0 }));
+      return;
+    }
+    wv.findInPage?.(findQuery, {
+      forward: true,
+      findNext: false,
+      matchCase: findMatchCase,
+    });
+  }, [findOpen, findQuery, findMatchCase, activeTabId]);
+
+  const prevFindTabIdRef = useRef(activeTabId);
+  useEffect(() => {
+    if (prevFindTabIdRef.current !== activeTabId) {
+      webviewRefs.current.get(prevFindTabIdRef.current)?.stopFindInPage?.("clearSelection");
+      prevFindTabIdRef.current = activeTabId;
+      setFindOpen(false);
+      setFindResult({ active: 0, total: 0 });
+    }
+  }, [activeTabId]);
 
   function stepTab(delta: number) {
     const currentIndex = tabs.findIndex((tab) => tab.active);
@@ -566,6 +778,18 @@ function App() {
     activeTab,
     activeTabId,
     openInternalPage,
+    toggleBookmark,
+    handleNewWindow,
+    handleNewIncognitoWindow,
+    handlePrint,
+    handleClearBrowsingData,
+    handleZoomIn,
+    handleZoomOut,
+    handleZoomReset,
+    handleFindInPage,
+    handleFindClose,
+    findOpen,
+    handleToggleSplitView,
   });
   useEffect(() => {
     shortcutsRef.current = {
@@ -579,6 +803,18 @@ function App() {
       activeTab,
       activeTabId,
       openInternalPage,
+      toggleBookmark,
+      handleNewWindow,
+      handleNewIncognitoWindow,
+      handlePrint,
+      handleClearBrowsingData,
+      handleZoomIn,
+      handleZoomOut,
+      handleZoomReset,
+      handleFindInPage,
+      handleFindClose,
+      findOpen,
+      handleToggleSplitView,
     };
   });
 
@@ -596,6 +832,33 @@ function App() {
       if (mod && !event.shiftKey && key === "t") { event.preventDefault(); s.addTab(); return; }
       if (mod && key === "w") { event.preventDefault(); if (s.activeTab && s.tabs.length > 1) s.closeTab(s.activeTab.id); return; }
       if (mod && event.shiftKey && key === "d") { event.preventDefault(); if (s.activeTab) s.duplicateTab(s.activeTab.id); return; }
+      if (mod && !event.shiftKey && key === "d") {
+        event.preventDefault();
+        if (s.activeTab?.url && /^https?:\/\//i.test(s.activeTab.url)) {
+          s.toggleBookmark(s.activeTab.title || s.activeTab.url, s.activeTab.url, s.activeTab.favicon);
+        }
+        return;
+      }
+      if (mod && event.shiftKey && key === "n") { event.preventDefault(); s.handleNewIncognitoWindow(); return; }
+      if (mod && !event.shiftKey && key === "n") { event.preventDefault(); s.handleNewWindow(); return; }
+      if (mod && key === "p") { event.preventDefault(); s.handlePrint(); return; }
+      if (mod && key === "f") { event.preventDefault(); s.handleFindInPage(); return; }
+      if (mod && event.key === "\\") { event.preventDefault(); s.handleToggleSplitView(); return; }
+      if (mod && event.shiftKey && (key === "delete" || key === "backspace")) { event.preventDefault(); void s.handleClearBrowsingData(); return; }
+      if (mod && (key === "=" || key === "+")) { event.preventDefault(); s.handleZoomIn(); return; }
+      if (mod && (key === "-" || key === "_")) { event.preventDefault(); s.handleZoomOut(); return; }
+      if (mod && key === "0") { event.preventDefault(); s.handleZoomReset(); return; }
+      if (mod && key === "k") {
+        event.preventDefault();
+        const isHome = !s.activeTab?.initialUrl && !s.activeTab?.internalPage;
+        if (isHome && homeSearchInputRef.current) {
+          homeSearchInputRef.current.focus();
+          homeSearchInputRef.current.select();
+        } else {
+          setAiOpen(true);
+        }
+        return;
+      }
       if (mod && key === "l") { event.preventDefault(); addressInputRef.current?.focus(); addressInputRef.current?.select(); return; }
       if (mod && key === "h") { event.preventDefault(); s.openInternalPage("history"); return; }
       if (mod && key === "b") { event.preventDefault(); s.openInternalPage("bookmarks"); return; }
@@ -611,12 +874,195 @@ function App() {
       }
       if (event.altKey && event.key === "ArrowLeft") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.goBack(); return; }
       if (event.altKey && event.key === "ArrowRight") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.goForward(); return; }
-      if (event.key === "Escape" && s.activeTab?.loading) webviewRefs.current.get(s.activeTabId)?.stop();
+      if (event.key === "Escape") {
+        if (s.findOpen) { event.preventDefault(); s.handleFindClose(); return; }
+        if (s.activeTab?.loading) webviewRefs.current.get(s.activeTabId)?.stop();
+      }
     };
 
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+  return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  function retryTabLoad(tabId: number, url: string) {
+    webviewRefs.current.get(tabId)?.loadURL(url);
+  }
+
+  function renderNonWebviewContent(tab: Tab) {
+    if (tab.error) {
+      return (
+        <div className="flex-1 flex flex-col items-center justify-center gap-gutter-md px-gutter-xl text-center bg-surface pointer-events-auto">
+          <span className="material-symbols-outlined text-[40px] text-on-surface-variant" aria-hidden="true">error</span>
+          <h2 className="font-headline text-headline-md text-on-surface">This page couldn’t be loaded</h2>
+          <p className="font-body text-body-md text-on-surface-variant max-w-md">{tab.error}</p>
+          <button
+            className="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-md bg-primary text-on-primary font-label text-label-md hover:bg-primary-70 transition-colors duration-hover-shift"
+            onClick={() => retryTabLoad(tab.id, tab.url)}
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
+            Try again
+          </button>
+        </div>
+      );
+    }
+
+    if (tab.internalPage === "settings") {
+      return (
+        <SettingsPage
+          isDark={isDark}
+          onToggleDarkMode={() => setThemeMode(isDark ? "light" : "dark")}
+          bgImage={bgImage}
+          previewBackground={bgImage ? `url(${bgImage})` : isDark ? "#1f2024" : "#f3f4f7"}
+          onBgChange={handleBackgroundChange}
+          onResetBackground={resetBackground}
+          searchEngineId={searchEngineId}
+          onSearchEngineChange={setSearchEngineId}
+          downloadsCount={downloads.length}
+          onClearBrowsingData={handleClearBrowsingData}
+          onClearCompletedDownloads={clearCompletedDownloads}
+        />
+      );
+    }
+
+    if (tab.internalPage === "bookmarks") {
+      return (
+        <BookmarksPage
+          bookmarks={bookmarks}
+          folders={bookmarkFolders}
+          onNavigate={(url: string) => navigateTo(url)}
+          onRemoveBookmark={removeBookmark}
+          onAddBookmark={addBookmark}
+          onAddFolder={addFolder}
+          onRenameFolder={renameFolder}
+          onRemoveFolder={removeFolder}
+          onMoveBookmark={moveBookmark}
+          onReorderFolders={reorderFolders}
+        />
+      );
+    }
+
+    if (tab.internalPage === "history") {
+      return (
+        <HistoryPage
+          entries={historyEntries}
+          onOpen={(url: string) => navigateTo(url)}
+          onRemove={removeHistoryEntries}
+          onClearAll={clearHistory}
+        />
+      );
+    }
+
+    if (tab.internalPage === "downloads") {
+      return (
+        <DownloadsPanel
+          downloads={downloads}
+          onRemove={removeDownload}
+          onClearCompleted={clearCompletedDownloads}
+          onPause={pauseDownload}
+          onCancel={cancelDownload}
+          onOpenFile={(filePath) => {
+            if (/\.pdf$/i.test(filePath)) {
+              openPdfInTab(filePath);
+            } else {
+              openDownloadedFile(filePath);
+            }
+          }}
+          onShowInFolder={showDownloadedInFolder}
+        />
+      );
+    }
+
+    if (tab.internalPage === "pdf" && tab.pdfPath) {
+      return <PdfViewer pdfPath={tab.pdfPath} title={tab.title} />;
+    }
+
+    return (
+      <main className="canvas-ambient flex-1 min-w-0 flex flex-col items-center px-gutter-xl py-section-sm overflow-y-auto pointer-events-auto">
+        <div className="w-full max-w-3xl flex flex-col gap-section-sm my-auto">
+          <div className="w-full flex flex-col items-center gap-gutter-lg">
+            <header className="flex flex-col items-center text-center gap-gutter-xs">
+              <h1 className="font-display text-display-lg-mobile md:text-display-lg text-on-surface text-balance">{greeting}.</h1>
+              <p className="font-body text-body-lg text-on-surface-variant/85 text-pretty">What would you like to explore today?</p>
+            </header>
+
+            <HomeSearchComposer
+              query={query}
+              onQueryChange={setQuery}
+              inputRef={homeSearchInputRef}
+              searchEngineId={searchEngineId}
+              onSearchEngineChange={setSearchEngineId}
+              isDark={isDark}
+              onSearch={navigateTo}
+              onAskAI={(prompt) => {
+                setAiOpen(true);
+                setPendingAiPrompt({ id: Date.now(), text: prompt });
+                setQuery("");
+              }}
+            />
+          </div>
+
+          <section aria-labelledby="quick-access-heading" className="flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between px-gutter-xs">
+              <h2 id="quick-access-heading" className="font-label text-label-md text-neutral-90">Quick Access</h2>
+            </div>
+            <ShortcutsGrid shortcuts={shortcuts} onNavigate={navigateTo} onRemove={removeShortcut} onOpenAdd={() => { setNewName(""); setNewUrl(""); setAddError(""); setAddOpen(true); }} />
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  async function extractSingleTabContent(tab: Tab | undefined): Promise<string> {
+    if (!tab) return "";
+    if (tab.internalPage === "pdf" && tab.pdfPath) {
+      try {
+        const bytes = await window.electronAPI.readPdfBytes(tab.pdfPath);
+        const blob = new Blob([bytes as ArrayBuffer], { type: "application/pdf" });
+        const form = new FormData();
+        form.append("file", blob, tab.pdfPath.replace(/^.*[\\/]/, "") || "document.pdf");
+        const res = await fetch(`${API_URL}/pdf/text`, { method: "POST", body: form });
+        if (!res.ok) return "";
+        const data = await res.json();
+        return typeof data.text === "string" ? data.text : "";
+      } catch {
+        return "";
+      }
+    }
+
+    const webview = webviewRefs.current.get(tab.id);
+    if (!webview) return "";
+    const script = `
+      (function() {
+        var selectors = [
+          '#mw-content-text', '#content', 'article', 'main', '[role="main"]',
+          '.post-content', '.entry-content', '.article-content', '#main-content', '.main-content'
+        ];
+        var el = null;
+        for (var i = 0; i < selectors.length; i++) {
+          el = document.querySelector(selectors[i]);
+          if (el && el.innerText && el.innerText.trim().length > 200) break;
+          el = null;
+        }
+        if (!el) {
+          el = document.body.cloneNode(true);
+          var remove = el.querySelectorAll('script, style, noscript, nav, footer, header, aside, form, button, svg, iframe, canvas, .sidebar, .menu, .navigation, .ad, .advertisement, .cookie, .popup, .modal, .related, .comments');
+          remove.forEach(function(n) { n.remove(); });
+        }
+        var text = (el.innerText || el.textContent || '').trim();
+        return text.replace(/\\n{3,}/g, '\\n\\n');
+      })()
+    `;
+    try {
+      if (webview.isLoading && webview.isLoading()) return "";
+      const result = await Promise.race([
+        webview.executeJavaScript(script),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+      ]);
+      return typeof result === "string" ? result : "";
+    } catch {
+      return "";
+    }
+  }
 
   return (
     <div
@@ -660,6 +1106,8 @@ function App() {
         onCloseOthers={closeOthers}
         onCloseTabsToRight={closeTabsToRight}
         onDuplicateTab={duplicateTab}
+        splitTabIds={splitTabIds}
+        onSplitTab={handleSplitWithTab}
       />
 
       <NavigationBar
@@ -697,49 +1145,164 @@ function App() {
         zoomLevel={zoomLevel}
         onPrint={handlePrint}
         onFindInPage={handleFindInPage}
+        isSplitView={Boolean(activeSplitPair)}
+        onToggleSplitView={handleToggleSplitView}
       />
 
-      <div className={`h-0.5 w-full bg-surface-container-low overflow-hidden transition-opacity duration-focus-glow ${activeTab?.loading ? "opacity-100" : "opacity-0"}`}>
-        <div className="h-full bg-primary transition-[width] duration-300 ease-focus-glow" style={{ width: activeTab?.loading ? "35%" : "0%" }}></div>
+      <div className={`h-[1.5px] w-full bg-transparent overflow-hidden relative transition-opacity duration-focus-glow ${activeTab?.loading ? "opacity-100" : "opacity-0"}`}>
+        {activeTab?.loading && <div className="loading-sweep-bar h-full w-2/5" />}
       </div>
 
       <div className="flex-1 flex min-h-0 relative">
-        <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
-          {/* A tab shows its webview only when it has a real initialUrl AND is
-              not an internal axiom:// page. Internal pages render the React
-              page component below instead, so the webview must be hidden to
-              avoid loading axiom:// into a <webview> (no OS handler → blank). */}
-          {(() => { const showWebview = Boolean(activeTab?.initialUrl && !activeTab?.internalPage); return (
-          <section className={`webview-host ${showWebview ? "visible" : ""}`}>
-            {tabs.filter(t => t.initialUrl && !t.internalPage).map(tab => (
-              <webview
-                key={tab.id}
-                ref={getWebviewRef(tab.id, tab.initialUrl!)}
-                src={tab.initialUrl}
-                webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"
-                className={`browser-webview ${tab.id === activeTabId && !tab.error ? "active" : ""}`}
-              />
-            ))}
-            {activeTab?.error && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-gutter-md px-gutter-xl text-center bg-surface">
-                <span className="material-symbols-outlined text-[40px] text-on-surface-variant" aria-hidden="true">error</span>
-                <h2 className="font-headline text-headline-md text-on-surface">This page couldn’t be loaded</h2>
-                <p className="font-body text-body-md text-on-surface-variant max-w-md">{activeTab.error}</p>
-                <button
-                  className="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-md bg-primary text-on-primary font-label text-label-md hover:bg-primary-70 transition-colors duration-hover-shift"
-                  onClick={() => webviewRefs.current.get(activeTabId)?.loadURL(activeTab.url)}
-                >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
-                  Try again
-                </button>
-              </div>
-            )}
-          </section>
-          ); })()}
+        <div
+          ref={splitContainerRef}
+          className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden relative"
+        >
+          <FindInPageBar
+            isOpen={findOpen}
+            query={findQuery}
+            matchCase={findMatchCase}
+            activeMatch={findResult.active}
+            totalMatches={findResult.total}
+            inputRef={findInputRef}
+            onQueryChange={setFindQuery}
+            onToggleMatchCase={() => setFindMatchCase((v) => !v)}
+            onNext={() => handleFindNext(true)}
+            onPrev={() => handleFindNext(false)}
+            onClose={handleFindClose}
+          />
 
-          {/* Internal axiom:// pages — rendered in the tab content area
-              instead of a webview. Each is gated by the active tab's
-              internalPage field, set by openInternalPage(). */}
+          {/* Keep all <webview> nodes mounted in this single flat host so
+              toggling, swapping, or resizing Split View never reloads pages. */}
+          {(() => {
+            const leftHasWebview = Boolean(leftTab?.initialUrl && !leftTab?.internalPage && !leftTab?.error);
+            const rightHasWebview = Boolean(rightTab?.initialUrl && !rightTab?.internalPage && !rightTab?.error);
+            const showWebviewHost = activeSplitPair
+              ? leftHasWebview || rightHasWebview
+              : Boolean(activeTab?.initialUrl && !activeTab?.internalPage);
+
+            return (
+              <section
+                className={`webview-host ${showWebviewHost ? "visible" : ""} ${activeSplitPair ? "!absolute !inset-0" : ""} ${isDraggingSplit ? "pointer-events-none" : ""}`}
+              >
+                {tabs.filter((t) => t.initialUrl && !t.internalPage).map((tab) => {
+                  let isVisible = false;
+                  let style: React.CSSProperties | undefined;
+
+                  if (activeSplitPair) {
+                    if (tab.id === leftTab?.id && !tab.error) {
+                      isVisible = true;
+                      style = {
+                        left: 0,
+                        width: `calc(${splitRatio * 100}% - 3px)`,
+                        top: "30px",
+                        height: "calc(100% - 30px)",
+                      };
+                    } else if (tab.id === rightTab?.id && !tab.error) {
+                      isVisible = true;
+                      style = {
+                        left: `calc(${splitRatio * 100}% + 3px)`,
+                        width: `calc(${(1 - splitRatio) * 100}% - 3px)`,
+                        top: "30px",
+                        height: "calc(100% - 30px)",
+                      };
+                    }
+                  } else if (tab.id === activeTabId && !tab.error) {
+                    isVisible = true;
+                  }
+
+                  return (
+                    <webview
+                      key={tab.id}
+                      ref={getWebviewRef(tab.id, tab.initialUrl!)}
+                      src={tab.initialUrl}
+                      webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"
+                      className={`browser-webview ${isVisible ? "active" : ""}`}
+                      style={style}
+                    />
+                  );
+                })}
+                {!activeSplitPair && activeTab?.error && renderNonWebviewContent(activeTab)}
+              </section>
+            );
+          })()}
+
+          {activeSplitPair && leftTab ? (
+            <div className="relative z-10 flex-1 flex min-h-0 pointer-events-none">
+              {/* Left split pane */}
+              <div
+                className="flex flex-col min-w-0 min-h-0"
+                style={{ width: `calc(${splitRatio * 100}% - 3px)` }}
+              >
+                <div className="pointer-events-auto">
+                  <SplitPaneHeader
+                    tab={leftTab}
+                    isFocused={activeTabId === leftTab.id}
+                    canSwap={Boolean(rightTab)}
+                    onFocus={() => selectTab(leftTab.id)}
+                    onSwap={handleSwapSplitPanes}
+                    onDetach={() => handleExitSplitToTab(leftTab.id)}
+                    onClose={() => handleCloseSplitPane("left")}
+                  />
+                </div>
+                {(!leftTab.initialUrl || leftTab.internalPage || leftTab.error) && (
+                  <div className="flex-1 flex flex-col min-h-0 pointer-events-auto overflow-hidden">
+                    {renderNonWebviewContent(leftTab)}
+                  </div>
+                )}
+              </div>
+
+              {/* Resizable divider */}
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize split panes"
+                onPointerDown={handleSplitDividerPointerDown}
+                onDoubleClick={() => setSplitRatio(0.5)}
+                title="Drag to resize · Double-click to reset 50/50"
+                className="w-[6px] shrink-0 cursor-col-resize pointer-events-auto flex items-center justify-center bg-surface-container-low/80 hover:bg-primary/25 transition-colors group"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`w-[2px] h-10 rounded-full transition-colors ${
+                    isDraggingSplit ? "bg-primary" : "bg-outline-subtle group-hover:bg-primary"
+                  }`}
+                />
+              </div>
+
+              {/* Right split pane */}
+              <div className="flex-1 flex flex-col min-w-0 min-h-0">
+                <div className="pointer-events-auto">
+                  <SplitPaneHeader
+                    tab={rightTab}
+                    isFocused={Boolean(rightTab && activeTabId === rightTab.id)}
+                    canSwap={Boolean(rightTab)}
+                    onFocus={() => {
+                      if (rightTab) selectTab(rightTab.id);
+                    }}
+                    onSwap={handleSwapSplitPanes}
+                    onDetach={rightTab ? () => handleExitSplitToTab(rightTab.id) : undefined}
+                    onClose={() => handleCloseSplitPane("right")}
+                  />
+                </div>
+                {!rightTab ? (
+                  <SplitPanePicker
+                    tabs={tabs}
+                    leftTabId={leftTab.id}
+                    shortcuts={shortcuts}
+                    onPickTab={handlePickSplitTab}
+                    onPickUrl={handlePickSplitUrl}
+                  />
+                ) : (!rightTab.initialUrl || rightTab.internalPage || rightTab.error) ? (
+                  <div className="flex-1 flex flex-col min-h-0 pointer-events-auto overflow-hidden">
+                    {renderNonWebviewContent(rightTab)}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Internal axiom:// pages — normal single-pane mode */}
           {activeTab?.internalPage === "settings" && (
             <SettingsPage
               isDark={isDark}
@@ -748,11 +1311,6 @@ function App() {
               previewBackground={bgImage ? `url(${bgImage})` : isDark ? "#1f2024" : "#f3f4f7"}
               onBgChange={handleBackgroundChange}
               onResetBackground={resetBackground}
-              historyCount={historyEntries.length}
-              bookmarksCount={bookmarks.length}
-              onClearHistory={clearHistory}
-              onOpenHistory={() => openInternalPage("history")}
-              onOpenBookmarks={() => openInternalPage("bookmarks")}
               searchEngineId={searchEngineId}
               onSearchEngineChange={setSearchEngineId}
               downloadsCount={downloads.length}
@@ -772,6 +1330,7 @@ function App() {
               onRenameFolder={renameFolder}
               onRemoveFolder={removeFolder}
               onMoveBookmark={moveBookmark}
+              onReorderFolders={reorderFolders}
             />
           )}
 
@@ -811,57 +1370,28 @@ function App() {
 
           {!activeTab?.initialUrl && !activeTab?.internalPage && (
             <main className="canvas-ambient flex-1 min-w-0 flex flex-col items-center px-gutter-xl py-section-sm overflow-y-auto">
-              <div className="w-full max-w-3xl flex flex-col gap-section-md my-auto">
+              <div className="w-full max-w-3xl flex flex-col gap-section-sm my-auto">
                 {/* Greeting + signature AI search bar */}
-                <div className="w-full flex flex-col items-center gap-gutter-xl">
-                  <header className="flex flex-col items-center text-center gap-gutter-sm">
-                    <div className="inline-flex items-center justify-center gap-gutter-md">
-                      <h1 className="font-display text-display-lg-mobile md:text-display-lg text-on-surface text-balance">{greeting}.</h1>
-                      <svg className="w-5 h-5 text-primary sparkle-animate shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        <path d="M12 2.5C12.45 7.45 16.55 11.55 21.5 12C16.55 12.45 12.45 16.55 12 21.5C11.55 16.55 7.45 12.45 2.5 12C7.45 11.55 11.55 7.45 12 2.5Z" fill="currentColor" style={{ transformBox: "fill-box", transformOrigin: "center" }} />
-                      </svg>
-                    </div>
-                    <p className="font-body text-body-lg text-on-surface-variant text-pretty">What would you like to explore today?</p>
+                <div className="w-full flex flex-col items-center gap-gutter-lg">
+                  <header className="flex flex-col items-center text-center gap-gutter-xs">
+                    <h1 className="font-display text-display-lg-mobile md:text-display-lg text-on-surface text-balance">{greeting}.</h1>
+                    <p className="font-body text-body-lg text-on-surface-variant/85 text-pretty">What would you like to explore today?</p>
                   </header>
 
-                  <section aria-label="AI Search" className="search-group relative w-full flex flex-col items-center">
-                    <div aria-hidden="true" className="ambient-spotlight pointer-events-none absolute -inset-x-24 -inset-y-16 rounded-full" />
-                    <div className="search-border-wrap relative z-10 w-full rounded-xl">
-                      <form
-                        role="search"
-                        className="search-shell w-full flex items-center gap-gutter-md px-gutter-xl py-gutter-lg rounded-xl"
-                        onSubmit={(e) => { e.preventDefault(); navigateTo(query); }}
-                      >
-                        <button
-                          type="button"
-                          className="shrink-0 hover:scale-105 active:scale-95 transition-transform duration-hover-shift"
-                          onClick={() => setAiOpen(true)}
-                          title="Ask Axiom AI"
-                          aria-label="Ask Axiom AI"
-                          aria-pressed={aiOpen}
-                        >
-                          <span className="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">auto_awesome</span>
-                        </button>
-                        <input
-                          type="search"
-                          aria-label="Ask AI or search anything"
-                          placeholder="Ask AI or search anything..."
-                          autoComplete="off"
-                          value={query}
-                          onChange={(e) => setQuery(e.target.value)}
-                          className="w-full bg-transparent border-0 p-0 font-body text-body-lg text-on-surface placeholder:text-on-surface-variant focus:ring-0 focus:outline-none"
-                        />
-                        <kbd className="hidden sm:inline-flex items-center px-gutter-sm py-gutter-xs rounded-md bg-surface-container/80 border border-outline-subtle font-mono text-mono-sm text-on-surface-variant shrink-0">⌘K</kbd>
-                        <button
-                          type="submit"
-                          aria-label="Submit search"
-                          className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary text-on-primary shrink-0 hover:bg-primary-70 hover:scale-105 active:scale-95 transition-colors transition-transform duration-hover-shift ease-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                        >
-                          <span className="material-symbols-outlined text-[19px]" aria-hidden="true">arrow_upward</span>
-                        </button>
-                      </form>
-                    </div>
-                  </section>
+                  <HomeSearchComposer
+                    query={query}
+                    onQueryChange={setQuery}
+                    inputRef={homeSearchInputRef}
+                    searchEngineId={searchEngineId}
+                    onSearchEngineChange={setSearchEngineId}
+                    isDark={isDark}
+                    onSearch={navigateTo}
+                    onAskAI={(prompt) => {
+                      setAiOpen(true);
+                      setPendingAiPrompt({ id: Date.now(), text: prompt });
+                      setQuery("");
+                    }}
+                  />
                 </div>
 
                 {/* Quick Access — live shortcuts */}
@@ -888,11 +1418,7 @@ function App() {
                           title={b.url}
                         >
                           <span className="w-9 h-9 rounded-md bg-surface-container border border-outline-subtle flex items-center justify-center shrink-0 text-on-surface">
-                            {b.favicon ? (
-                              <img src={b.favicon} alt="" className="w-4 h-4 rounded-sm object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
-                            ) : (
-                              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">public</span>
-                            )}
+                            <SiteFavicon url={b.url} favicon={b.favicon} className="w-4 h-4 rounded-sm object-contain" iconClassName="text-[16px]" />
                           </span>
                           <span className="min-w-0 flex-1 flex flex-col gap-gutter-xs">
                             <span className="font-title text-title-md text-on-surface truncate">{b.title}</span>
@@ -911,11 +1437,11 @@ function App() {
                     <div className="flex items-center justify-between px-gutter-xs">
                       <h2 id="recent-activity-heading" className="font-label text-label-md text-neutral-90">Recent Activity</h2>
                     </div>
-                    <ul className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/50 border border-outline-subtle/60 px-gutter-lg">
+                    <ul className="flex flex-col divide-y divide-outline-subtle/70 rounded-xl bg-surface-container-low/50 border border-outline-subtle/60 px-gutter-lg">
                       {historyEntries.slice(0, 3).map((h) => (
                         <li key={h.id} className="py-gutter-md flex items-center justify-between gap-gutter-lg">
                           <button type="button" className="flex items-center gap-gutter-md min-w-0 flex-1 text-left hover:opacity-80 transition-opacity" onClick={() => navigateTo(h.url)} title={h.url}>
-                            <span className="material-symbols-outlined text-on-surface-variant text-[16px] shrink-0" aria-hidden="true">history</span>
+                            <SiteFavicon url={h.url} favicon={h.favicon} className="w-4 h-4 rounded-sm shrink-0 object-contain" iconClassName="text-[15px]" />
                             <span className="font-body text-body-sm text-on-surface truncate">{h.title}</span>
                           </button>
                           <span className="font-label text-label-sm text-on-surface-variant tabular-nums shrink-0">{formatRelativeTime(h.visitedAt)}</span>
@@ -961,6 +1487,8 @@ function App() {
               </div>
             </main>
           )}
+            </>
+          )}
         </div>
 
         {/* Floating Robot Mascot & AI Chat */}
@@ -969,127 +1497,27 @@ function App() {
           onClose={() => setAiOpen(false)}
           onOpen={() => setAiOpen(true)}
           activeUrl={activeTab?.url}
-          activeTitle={activeTab?.title}
+          activeTitle={
+            activeSplitPair && leftTab && rightTab
+              ? `${leftTab.title} | ${rightTab.title}`
+              : activeTab?.title
+          }
+          pendingPrompt={pendingAiPrompt}
+          onPendingPromptConsumed={() => setPendingAiPrompt(null)}
           getPageContent={async () => {
-            // PDF tabs have no extractable webview; instead read the PDF's
-            // text from the backend /pdf/text endpoint so the AI can answer
-            // about a dropped/opened PDF "like a normal page" (page chat).
-            if (activeTab?.internalPage === "pdf" && activeTab?.pdfPath) {
-              try {
-                const bytes = await window.electronAPI.readPdfBytes(activeTab.pdfPath);
-                const blob = new Blob([bytes as ArrayBuffer], { type: "application/pdf" });
-                const form = new FormData();
-                form.append("file", blob, activeTab.pdfPath.replace(/^.*[\\/]/, "") || "document.pdf");
-                const res = await fetch(`${API_URL}/pdf/text`, { method: "POST", body: form });
-                if (!res.ok) return "";
-                const data = await res.json();
-                return typeof data.text === "string" ? data.text : "";
-              } catch {
-                return "";
-              }
-            }
-
-            const webview = webviewRefs.current.get(activeTabId);
-            if (!webview) return "";
-            // Extract visible text from the page via executeJavaScript.
-            // This runs in the webview's context and returns the page's
-            // text content (what the user actually sees), not the raw HTML.
-            // We try several content selectors (Wikipedia uses #mw-content-text,
-            // other sites use main/article) to get the actual article text
-            // instead of nav/sidebar/search boxes.
-            const script = `
-              (function() {
-                // Try specific content selectors first (most accurate)
-                var selectors = [
-                  '#mw-content-text',           // Wikipedia
-                  '#content',                    // Wikipedia alt
-                  'article',                     // Semantic HTML
-                  'main',                        // Semantic HTML
-                  '[role="main"]',               // ARIA
-                  '.post-content', '.entry-content', '.article-content',
-                  '#main-content', '.main-content'
-                ];
-                var el = null;
-                for (var i = 0; i < selectors.length; i++) {
-                  el = document.querySelector(selectors[i]);
-                  if (el && el.innerText && el.innerText.trim().length > 200) break;
-                  el = null;
-                }
-                // Fallback: clone body and strip non-content elements
-                if (!el) {
-                  el = document.body.cloneNode(true);
-                  var remove = el.querySelectorAll('script, style, noscript, nav, footer, header, aside, form, button, svg, iframe, canvas, .sidebar, .menu, .navigation, .ad, .advertisement, .cookie, .popup, .modal, .related, .comments');
-                  remove.forEach(function(n) { n.remove(); });
-                }
-                var text = (el.innerText || el.textContent || '').trim();
-                // Remove excessive blank lines
-                text = text.replace(/\\n{3,}/g, '\\n\\n');
-                return text;
-              })()
-            `;
-            try {
-              // Skip if the page is still loading — executeJavaScript on a
-              // mid-navigation webview can hang indefinitely, which would block
-              // the /chat request and leave the spinner spinning forever.
-              if (webview.isLoading && webview.isLoading()) return "";
-
-              // Race the extraction against a 5s timeout. If the webview's
-              // page has crashed, is unresponsive, or executeJavaScript never
-              // settles, we give up and let the /chat request proceed with
-              // pageContent=null (the backend can fetch the page itself).
-              // This is what fixed the "infinite loading, no API call" bug.
-              const result = await Promise.race([
-                webview.executeJavaScript(script),
-                new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+            if (activeSplitPair && leftTab && rightTab) {
+              const [leftText, rightText] = await Promise.all([
+                extractSingleTabContent(leftTab),
+                extractSingleTabContent(rightTab),
               ]);
-              return typeof result === "string" ? result : "";
-            } catch {
-              return "";
+              return [
+                `=== LEFT PANE: ${leftTab.title} (${leftTab.url || "New Tab"}) ===\n${leftText || "(No text extracted)"}`,
+                `=== RIGHT PANE: ${rightTab.title} (${rightTab.url || "New Tab"}) ===\n${rightText || "(No text extracted)"}`,
+              ].join("\n\n");
             }
+            return extractSingleTabContent(activeTab);
           }}
         />
-
-        {/* Bookmarks Modal */}
-        <BookmarksModal
-          isOpen={isBookmarksOpen}
-          bookmarks={bookmarks}
-          currentUrl={activeTab?.url}
-          currentTitle={activeTab?.title}
-          currentFavicon={activeTab?.favicon}
-          isCurrentBookmarked={isBookmarked(activeTab?.url)}
-          onClose={() => setIsBookmarksOpen(false)}
-          onNavigate={(url) => { navigateTo(url); setIsBookmarksOpen(false); }}
-          onToggleCurrent={() => toggleBookmark(activeTab?.title || activeTab?.url || '', activeTab?.url || '', activeTab?.favicon)}
-          onRemoveBookmark={removeBookmark}
-          onAddBookmark={addBookmark}
-        />
-
-        {/* History & Personalization Overlay — now an in-tab page
-            (axiom://history) opened via the 3-dot menu / Ctrl+H, so the
-            old modal overlay render is gone. */}
-
-        {/* Settings Modal */}
-        <SettingsModal
-          isOpen={isSettingsOpen}
-          onClose={() => setIsSettingsOpen(false)}
-          themeMode={themeMode}
-          onThemeModeChange={setThemeMode}
-          isDark={isDark}
-          bgImage={bgImage}
-          onBgChange={handleBackgroundChange}
-          onResetTheme={resetBackground}
-          historyCount={historyEntries.length}
-          bookmarksCount={bookmarks.length}
-          onClearHistory={clearHistory}
-          onOpenHistory={() => { setIsSettingsOpen(false); openInternalPage("history"); }}
-          onOpenBookmarks={() => { setIsSettingsOpen(false); openInternalPage("bookmarks"); }}
-          searchEngineId={searchEngineId}
-          onSearchEngineChange={setSearchEngineId}
-        />
-
-        {/* Downloads Panel — now an in-tab page (axiom://downloads)
-            opened via the 3-dot menu / Ctrl+J, so the old modal overlay
-            render is gone. */}
       </div>
     </div>
   );

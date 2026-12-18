@@ -9,12 +9,7 @@ interface SettingsPageProps {
   previewBackground: string;
   onBgChange: (e: ChangeEvent<HTMLInputElement>) => void;
   onResetBackground: () => void;
-  historyCount: number;
-  bookmarksCount: number;
   downloadsCount: number;
-  onClearHistory: () => void;
-  onOpenHistory: () => void;
-  onOpenBookmarks: () => void;
   searchEngineId: SearchEngineId;
   onSearchEngineChange: (id: SearchEngineId) => void;
   /** Privacy → Clear Browsing Data Now (history + completed downloads + cache/cookies). */
@@ -29,9 +24,17 @@ type SettingsSectionTab =
   | "search"
   | "privacy"
   | "downloads"
-  | "shortcuts"
-  | "bookmarks"
-  | "history";
+  | "shortcuts";
+
+const SETTINGS_SECTION_KEY = "axiom-settings-section";
+const VALID_SECTIONS: SettingsSectionTab[] = [
+  "general",
+  "appearance",
+  "search",
+  "privacy",
+  "downloads",
+  "shortcuts",
+];
 
 interface SettingsNavItem {
   tab: SettingsSectionTab;
@@ -46,8 +49,6 @@ const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
   { tab: "privacy", icon: "shield", label: "Privacy & Security" },
   { tab: "downloads", icon: "download", label: "Downloads" },
   { tab: "shortcuts", icon: "keyboard", label: "Shortcuts" },
-  { tab: "bookmarks", icon: "bookmarks", label: "Bookmarks" },
-  { tab: "history", icon: "history", label: "History" },
 ];
 
 /** Real keyboard shortcuts implemented in App.tsx's global keydown handler. */
@@ -56,17 +57,23 @@ const SHORTCUTS: { action: string; keys: string }[] = [
   { action: "Reopen closed tab", keys: "Ctrl+Shift+T" },
   { action: "Close tab", keys: "Ctrl+W" },
   { action: "Duplicate tab", keys: "Ctrl+Shift+D" },
+  { action: "New window", keys: "Ctrl+N" },
+  { action: "Private window", keys: "Ctrl+Shift+N" },
   { action: "Next / previous tab", keys: "Ctrl+Tab / Ctrl+Shift+Tab" },
   { action: "Jump to tab 1–8", keys: "Ctrl+1 … Ctrl+8" },
   { action: "Jump to last tab", keys: "Ctrl+9" },
   { action: "Focus address bar", keys: "Ctrl+L" },
   { action: "Reload page", keys: "Ctrl+R / F5" },
   { action: "Back / forward", keys: "Alt+← / Alt+→" },
+  { action: "Bookmark current page", keys: "Ctrl+D" },
+  { action: "Zoom in / out / reset", keys: "Ctrl++ / Ctrl+- / Ctrl+0" },
+  { action: "Print page", keys: "Ctrl+P" },
   { action: "History", keys: "Ctrl+H" },
   { action: "Bookmarks", keys: "Ctrl+B" },
   { action: "Downloads", keys: "Ctrl+J" },
+  { action: "Clear browsing data", keys: "Ctrl+Shift+Delete" },
   { action: "Settings", keys: "Ctrl+," },
-  { action: "AI search (home)", keys: "Ctrl+K" },
+  { action: "AI search / Assistant", keys: "Ctrl+K" },
 ];
 
 /** A working on/off switch using the design's toggle-track/thumb classes. */
@@ -106,20 +113,31 @@ export function SettingsPage({
   previewBackground,
   onBgChange,
   onResetBackground,
-  historyCount,
-  bookmarksCount,
   downloadsCount,
-  onClearHistory,
-  onOpenHistory,
-  onOpenBookmarks,
   searchEngineId,
   onSearchEngineChange,
   onClearBrowsingData,
   onClearCompletedDownloads,
 }: SettingsPageProps) {
-  const [activeTab, setActiveTab] = useState<SettingsSectionTab>("general");
-  const [clearedNotice, setClearedNotice] = useState(false);
-  const [confirmingClear, setConfirmingClear] = useState(false);
+  const [activeTab, setActiveTabState] = useState<SettingsSectionTab>(() => {
+    try {
+      const saved = sessionStorage.getItem(SETTINGS_SECTION_KEY);
+      if (saved && VALID_SECTIONS.includes(saved as SettingsSectionTab)) {
+        return saved as SettingsSectionTab;
+      }
+    } catch {
+      /* ignore */
+    }
+    return "general";
+  });
+  const setActiveTab = (tab: SettingsSectionTab) => {
+    setActiveTabState(tab);
+    try {
+      sessionStorage.setItem(SETTINGS_SECTION_KEY, tab);
+    } catch {
+      /* ignore */
+    }
+  };
 
   // Privacy & Downloads preferences — persisted to localStorage and pushed to
   // the main process via IPC so they actually take effect (DNT header, save
@@ -166,13 +184,6 @@ export function SettingsPage({
       setTimeout(() => setPrivacyNotice(false), 3000);
     });
   }
-
-  const handleClearHistory = () => {
-    onClearHistory();
-    setConfirmingClear(false);
-    setClearedNotice(true);
-    setTimeout(() => setClearedNotice(false), 3000);
-  };
 
   return (
     <div className="flex-1 flex min-h-0 w-full bg-surface">
@@ -591,147 +602,6 @@ export function SettingsPage({
                     </select>
                   </div>
                 </div>
-              </section>
-            </>
-          )}
-
-          {activeTab === "bookmarks" && (
-            <>
-              <header className="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-subtle">
-                <h2 className="font-display text-display-lg-mobile text-on-surface">Bookmarks</h2>
-                <p className="font-body text-body-md text-on-surface-variant">
-                  View and manage your saved bookmarks.
-                </p>
-              </header>
-
-              <section aria-labelledby="bookmarks-heading" className="flex flex-col gap-gutter-md">
-                <h3 id="bookmarks-heading" className="font-label text-label-md text-neutral-90">
-                  Saved Bookmarks
-                </h3>
-                <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
-                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
-                    <div className="flex flex-col gap-gutter-xs">
-                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
-                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
-                          bookmark
-                        </span>
-                        Bookmarks
-                      </span>
-                      <span className="font-body text-body-sm text-on-surface-variant">
-                        {bookmarksCount} saved bookmark{bookmarksCount === 1 ? "" : "s"}.
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={onOpenBookmarks}
-                      className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                    >
-                      <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
-                        chevron_right
-                      </span>
-                      <span className="font-label text-label-sm">Open Bookmarks</span>
-                    </button>
-                  </div>
-                </div>
-              </section>
-            </>
-          )}
-
-          {activeTab === "history" && (
-            <>
-              <header className="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-subtle">
-                <h2 className="font-display text-display-lg-mobile text-on-surface">History</h2>
-                <p className="font-body text-body-md text-on-surface-variant">
-                  View your browsing history and clear browsing data.
-                </p>
-              </header>
-
-              <section aria-labelledby="history-heading" className="flex flex-col gap-gutter-md">
-                <h3 id="history-heading" className="font-label text-label-md text-neutral-90">
-                  Browsing Data
-                </h3>
-                <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
-                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
-                    <div className="flex flex-col gap-gutter-xs">
-                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
-                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
-                          history
-                        </span>
-                        Browsing History
-                      </span>
-                      <span className="font-body text-body-sm text-on-surface-variant">
-                        {historyCount} page visit{historyCount === 1 ? "" : "s"} recorded.
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={onOpenHistory}
-                      className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                    >
-                      <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
-                        chevron_right
-                      </span>
-                      <span className="font-label text-label-sm">Open History</span>
-                    </button>
-                  </div>
-
-                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
-                    <div className="flex flex-col gap-gutter-xs">
-                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
-                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
-                          delete
-                        </span>
-                        Clear Browsing Data
-                      </span>
-                      <span className="font-body text-body-sm text-on-surface-variant">
-                        Permanently remove browsing history.
-                      </span>
-                    </div>
-                    {!confirmingClear ? (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmingClear(true)}
-                        className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                      >
-                        <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
-                          delete
-                        </span>
-                        <span className="font-label text-label-sm">Clear All History</span>
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-gutter-sm">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmingClear(false)}
-                          className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                        >
-                          <span className="font-label text-label-sm">Cancel</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleClearHistory}
-                          className="px-gutter-md py-gutter-sm rounded-md bg-primary text-on-primary border border-primary hover:bg-primary-70 inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                        >
-                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                            delete
-                          </span>
-                          <span className="font-label text-label-sm">Yes, clear it</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {clearedNotice && (
-                  <div className="flex items-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-md bg-accent-purple-soft/40 border border-outline-subtle">
-                    <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
-                      check_circle
-                    </span>
-                    <span className="font-body text-body-sm text-on-surface">
-                      Browsing history cleared successfully.
-                    </span>
-                  </div>
-                )}
               </section>
             </>
           )}

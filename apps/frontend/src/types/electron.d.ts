@@ -8,6 +8,7 @@ export interface DownloadUpdate {
   totalBytes: number;
   url?: string;
   mimeType?: string;
+  isPaused?: boolean;
 }
 
 export interface IElectronAPI {

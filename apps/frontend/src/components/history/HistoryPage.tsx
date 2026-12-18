@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { HistoryEntry } from "../../hooks/useHistory";
+import { SiteFavicon } from "../common/SiteFavicon";
 
 interface HistoryPageProps {
   entries: HistoryEntry[];
@@ -325,23 +326,7 @@ export function HistoryPage({
                             className="h-4 w-4 rounded border-outline-subtle text-primary accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           />
                           <span className="w-6 h-6 rounded-md bg-surface-container border border-outline-subtle inline-flex items-center justify-center shrink-0 overflow-hidden">
-                            {entry.favicon ? (
-                              <img
-                                src={entry.favicon}
-                                alt=""
-                                className="w-4 h-4 object-contain"
-                                onError={(event) => {
-                                  event.currentTarget.style.display = "none";
-                                }}
-                              />
-                            ) : (
-                              <span
-                                className="material-symbols-outlined icon-sm text-on-surface-variant"
-                                aria-hidden="true"
-                              >
-                                public
-                              </span>
-                            )}
+                            <SiteFavicon url={entry.url} favicon={entry.favicon} className="w-4 h-4 object-contain" iconClassName="icon-sm text-on-surface-variant" />
                           </span>
                           <button
                             type="button"

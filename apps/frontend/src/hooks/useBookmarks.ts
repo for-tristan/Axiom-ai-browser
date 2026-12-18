@@ -154,6 +154,20 @@ export function useBookmarks() {
     );
   };
 
+  /** Reorder folders by moving sourceName to targetName's position. */
+  const reorderFolders = (sourceName: string, targetName: string) => {
+    if (!sourceName || !targetName || sourceName === targetName) return;
+    setFolders((prev) => {
+      const fromIndex = prev.indexOf(sourceName);
+      const toIndex = prev.indexOf(targetName);
+      if (fromIndex === -1 || toIndex === -1) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+  };
+
   return {
     bookmarks,
     folders,
@@ -166,5 +180,6 @@ export function useBookmarks() {
     addFolder,
     renameFolder,
     removeFolder,
+    reorderFolders,
   };
 }

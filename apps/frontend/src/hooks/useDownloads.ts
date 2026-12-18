@@ -15,6 +15,8 @@ export interface DownloadItem {
   startedAt: number;
   /** Timestamp the download completed (ms since epoch). */
   completedAt?: number;
+  /** Whether an active download is currently paused. */
+  isPaused?: boolean;
 }
 
 const STORAGE_KEY = "axiom-downloads";
@@ -77,6 +79,7 @@ export function useDownloads() {
                   url: update.url ?? d.url,
                   mimeType: update.mimeType ?? d.mimeType,
                   completedAt: update.state === "completed" ? Date.now() : d.completedAt,
+                  isPaused: update.state === "progressing" ? (update.isPaused ?? d.isPaused ?? false) : false,
                 }
               : d,
           );
@@ -94,6 +97,7 @@ export function useDownloads() {
             mimeType: update.mimeType,
             startedAt: Date.now(),
             completedAt: update.state === "completed" ? Date.now() : undefined,
+            isPaused: update.isPaused ?? false,
           },
           ...prev,
         ];

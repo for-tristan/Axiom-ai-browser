@@ -103,6 +103,7 @@ export function useTabs() {
         internalPage,
       },
     ]);
+    return newId;
   }
 
   // Open a local PDF file in its own in-app tab (rendered by PdfViewer), not a

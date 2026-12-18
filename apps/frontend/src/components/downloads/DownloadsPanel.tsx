@@ -250,12 +250,19 @@ export function DownloadsPanel({
                       </span>
                       <div className="flex-1 min-w-0 flex flex-col gap-gutter-xs">
                         <div className="flex items-baseline justify-between gap-gutter-md min-w-0">
-                          <span
-                            className="font-body text-body-md text-on-surface truncate"
-                            title={d.fileName}
-                          >
-                            {d.fileName}
-                          </span>
+                          <div className="flex items-center gap-gutter-sm min-w-0">
+                            <span
+                              className="font-body text-body-md text-on-surface truncate"
+                              title={d.fileName}
+                            >
+                              {d.fileName}
+                            </span>
+                            {d.isPaused && (
+                              <span className="px-1.5 py-0.5 rounded bg-surface-container border border-outline-subtle font-label text-label-sm text-on-surface-variant shrink-0">
+                                Paused
+                              </span>
+                            )}
+                          </div>
                           <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">
                             {formatBytes(d.receivedBytes)}
                             {d.totalBytes > 0 && ` / ${formatBytes(d.totalBytes)}`}
@@ -264,7 +271,7 @@ export function DownloadsPanel({
                         <div className="flex items-center gap-gutter-sm">
                           <div className="flex-1 h-1.5 rounded-full bg-surface-container overflow-hidden">
                             <div
-                              className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
+                              className={`h-full rounded-full transition-[width] duration-300 ease-out ${d.isPaused ? "bg-on-surface-variant" : "bg-primary"}`}
                               style={{ width: `${pct}%` }}
                             />
                           </div>
@@ -276,7 +283,8 @@ export function DownloadsPanel({
                       <div className="flex items-center gap-gutter-xs shrink-0">
                         <button
                           type="button"
-                          title="Pause / Resume"
+                          title={d.isPaused ? "Resume" : "Pause"}
+                          aria-label={d.isPaused ? "Resume download" : "Pause download"}
                           onClick={() => onPause(d.id)}
                           className="w-8 h-8 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
@@ -284,7 +292,7 @@ export function DownloadsPanel({
                             className="material-symbols-outlined text-[18px]"
                             aria-hidden="true"
                           >
-                            pause
+                            {d.isPaused ? "play_arrow" : "pause"}
                           </span>
                         </button>
                         <button
@@ -491,60 +499,6 @@ export function DownloadsPanel({
           )}
         </div>
       </main>
-      <div
-        id="confirm-modal-backdrop"
-        hidden
-        className="fixed inset-0 z-50 bg-surface/75 backdrop-blur-sm flex items-center justify-center p-gutter-lg"
-      >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-modal-title"
-          className="modal-panel rounded-lg p-gutter-xl flex flex-col gap-gutter-lg"
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-gutter-sm">
-              <span className="w-8 h-8 rounded-md bg-accent-purple-soft border border-primary/30 flex items-center justify-center text-primary-80">
-                <span className="material-symbols-outlined icon-md" aria-hidden="true">
-                  download
-                </span>
-              </span>
-              <h2 id="confirm-modal-title" className="font-title text-title-md text-on-surface">
-                Confirm Action
-              </h2>
-            </div>
-            <button
-              type="button"
-              aria-label="Close dialog"
-              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <span className="material-symbols-outlined icon-md" aria-hidden="true">
-                close
-              </span>
-            </button>
-          </div>
-          <p
-            id="confirm-modal-desc"
-            className="font-body text-body-sm text-on-surface-variant text-pretty"
-          >
-            Are you sure you want to proceed?
-          </p>
-          <div className="flex items-center justify-end gap-gutter-sm pt-gutter-xs">
-            <button
-              type="button"
-              className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <span className="font-label text-label-sm">Keep</span>
-            </button>
-            <button
-              type="button"
-              className="px-gutter-md py-gutter-sm rounded-md bg-primary hover:bg-primary-60 text-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <span className="font-label text-label-sm text-on-primary">Confirm</span>
-            </button>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

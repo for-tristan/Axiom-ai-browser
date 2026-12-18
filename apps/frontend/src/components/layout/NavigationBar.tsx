@@ -6,6 +6,19 @@ import type { BookmarkEntry } from '../../hooks/useBookmarks';
 import type { SearchEngineId } from '../../hooks/useSearchEngine';
 import { buildAddressSuggestions } from '../../features/addressBar/suggestions';
 import type { AddressSuggestion, SearchSuggestion } from '../../features/addressBar/suggestions';
+import { SiteFavicon } from '../common/SiteFavicon';
+
+function splitUrlForDisplay(raw: string): { host: string; rest: string } | null {
+  if (!/^https?:\/\//i.test(raw)) return null;
+  try {
+    const u = new URL(raw);
+    const host = u.host.replace(/^www\./, "");
+    const rest = `${u.pathname === "/" ? "" : u.pathname}${u.search}${u.hash}`;
+    return { host, rest };
+  } catch {
+    return null;
+  }
+}
 
 interface NavigationBarProps {
   activeTab?: Tab;
@@ -43,6 +56,8 @@ interface NavigationBarProps {
   zoomLevel?: number;
   onPrint?: () => void;
   onFindInPage?: () => void;
+  isSplitView?: boolean;
+  onToggleSplitView?: () => void;
 }
 
 export const NavigationBar: React.FC<NavigationBarProps> = ({
@@ -80,18 +95,22 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   zoomLevel = 100,
   onPrint,
   onFindInPage,
+  isSplitView = false,
+  onToggleSplitView,
 }) => {
   const formRef = useRef<HTMLFormElement>(null);
+  const [addressFocused, setAddressFocused] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [webSuggestions, setWebSuggestions] = useState<SearchSuggestion[]>([]);
+
+  const urlParts = !addressFocused ? splitUrlForDisplay(addressQuery) : null;
 
   // 3-dot "more" dropdown menu state.
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
 
-  // Close the more-menu on outside click / Escape (mirrors the
-  // suggestions-dropdown handler below, kept separate for clarity).
+  // Close the more-menu on outside click / Escape / webview focus (window blur).
   useEffect(() => {
     if (!menuOpen) return;
     const handleOutsideClick = (e: globalThis.MouseEvent) => {
@@ -99,13 +118,23 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         setMenuOpen(false);
       }
     };
+    const handleFocusIn = (e: FocusEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleWindowBlur = () => setMenuOpen(false);
     const handleEsc = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") setMenuOpen(false);
     };
     document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("focusin", handleFocusIn);
+    window.addEventListener("blur", handleWindowBlur);
     document.addEventListener("keydown", handleEsc);
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("focusin", handleFocusIn);
+      window.removeEventListener("blur", handleWindowBlur);
       document.removeEventListener("keydown", handleEsc);
     };
   }, [menuOpen]);
@@ -159,17 +188,29 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
 
   const showSuggestions = suggestionsOpen && suggestions.length > 0;
 
-  // Close the list when the user clicks anywhere outside the address bar.
+  // Close the list when the user clicks anywhere outside the address bar
+  // or focuses a webview (which triggers window blur / focusin).
   useEffect(() => {
     if (!showSuggestions) return;
     const handlePointerDown = (event: PointerEvent) => {
       if (!formRef.current?.contains(event.target as Node)) {
-        setSuggestionsOpen(false);
-        setHighlightedIndex(-1);
+        closeSuggestions();
       }
     };
+    const handleFocusIn = (event: FocusEvent) => {
+      if (!formRef.current?.contains(event.target as Node)) {
+        closeSuggestions();
+      }
+    };
+    const handleWindowBlur = () => closeSuggestions();
     document.addEventListener('pointerdown', handlePointerDown);
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('focusin', handleFocusIn);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('focusin', handleFocusIn);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
   }, [showSuggestions]);
 
   function closeSuggestions() {
@@ -295,33 +336,76 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           className="w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift shrink-0"
           tabIndex={-1}
         >
-          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-            {activeTab?.url?.startsWith("https://") ? "lock" : "public"}
+          <span
+            className={`material-symbols-outlined text-[15px] ${
+              activeTab?.url?.startsWith("https://") ? "text-emerald-400/85" : ""
+            }`}
+            aria-hidden="true"
+          >
+            {activeTab?.url?.startsWith("https://")
+              ? "lock"
+              : activeTab?.url?.startsWith("axiom://")
+                ? "auto_awesome"
+                : !activeTab?.url
+                  ? "search"
+                  : "public"}
           </span>
         </button>
-        <input
-          ref={addressInputRef}
-          type="text"
-          aria-label="Address and search bar"
-          value={addressQuery}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={showSuggestions}
-          aria-controls={showSuggestions ? "address-suggestions" : undefined}
-          onChange={(e) => {
-            setAddressQuery(e.target.value);
-            setWebSuggestions([]);
-            setSuggestionsOpen(true);
-            setHighlightedIndex(-1);
-          }}
-          onFocus={(e) => {
-            setSuggestionsOpen(true);
-            e.currentTarget.select();
-          }}
-          onKeyDown={handleInputKeyDown}
-          placeholder="Search or enter website name"
-          className="w-full bg-transparent border-0 p-0 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:ring-0 focus:outline-none"
-        />
+        <div className="relative flex-1 min-w-0 flex items-center">
+          {urlParts && (
+            <div
+              aria-hidden="true"
+              onClick={() => {
+                addressInputRef.current?.focus();
+                addressInputRef.current?.select();
+              }}
+              className="absolute inset-0 flex items-center font-body text-body-sm truncate cursor-text pointer-events-auto"
+            >
+              <span className="text-on-surface font-medium shrink-0">{urlParts.host}</span>
+              {urlParts.rest && (
+                <span className="text-on-surface-variant/75 truncate">{urlParts.rest}</span>
+              )}
+            </div>
+          )}
+          <input
+            ref={addressInputRef}
+            type="text"
+            aria-label="Address and search bar"
+            value={addressQuery}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={showSuggestions}
+            aria-controls={showSuggestions ? "address-suggestions" : undefined}
+            onChange={(e) => {
+              setAddressQuery(e.target.value);
+              setWebSuggestions([]);
+              setSuggestionsOpen(true);
+              setHighlightedIndex(-1);
+            }}
+            onFocus={(e) => {
+              setAddressFocused(true);
+              setSuggestionsOpen(true);
+              e.currentTarget.select();
+            }}
+            onBlur={() => setAddressFocused(false)}
+            onKeyDown={handleInputKeyDown}
+            placeholder="Search or enter website name"
+            className={`w-full bg-transparent border-0 p-0 font-body text-body-sm placeholder:text-on-surface-variant focus:ring-0 focus:outline-none ${
+              urlParts ? "text-transparent caret-transparent selection:bg-transparent" : "text-on-surface"
+            }`}
+          />
+        </div>
+        {zoomLevel !== 100 && onZoomReset && (
+          <button
+            type="button"
+            onClick={onZoomReset}
+            title="Reset zoom to 100% (Ctrl+0)"
+            aria-label={`Zoom ${zoomLevel}%, click to reset`}
+            className="px-1.5 py-0.5 rounded bg-primary/15 border border-primary/30 text-primary font-mono text-[11px] leading-none hover:bg-primary/25 transition-colors shrink-0"
+          >
+            {zoomLevel}%
+          </button>
+        )}
         {/* Bookmark this page — star lives in the address bar (design). */}
         <button
           type="button"
@@ -339,14 +423,12 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             star
           </span>
         </button>
-        <kbd className="hidden md:inline-flex items-center px-gutter-xs rounded bg-surface-container-low border border-outline-subtle/70 font-mono text-mono-sm text-on-surface-variant shrink-0">⌘L</kbd>
-
         {showSuggestions && (
           <div
             id="address-suggestions"
             role="listbox"
             aria-label="Address suggestions"
-            className="absolute left-0 right-0 top-full mt-gutter-xs rounded-lg bg-surface-container border border-outline-subtle shadow-[0_18px_46px_-12px_rgba(0,0,0,0.72)] py-gutter-xs overflow-hidden z-50"
+            className="aether-menu-panel !w-full absolute left-0 right-0 top-full mt-gutter-xs rounded-xl py-gutter-xs overflow-hidden z-50"
           >
             {suggestions.map((suggestion, index) => (
               <button
@@ -360,7 +442,15 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
                 onClick={() => chooseSuggestion(suggestion)}
               >
                 <span className="w-5 h-5 shrink-0 inline-flex items-center justify-center text-on-surface-variant" aria-hidden="true">
-                  <span className="material-symbols-outlined text-[18px]">{suggestion.icon?.startsWith("fa-") ? "link" : "link"}</span>
+                  {suggestion.kind === "search" ? (
+                    <span className="material-symbols-outlined text-[17px]">search</span>
+                  ) : (
+                    <SiteFavicon
+                      url={suggestion.url}
+                      className="w-4 h-4 rounded-sm object-contain"
+                      iconClassName="text-[16px]"
+                    />
+                  )}
                 </span>
                 <span className="min-w-0 flex-1 flex flex-col">
                   <span className="font-body text-body-sm text-on-surface truncate">{suggestion.title}</span>
@@ -375,8 +465,20 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         )}
       </form>
 
-      {/* Right cluster: History / Downloads / Menu / AI Assistant — right region */}
+      {/* Right cluster: Split View / History / Downloads / Menu / AI Assistant — right region */}
       <div className="flex-1 flex items-center justify-end gap-gutter-xs min-w-0">
+        {onToggleSplitView && (
+          <button
+            type="button"
+            title="Split View (Ctrl+\)"
+            aria-label="Toggle Split View"
+            aria-pressed={isSplitView}
+            className={`${toolBtn} ${isSplitView ? "nav-btn-active" : ""}`}
+            onClick={onToggleSplitView}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">vertical_split</span>
+          </button>
+        )}
         <button type="button" title="History (Ctrl+H)" aria-label="History" className={toolBtn} onClick={onOpenHistory}>
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
         </button>
@@ -407,30 +509,21 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             <div
               role="menu"
               aria-label="Browser main menu"
-              className="aether-menu-panel absolute right-0 top-full mt-gutter-xs rounded-lg py-gutter-sm z-50"
+              className="aether-menu-panel absolute right-0 top-full mt-gutter-xs rounded-xl py-gutter-sm z-50"
             >
               {/* Group 1: Tabs & Windows */}
               <div className="px-gutter-xs flex flex-col gap-gutter-xs">
-                <button type="button" role="menuitem" className="aether-menu-item aether-menu-item-highlighted w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface" onClick={() => selectMenuItem(() => onNewTab?.())}>
-                  <span className="flex items-center gap-gutter-md min-w-0">
-                    <span className="menu-item-icon material-symbols-outlined text-[17px] text-primary-70 shrink-0" aria-hidden="true">tab</span>
-                    <span className="font-body text-body-sm">New Tab</span>
-                  </span>
-                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘T</span>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewTab?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">tab</span>
+                  <span className="font-body text-body-sm">New Tab</span>
                 </button>
-                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewWindow?.())}>
-                  <span className="flex items-center gap-gutter-md min-w-0">
-                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">open_in_new</span>
-                    <span className="font-body text-body-sm">New Window</span>
-                  </span>
-                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘N</span>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewWindow?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">open_in_new</span>
+                  <span className="font-body text-body-sm">New Window</span>
                 </button>
-                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewIncognitoWindow?.())}>
-                  <span className="flex items-center gap-gutter-md min-w-0">
-                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">visibility_off</span>
-                    <span className="font-body text-body-sm">Private Window</span>
-                  </span>
-                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⇧⌘N</span>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewIncognitoWindow?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">visibility_off</span>
+                  <span className="font-body text-body-sm">Private Window</span>
                 </button>
               </div>
 
@@ -438,32 +531,21 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
 
               {/* Group 2: Library & Data */}
               <div className="px-gutter-xs flex flex-col gap-gutter-xs">
-                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenBookmarks)}>
-                  <span className="flex items-center gap-gutter-md min-w-0">
-                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">bookmarks</span>
-                    <span className="font-body text-body-sm">Bookmarks</span>
-                  </span>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenBookmarks)}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">bookmarks</span>
+                  <span className="font-body text-body-sm">Bookmarks</span>
                 </button>
-                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenHistory)}>
-                  <span className="flex items-center gap-gutter-md min-w-0">
-                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">history</span>
-                    <span className="font-body text-body-sm">History</span>
-                  </span>
-                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘Y</span>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenHistory)}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">history</span>
+                  <span className="font-body text-body-sm">History</span>
                 </button>
-                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenDownloads)}>
-                  <span className="flex items-center gap-gutter-md min-w-0">
-                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">download</span>
-                    <span className="font-body text-body-sm">Downloads</span>
-                  </span>
-                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⇧⌘J</span>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenDownloads)}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">download</span>
+                  <span className="font-body text-body-sm">Downloads</span>
                 </button>
-                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onClearBrowsingData?.())}>
-                  <span className="flex items-center gap-gutter-md min-w-0">
-                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">delete_sweep</span>
-                    <span className="font-body text-body-sm">Clear Browsing Data</span>
-                  </span>
-                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⇧⌘⌫</span>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant hover:text-red-400" onClick={() => selectMenuItem(() => onClearBrowsingData?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">delete_sweep</span>
+                  <span className="font-body text-body-sm">Clear Browsing Data</span>
                 </button>
               </div>
 
@@ -496,19 +578,13 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
 
               {/* Group 4: Page Actions */}
               <div className="px-gutter-xs flex flex-col gap-gutter-xs">
-                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onPrint?.())}>
-                  <span className="flex items-center gap-gutter-md min-w-0">
-                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">print</span>
-                    <span className="font-body text-body-sm">Print</span>
-                  </span>
-                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘P</span>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onPrint?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">print</span>
+                  <span className="font-body text-body-sm">Print</span>
                 </button>
-                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onFindInPage?.())}>
-                  <span className="flex items-center gap-gutter-md min-w-0">
-                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">find_in_page</span>
-                    <span className="font-body text-body-sm">Find in Page</span>
-                  </span>
-                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘F</span>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onFindInPage?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">find_in_page</span>
+                  <span className="font-body text-body-sm">Find in Page</span>
                 </button>
               </div>
 
@@ -516,12 +592,9 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
 
               {/* Group 5: Settings */}
               <div className="px-gutter-xs">
-                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center justify-between gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenSettings)}>
-                  <span className="flex items-center gap-gutter-md min-w-0">
-                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">settings</span>
-                    <span className="font-body text-body-sm">Settings</span>
-                  </span>
-                  <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">⌘,</span>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenSettings)}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">settings</span>
+                  <span className="font-body text-body-sm">Settings</span>
                 </button>
               </div>
             </div>

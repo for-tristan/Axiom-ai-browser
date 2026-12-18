@@ -55,9 +55,21 @@ function installMenu() {
         { type: 'separator' },
         { role: 'toggleDevTools' },
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        {
+          label: 'Actual Size',
+          accelerator: 'CommandOrControl+0',
+          click: () => getTargetWindow()?.webContents.send('webview-zoom', 'reset'),
+        },
+        {
+          label: 'Zoom In',
+          accelerator: 'CommandOrControl+=',
+          click: () => getTargetWindow()?.webContents.send('webview-zoom', 'in'),
+        },
+        {
+          label: 'Zoom Out',
+          accelerator: 'CommandOrControl+-',
+          click: () => getTargetWindow()?.webContents.send('webview-zoom', 'out'),
+        },
         { type: 'separator' },
         { role: 'togglefullscreen' },
       ],
@@ -266,6 +278,7 @@ function setupDownloads() {
         id, state: 'progressing', fileName, savePath,
         receivedBytes: 0, totalBytes, url: item.getURL(),
         mimeType: item.getMimeType(),
+        isPaused: false,
       })
     }
     if (alwaysAskDownloads) {
@@ -296,12 +309,14 @@ function setupDownloads() {
           id, state: 'progressing', fileName,
           receivedBytes: item.getReceivedBytes(),
           totalBytes: item.getTotalBytes(),
+          isPaused: item.isPaused(),
         })
       } else if (state === 'interrupted') {
         sendToRenderer('download-update', {
           id, state: 'interrupted', fileName,
           receivedBytes: item.getReceivedBytes(),
           totalBytes: item.getTotalBytes(),
+          isPaused: item.isPaused(),
         })
       }
     })
@@ -374,8 +389,17 @@ ipcMain.handle('pdf:save-dropped', async (_e, name, bytes) => {
 // Pause/resume/cancel an active download.
 ipcMain.on('downloads:pause', (_e, id) => {
   const d = activeDownloads.get(id)
-  if (d && d.item.isPaused()) d.item.resume()
-  else if (d) d.item.pause()
+  if (!d) return
+  if (d.item.isPaused()) d.item.resume()
+  else d.item.pause()
+  sendToRenderer('download-update', {
+    id,
+    state: 'progressing',
+    fileName: d.fileName,
+    receivedBytes: d.item.getReceivedBytes(),
+    totalBytes: d.item.getTotalBytes(),
+    isPaused: d.item.isPaused(),
+  })
 })
 ipcMain.on('downloads:cancel', (_e, id) => {
   const d = activeDownloads.get(id)

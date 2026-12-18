@@ -369,7 +369,7 @@ body {
 
 /* Main Menu Dropdown Surface */
 .aether-menu-panel {
-  width: 312px;
+  width: 248px;
   background: linear-gradient(180deg, rgba(28, 29, 37, 0.98) 0%, rgba(22, 23, 30, 0.98) 100%);
   border: 1px solid rgba(255, 255, 255, 0.085);
   box-shadow:
@@ -942,17 +942,101 @@ body {
 }
 .tab-enter { animation: ax-tab-enter 180ms cubic-bezier(0.2, 0, 0, 1); }
 
+/* Tab exit: fade + scale-down + collapse width before unmounting. */
+@keyframes ax-tab-exit {
+  0%   { opacity: 1; transform: scale(1); max-width: 240px; }
+  100% { opacity: 0; transform: scale(0.92); max-width: 0; padding-left: 0; padding-right: 0; margin-left: 0; margin-right: 0; border-width: 0; }
+}
+.tab-exit {
+  animation: ax-tab-exit 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+  overflow: hidden;
+}
+
 /* Smooth search-bar ambient glow: a soft blur + slow breathe so it reads as a
    living halo instead of a flat, static patch. Replaces the cheap look. */
 .ambient-spotlight {
   filter: blur(28px);
+  opacity: 0.45;
   animation: ambientBreathe 6400ms ease-in-out infinite;
 }
 @keyframes ambientBreathe {
-  0%, 100% { opacity: 0.7; transform: scale(1); }
-  50%      { opacity: 1;   transform: scale(1.05); }
+  0%, 100% { opacity: 0.4; transform: scale(1); }
+  50%      { opacity: 0.68; transform: scale(1.04); }
 }
+
+/* Home Search Composer: mouse-tracking spotlight border + layered glass depth */
+.composer-frame {
+  position: relative;
+  border-radius: 20px;
+  padding: 1.5px;
+  background:
+    radial-gradient(
+      260px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(167, 139, 250, calc(0.72 * var(--spot-opacity, 0))),
+      rgba(139, 124, 255, calc(0.22 * var(--spot-opacity, 0))) 42%,
+      transparent 72%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%);
+  box-shadow:
+    0 18px 46px -14px rgba(0, 0, 0, 0.72),
+    0 0 36px -16px rgba(139, 124, 255, 0.18);
+  transition: box-shadow 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.composer-frame:focus-within {
+  box-shadow:
+    0 24px 60px -16px rgba(0, 0, 0, 0.85),
+    0 0 42px -12px rgba(139, 124, 255, 0.36);
+}
+
+.composer-shell {
+  border-radius: 18.5px;
+  background: linear-gradient(180deg, rgba(28, 29, 38, 0.96) 0%, rgba(20, 21, 28, 0.98) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: background 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.composer-frame:focus-within .composer-shell {
+  background: linear-gradient(180deg, rgba(32, 33, 44, 0.98) 0%, rgba(22, 23, 31, 0.99) 100%);
+}
+
+.composer-shell-light {
+  border-radius: 18.5px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(244, 245, 249, 0.98) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+/* Find in Page bar entrance */
+@keyframes ax-find-bar-enter {
+  0%   { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.find-bar-enter {
+  animation: ax-find-bar-enter 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Animated loading progress sweep */
+@keyframes ax-load-sweep {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
+.loading-sweep-bar {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(139, 124, 255, 0.9) 45%,
+    rgba(199, 191, 255, 1) 50%,
+    rgba(139, 124, 255, 0.9) 55%,
+    transparent 100%
+  );
+  animation: ax-load-sweep 1.1s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ambient-spotlight { animation: none; filter: blur(20px); }
-  .tab-enter { animation: none; }
+  .tab-enter, .tab-exit, .find-bar-enter { animation: none; }
+  .loading-sweep-bar { animation: none; width: 60%; transform: none; }
 }

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import type { BookmarkEntry } from "../../hooks/useBookmarks";
+import { SiteFavicon } from "../common/SiteFavicon";
 
 interface BookmarksPageProps {
   bookmarks: BookmarkEntry[];
@@ -11,6 +12,7 @@ interface BookmarksPageProps {
   onRenameFolder: (oldName: string, newName: string) => void;
   onRemoveFolder: (name: string) => void;
   onMoveBookmark: (id: string, folder?: string) => void;
+  onReorderFolders: (sourceName: string, targetName: string) => void;
 }
 
 type View =
@@ -47,6 +49,7 @@ export function BookmarksPage({
   onRenameFolder,
   onRemoveFolder,
   onMoveBookmark,
+  onReorderFolders,
 }: BookmarksPageProps) {
   const [search, setSearch] = useState("");
   const [isAddingNew, setIsAddingNew] = useState(false);
@@ -55,6 +58,13 @@ export function BookmarksPage({
   const [customFolder, setCustomFolder] = useState("");
   const [view, setView] = useState<View>({ kind: "all" });
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [deletingFolder, setDeletingFolder] = useState<string | null>(null);
+  const [draggedFolder, setDraggedFolder] = useState<string | null>(null);
+  const [folderDropTarget, setFolderDropTarget] = useState<string | null>(null);
 
   const counts = useMemo(() => {
     const byFolder = (name: string) => bookmarks.filter((b) => b.folder === name).length;
@@ -118,20 +128,48 @@ export function BookmarksPage({
   };
 
   function handleCreateFolder() {
-    const name = window.prompt("New folder name:");
-    if (name && name.trim()) onAddFolder(name.trim());
+    setNewFolderName("");
+    setIsCreatingFolder(true);
+  }
+
+  function submitCreateFolder(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = newFolderName.trim();
+    if (trimmed) {
+      onAddFolder(trimmed);
+      setView({ kind: "folder", name: trimmed });
+    }
+    setNewFolderName("");
+    setIsCreatingFolder(false);
   }
 
   function handleRenameFolder(oldName: string) {
-    const name = window.prompt("Rename folder to:", oldName);
-    if (name && name.trim() && name.trim() !== oldName) onRenameFolder(oldName, name.trim());
+    setRenamingFolder(oldName);
+    setRenameValue(oldName);
+  }
+
+  function submitRenameFolder(e: React.FormEvent, oldName: string) {
+    e.preventDefault();
+    const trimmed = renameValue.trim();
+    if (trimmed && trimmed !== oldName) {
+      onRenameFolder(oldName, trimmed);
+      if (view.kind === "folder" && view.name === oldName) {
+        setView({ kind: "folder", name: trimmed });
+      }
+    }
+    setRenamingFolder(null);
+    setRenameValue("");
   }
 
   function handleDeleteFolder(name: string) {
-    if (window.confirm(`Delete folder "${name}"? Bookmarks in it will become unsorted.`)) {
-      onRemoveFolder(name);
-      if (view.kind === "folder" && view.name === name) setView({ kind: "all" });
-    }
+    setDeletingFolder(name);
+  }
+
+  function confirmDeleteFolder() {
+    if (!deletingFolder) return;
+    onRemoveFolder(deletingFolder);
+    if (view.kind === "folder" && view.name === deletingFolder) setView({ kind: "all" });
+    setDeletingFolder(null);
   }
 
   // Drag a bookmark card → drop onto a folder button moves it there.
@@ -139,13 +177,31 @@ export function BookmarksPage({
     e.dataTransfer.setData("text/bookmark-id", id);
     e.dataTransfer.effectAllowed = "move";
   }
+  function onFolderDragStart(e: React.DragEvent, folder: string) {
+    e.dataTransfer.setData("text/bookmark-folder", folder);
+    e.dataTransfer.effectAllowed = "move";
+    setDraggedFolder(folder);
+  }
   function onFolderDrop(e: React.DragEvent, folder: string | undefined) {
     e.preventDefault();
     setDropTarget(null);
+    setFolderDropTarget(null);
+    const sourceFolder = e.dataTransfer.getData("text/bookmark-folder");
+    if (sourceFolder && folder) {
+      onReorderFolders(sourceFolder, folder);
+      setDraggedFolder(null);
+      return;
+    }
     const id = e.dataTransfer.getData("text/bookmark-id");
     if (id) onMoveBookmark(id, folder);
   }
-  function onFolderDragOver(e: React.DragEvent, key: string) {
+  function onFolderDragOver(e: React.DragEvent, key: string, targetFolder?: string) {
+    if (targetFolder && e.dataTransfer.types.includes("text/bookmark-folder")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      setFolderDropTarget(targetFolder);
+      return;
+    }
     if (e.dataTransfer.types.includes("text/bookmark-id")) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
@@ -227,7 +283,40 @@ export function BookmarksPage({
               </div>
 
               <div className="flex flex-col gap-gutter-xs">
-                {folders.length === 0 && (
+                {isCreatingFolder && (
+                  <form onSubmit={submitCreateFolder} className="flex items-center gap-gutter-xs px-gutter-xs py-1">
+                    <input
+                      type="text"
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          setIsCreatingFolder(false);
+                          setNewFolderName("");
+                        }
+                      }}
+                      placeholder="Folder name..."
+                      autoFocus
+                      className="flex-1 min-w-0 px-gutter-sm py-1 rounded-md bg-surface border border-outline-focus font-body text-body-sm text-on-surface focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      aria-label="Save folder"
+                      className="w-6 h-6 rounded inline-flex items-center justify-center bg-primary text-on-primary shrink-0"
+                    >
+                      <span className="material-symbols-outlined icon-xs" aria-hidden="true">check</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Cancel"
+                      onClick={() => { setIsCreatingFolder(false); setNewFolderName(""); }}
+                      className="w-6 h-6 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container shrink-0"
+                    >
+                      <span className="material-symbols-outlined icon-xs" aria-hidden="true">close</span>
+                    </button>
+                  </form>
+                )}
+                {folders.length === 0 && !isCreatingFolder && (
                   <p className="px-gutter-md font-body text-body-sm text-on-surface-variant">
                     No folders yet. Click + to create one.
                   </p>
@@ -235,42 +324,79 @@ export function BookmarksPage({
                 {folders.map((folder) => {
                   const key = `folder:${folder}`;
                   const active = isActive({ kind: "folder", name: folder });
+                  const isRenaming = renamingFolder === folder;
                   return (
-                    <div key={folder} className="group relative flex items-center">
-                      <button
-                        type="button"
-                        className={`${sideBtn(active)} ${dropTarget === key ? "is-drop-target" : ""}`}
-                        onClick={() => setView({ kind: "folder", name: folder })}
-                        onDragOver={(e) => onFolderDragOver(e, key)}
-                        onDragLeave={() => setDropTarget((t) => (t === key ? null : t))}
-                        onDrop={(e) => onFolderDrop(e, folder)}
-                      >
-                        <span className="flex items-center gap-gutter-md min-w-0">
-                          <span className="material-symbols-outlined icon-md shrink-0" aria-hidden="true">folder_open</span>
-                          <span className="font-label text-label-md truncate">{folder}</span>
-                        </span>
-                        <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums">
-                          {counts.folders[folder] ?? 0}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        title="Rename folder"
-                        aria-label={`Rename ${folder}`}
-                        onClick={() => handleRenameFolder(folder)}
-                        className="absolute right-8 opacity-0 group-hover:opacity-100 w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-opacity duration-hover-shift focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      >
-                        <span className="material-symbols-outlined icon-xs" aria-hidden="true">edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        title="Delete folder"
-                        aria-label={`Delete ${folder}`}
-                        onClick={() => handleDeleteFolder(folder)}
-                        className="absolute right-1 opacity-0 group-hover:opacity-100 w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-opacity duration-hover-shift focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      >
-                        <span className="material-symbols-outlined icon-xs" aria-hidden="true">delete</span>
-                      </button>
+                    <div
+                      key={folder}
+                      draggable={!isRenaming}
+                      onDragStart={(e) => onFolderDragStart(e, folder)}
+                      onDragEnd={() => { setDraggedFolder(null); setFolderDropTarget(null); }}
+                      onDragOver={(e) => onFolderDragOver(e, key, folder)}
+                      onDragLeave={() => {
+                        setDropTarget((t) => (t === key ? null : t));
+                        setFolderDropTarget((t) => (t === folder ? null : t));
+                      }}
+                      onDrop={(e) => onFolderDrop(e, folder)}
+                      className={`group relative flex items-center rounded-md ${draggedFolder === folder ? "opacity-50" : ""} ${folderDropTarget === folder && draggedFolder !== folder ? "ring-2 ring-primary/70" : ""}`}
+                    >
+                      {isRenaming ? (
+                        <form onSubmit={(e) => submitRenameFolder(e, folder)} className="flex items-center gap-gutter-xs w-full px-gutter-xs py-1">
+                          <input
+                            type="text"
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                setRenamingFolder(null);
+                                setRenameValue("");
+                              }
+                            }}
+                            autoFocus
+                            className="flex-1 min-w-0 px-gutter-sm py-1 rounded-md bg-surface border border-outline-focus font-body text-body-sm text-on-surface focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            aria-label="Save folder name"
+                            className="w-6 h-6 rounded inline-flex items-center justify-center bg-primary text-on-primary shrink-0"
+                          >
+                            <span className="material-symbols-outlined icon-xs" aria-hidden="true">check</span>
+                          </button>
+                        </form>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className={`${sideBtn(active)} ${dropTarget === key ? "is-drop-target" : ""}`}
+                            onClick={() => setView({ kind: "folder", name: folder })}
+                          >
+                            <span className="flex items-center gap-gutter-md min-w-0">
+                              <span className="material-symbols-outlined icon-md shrink-0" aria-hidden="true">folder_open</span>
+                              <span className="font-label text-label-md truncate">{folder}</span>
+                            </span>
+                            <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums group-hover:opacity-0 transition-opacity">
+                              {counts.folders[folder] ?? 0}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            title="Rename folder"
+                            aria-label={`Rename ${folder}`}
+                            onClick={() => handleRenameFolder(folder)}
+                            className="absolute right-7 opacity-0 group-hover:opacity-100 w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-opacity duration-hover-shift focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            <span className="material-symbols-outlined icon-xs" aria-hidden="true">edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete folder"
+                            aria-label={`Delete ${folder}`}
+                            onClick={() => handleDeleteFolder(folder)}
+                            className="absolute right-1.5 opacity-0 group-hover:opacity-100 w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-opacity duration-hover-shift focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            <span className="material-symbols-outlined icon-xs" aria-hidden="true">delete</span>
+                          </button>
+                        </>
+                      )}
                     </div>
                   );
                 })}
@@ -382,11 +508,7 @@ export function BookmarksPage({
                           className="flex items-center gap-gutter-md min-w-0 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                           <span className="w-9 h-9 rounded-md bg-surface-container border border-outline-subtle flex items-center justify-center text-primary-70 shrink-0 overflow-hidden">
-                            {bm.favicon ? (
-                              <img src={bm.favicon} alt="" className="w-5 h-5 object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
-                            ) : (
-                              <span className="material-symbols-outlined icon-md" aria-hidden="true">public</span>
-                            )}
+                            <SiteFavicon url={bm.url} favicon={bm.favicon} className="w-5 h-5 object-contain" iconClassName="icon-md" />
                           </span>
                           <span className="min-w-0">
                             <span className="block font-label text-label-md text-on-surface truncate">{bm.title}</span>
@@ -501,6 +623,38 @@ export function BookmarksPage({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {deletingFolder && (
+        <div className="fixed inset-0 z-50 bg-surface/75 backdrop-blur-sm flex items-center justify-center p-gutter-lg" onMouseDown={() => setDeletingFolder(null)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-folder-title"
+            className="modal-panel rounded-lg p-gutter-xl flex flex-col gap-gutter-lg"
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <h2 id="delete-folder-title" className="font-title text-title-md text-on-surface">Delete Folder</h2>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              Delete folder &ldquo;{deletingFolder}&rdquo;? Bookmarks inside it will become unsorted.
+            </p>
+            <div className="flex items-center justify-end gap-gutter-sm">
+              <button
+                type="button"
+                onClick={() => setDeletingFolder(null)}
+                className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle text-on-surface-variant hover:text-on-surface"
+              >
+                <span className="font-label text-label-sm">Cancel</span>
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteFolder}
+                className="px-gutter-md py-gutter-sm rounded-md bg-primary hover:bg-primary-60 text-on-primary"
+              >
+                <span className="font-label text-label-sm text-on-primary">Delete</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

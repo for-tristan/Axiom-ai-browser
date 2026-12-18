@@ -21,6 +21,8 @@ interface TabBarProps {
   onCloseOthers: (id: number) => void;
   onCloseTabsToRight: (id: number) => void;
   onDuplicateTab: (id: number) => void;
+  splitTabIds?: Set<number>;
+  onSplitTab?: (id: number) => void;
 }
 
 interface ContextMenuState {
@@ -56,6 +58,8 @@ export const TabBar: React.FC<TabBarProps> = ({
   onCloseOthers,
   onCloseTabsToRight,
   onDuplicateTab,
+  splitTabIds,
+  onSplitTab,
 }) => {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [highlighted, setHighlighted] = useState(0);
@@ -91,13 +95,18 @@ export const TabBar: React.FC<TabBarProps> = ({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.stopPropagation(); closeMenu(); }
     };
+    const onFocusIn = (event: FocusEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) closeMenu();
+    };
     const onBlur = () => closeMenu();
     document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('focusin', onFocusIn);
     document.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('blur', onBlur);
     window.addEventListener('resize', onBlur);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', onBlur);
@@ -109,15 +118,21 @@ export const TabBar: React.FC<TabBarProps> = ({
         {
           kind: 'item',
           label: 'Duplicate tab',
-          hint: 'Ctrl+Shift+D',
           disabled: false,
           action: () => onDuplicateTab(menu.id),
         },
+        ...(onSplitTab
+          ? [{
+              kind: 'item' as const,
+              label: 'Open in Split View',
+              disabled: false,
+              action: () => { closeMenu(); onSplitTab(menu.id); },
+            }]
+          : []),
         { kind: 'separator' },
         {
           kind: 'item',
           label: 'Close tab',
-          hint: 'Ctrl+W',
           disabled: singleTab,
           action: () => onCloseTabById(menu.id),
         },
@@ -165,18 +180,17 @@ export const TabBar: React.FC<TabBarProps> = ({
     "w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift";
 
   return (
-    <header className="chrome-drag w-full bg-surface border-b border-outline-subtle px-gutter-md py-gutter-xs flex items-center justify-between gap-gutter-md select-none">
+    <header className="chrome-drag w-full bg-surface border-b border-outline-subtle/70 px-gutter-md py-1 flex items-center justify-between gap-gutter-md select-none">
       <div className="flex items-center gap-gutter-xs min-w-0 flex-1" role="tablist" aria-label="Open browser tabs">
         {tabs.map((tab, index) => {
           const isActive = tab.id === activeTabId;
           return (
             <div
               key={tab.id}
-              className={`tab-enter group relative flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-md min-w-0 max-w-xs cursor-pointer transition-colors duration-hover-shift
-                ${isActive ? "bg-surface-container-low border border-outline-subtle text-on-surface" : "text-on-surface-variant hover:bg-surface-container-low/60 hover:text-on-surface border border-transparent"}
+              className={`${tab.closing ? "tab-exit" : "tab-enter"} group relative flex items-center gap-gutter-sm px-2.5 py-1 h-[28px] rounded-md min-w-0 max-w-xs cursor-pointer transition-colors duration-hover-shift
+                ${isActive ? "bg-surface-container border border-outline-subtle/90 text-on-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]" : "text-on-surface-variant hover:bg-surface-container-low/60 hover:text-on-surface border border-transparent"}
                 ${draggedTabId === tab.id ? "opacity-50" : ""}
-                ${dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-2 ring-outline-focus/60" : ""}
-                ${tab.closing ? "opacity-0 scale-95" : ""}`}
+                ${dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-2 ring-outline-focus/60" : ""}`}
               onClick={() => onSelectTab(tab.id)}
               onContextMenu={(event) => {
                 event.preventDefault();
@@ -242,6 +256,15 @@ export const TabBar: React.FC<TabBarProps> = ({
                 </span>
               )}
               <span className="font-label text-label-sm truncate">{tab.title}</span>
+              {splitTabIds?.has(tab.id) && (
+                <span
+                  className="material-symbols-outlined text-[12px] text-primary shrink-0"
+                  title="In Split View"
+                  aria-hidden="true"
+                >
+                  vertical_split
+                </span>
+              )}
               <button
                 type="button"
                 className={`ml-gutter-sm w-4 h-4 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-opacity transition-colors duration-hover-shift shrink-0
@@ -277,7 +300,7 @@ export const TabBar: React.FC<TabBarProps> = ({
         <button
           type="button"
           aria-label="Close window"
-          className={winBtn}
+          className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-red-500/85 hover:text-white transition-colors duration-hover-shift"
           onClick={() => window.electronAPI.close()}
         >
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
