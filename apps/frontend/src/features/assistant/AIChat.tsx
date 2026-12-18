@@ -18,6 +18,7 @@ interface AIChatProps {
   onOpen: () => void;
   activeUrl?: string;
   activeTitle?: string;
+  isSplitView?: boolean;
   getPageContent?: () => Promise<string>;
   pendingPrompt?: { id: number; text: string } | null;
   onPendingPromptConsumed?: () => void;
@@ -46,6 +47,7 @@ export function AIChat({
   onClose,
   activeUrl,
   activeTitle,
+  isSplitView = false,
   getPageContent,
   pendingPrompt,
   onPendingPromptConsumed,
@@ -350,9 +352,11 @@ export function AIChat({
     ? "PDF chat"
     : activePanel === "pdf"
       ? "PDF chat"
-      : activeUrl
-        ? "Page chat"
-        : "AI chat";
+      : isSplitView
+        ? "Split · 2 panes"
+        : activeUrl
+          ? "Page chat"
+          : "AI chat";
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -602,9 +606,13 @@ export function AIChat({
           <div className="ai-header">
             <div className="ai-title-wrap">
               <div className="ai-title-meta">
-                <div className="ai-title"></div>
-                <div className="ai-subtitle">
-                  {activeUrl ? "" : pdfFileName ? pdfFileName : ""}
+                <div className="ai-title">Axiom AI</div>
+                <div className="ai-subtitle" title={activeTitle || activeUrl || pdfFileName || ""}>
+                  {isSplitView
+                    ? "Reading both split panes"
+                    : activeTitle || activeUrl
+                      ? activeTitle || activeUrl
+                      : pdfFileName || ""}
                 </div>
               </div>
             </div>
@@ -976,15 +984,102 @@ export function AIChat({
               </div>
             ) : messages.length === 0 ? (
               <div className="ai-welcome-box ai-welcome-center">
-                <h1 className="sparkle-symbol">✦</h1>
-                <h3>How can I help you today?</h3>
-                <p>Ask a question, get information, write, summarize, or work with your PDFs and notes.</p>
-
+                <h3>How can I help?</h3>
+                <p>
+                  {isSplitView
+                    ? "Both split panes are in context. Ask to compare, synthesize, or inspect details."
+                    : activeUrl
+                      ? "This page is in context. Ask a question or pick a quick action below."
+                      : "Ask a question, summarize pages, or work with your PDFs and notes."}
+                </p>
 
                 <div className="ai-suggestions">
-
-
-
+                  {isSplitView ? (
+                    <>
+                      <button
+                        type="button"
+                        className="ai-suggestion-chip"
+                        onClick={() =>
+                          void handleSendMessage("Compare the two open pages side by side, highlighting key similarities and differences.")
+                        }
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">compare_arrows</span>
+                        <span>Compare both panes</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ai-suggestion-chip"
+                        onClick={() =>
+                          void handleSendMessage("Synthesize the key takeaways from both open pages.")
+                        }
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">summarize</span>
+                        <span>Synthesize key takeaways</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ai-suggestion-chip"
+                        onClick={() =>
+                          void handleSendMessage("Check if there are any contradictions or differences in details between both pages.")
+                        }
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">fact_check</span>
+                        <span>Find differences in details</span>
+                      </button>
+                    </>
+                  ) : activeUrl ? (
+                    <>
+                      <button
+                        type="button"
+                        className="ai-suggestion-chip"
+                        onClick={() =>
+                          void handleSendMessage("Summarize the main points of this page concisely.")
+                        }
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">summarize</span>
+                        <span>Summarize this page</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ai-suggestion-chip"
+                        onClick={() =>
+                          void handleSendMessage("List the key takeaways and action items from this page.")
+                        }
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">checklist</span>
+                        <span>Extract key takeaways</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ai-suggestion-chip"
+                        onClick={() =>
+                          void handleSendMessage("Explain the main topic of this page in simple terms.")
+                        }
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">lightbulb</span>
+                        <span>Explain simply</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="ai-suggestion-chip"
+                        onClick={() => setInput("Explain in simple terms: ")}
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">lightbulb</span>
+                        <span>Explain a concept simply</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ai-suggestion-chip"
+                        onClick={() => setInput("Help me draft ")}
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">edit_note</span>
+                        <span>Help me draft something</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             ) : (
@@ -1051,6 +1146,62 @@ export function AIChat({
           </div>
 
           {activePanel !== "notes" && (
+          <>
+          {activePanel === "chat" && messages.length > 0 && activeUrl && (
+            <div className="ai-quick-bar">
+              {isSplitView ? (
+                <>
+                  <button
+                    type="button"
+                    className="ai-quick-chip"
+                    disabled={isTyping || pdfUploading}
+                    onClick={() =>
+                      void handleSendMessage("Compare the two open pages side by side, highlighting key similarities and differences.")
+                    }
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">compare_arrows</span>
+                    Compare panes
+                  </button>
+                  <button
+                    type="button"
+                    className="ai-quick-chip"
+                    disabled={isTyping || pdfUploading}
+                    onClick={() =>
+                      void handleSendMessage("Synthesize the key takeaways from both open pages.")
+                    }
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">summarize</span>
+                    Summarize both
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="ai-quick-chip"
+                    disabled={isTyping || pdfUploading}
+                    onClick={() =>
+                      void handleSendMessage("Summarize the main points of this page concisely.")
+                    }
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">summarize</span>
+                    Summarize page
+                  </button>
+                  <button
+                    type="button"
+                    className="ai-quick-chip"
+                    disabled={isTyping || pdfUploading}
+                    onClick={() =>
+                      void handleSendMessage("List the key takeaways and action items from this page.")
+                    }
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">checklist</span>
+                    Key takeaways
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <div className="ai-input-area">
             <input
               type="text"
@@ -1095,6 +1246,7 @@ export function AIChat({
               </button>
             </div>
           </div>
+          </>
           )}
         </div>
       </aside>

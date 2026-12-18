@@ -1502,6 +1502,7 @@ function App() {
               ? `${leftTab.title} | ${rightTab.title}`
               : activeTab?.title
           }
+          isSplitView={Boolean(activeSplitPair && leftTab && rightTab)}
           pendingPrompt={pendingAiPrompt}
           onPendingPromptConsumed={() => setPendingAiPrompt(null)}
           getPageContent={async () => {
