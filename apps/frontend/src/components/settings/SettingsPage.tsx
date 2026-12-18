@@ -16,6 +16,8 @@ interface SettingsPageProps {
   onClearBrowsingData: () => void | Promise<void>;
   /** Downloads → remove completed downloads from the list. */
   onClearCompletedDownloads: () => void;
+  /** General → open the configured homepage URL. */
+  onOpenHomepage?: (url: string) => void;
 }
 
 type SettingsSectionTab =
@@ -73,6 +75,8 @@ const SHORTCUTS: { action: string; keys: string }[] = [
   { action: "Downloads", keys: "Ctrl+J" },
   { action: "Clear browsing data", keys: "Ctrl+Shift+Delete" },
   { action: "Settings", keys: "Ctrl+," },
+  { action: "Find in page", keys: "Ctrl+F" },
+  { action: "Split view", keys: "Ctrl+\\" },
   { action: "AI search / Assistant", keys: "Ctrl+K" },
 ];
 
@@ -118,6 +122,7 @@ export function SettingsPage({
   onSearchEngineChange,
   onClearBrowsingData,
   onClearCompletedDownloads,
+  onOpenHomepage,
 }: SettingsPageProps) {
   const [activeTab, setActiveTabState] = useState<SettingsSectionTab>(() => {
     try {
@@ -148,6 +153,31 @@ export function SettingsPage({
   const [alwaysAsk, setAlwaysAsk] = useState(() => localStorage.getItem("axiom-always-ask-downloads") !== "0");
   const [shortcutsEnabled, setShortcutsEnabled] = useState(() => localStorage.getItem("axiom-shortcuts-enabled") !== "0");
   const [privacyNotice, setPrivacyNotice] = useState(false);
+
+  // General preferences — persisted to localStorage.
+  type StartupMode = "new-tab" | "continue" | "specific";
+  const [startupMode, setStartupMode] = useState<StartupMode>(() => {
+    const saved = localStorage.getItem("axiom-startup-mode");
+    return saved === "continue" || saved === "specific" ? saved : "new-tab";
+  });
+  const [startupUrl, setStartupUrl] = useState(() => localStorage.getItem("axiom-startup-url") ?? "");
+  const [homepageUrl, setHomepageUrl] = useState(() => localStorage.getItem("axiom-homepage-url") ?? "axiom://home");
+  const [newTabDest, setNewTabDest] = useState<"browser-home" | "blank">(() =>
+    localStorage.getItem("axiom-new-tab-dest") === "blank" ? "blank" : "browser-home",
+  );
+  const [confirmQuit, setConfirmQuit] = useState(() => localStorage.getItem("axiom-confirm-quit") === "1");
+  const [preloadShortcuts, setPreloadShortcuts] = useState(() => localStorage.getItem("axiom-preload-shortcuts") !== "0");
+  const [openExternalBg, setOpenExternalBg] = useState(() => localStorage.getItem("axiom-open-external-bg") === "1");
+  const [displayLang, setDisplayLang] = useState(() => localStorage.getItem("axiom-language") ?? "en-US");
+  const [spellCheck, setSpellCheck] = useState(() => localStorage.getItem("axiom-spellcheck") !== "0");
+
+  function persistString(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* ignore */
+    }
+  }
 
   function persistToggle(key: string, value: boolean, ipc?: (v: boolean) => void) {
     try {
@@ -249,47 +279,61 @@ export function SettingsPage({
                     <div className="flex flex-col gap-gutter-xs">
                       <span className="font-title text-title-md text-on-surface">On startup</span>
                       <span className="font-body text-body-sm text-on-surface-variant">
-                        Choose what Browser opens when launching a new browser session.
+                        Choose what Axiom opens when launching a new browser session.
                       </span>
                     </div>
                     <div role="radiogroup" aria-label="On startup options" className="flex flex-col gap-gutter-sm">
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked="false"
-                        data-radio-group="startup"
-                        className="flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md bg-surface/60 border border-outline-subtle hover:bg-surface-container/60 text-left transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                      >
-                        <span className="radio-dot w-4 h-4 rounded-full border border-on-surface-variant flex items-center justify-center shrink-0">
-                          <span className="w-2 h-2 rounded-full bg-primary opacity-0 transition-opacity duration-hover-shift" />
-                        </span>
-                        <span className="font-body text-body-md text-on-surface">Open New Tab page</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked="true"
-                        data-radio-group="startup"
-                        className="flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md bg-surface-container/80 border border-outline-focus/40 text-left transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                      >
-                        <span className="radio-dot w-4 h-4 rounded-full border border-primary flex items-center justify-center shrink-0">
-                          <span className="w-2 h-2 rounded-full bg-primary opacity-100 transition-opacity duration-hover-shift" />
-                        </span>
-                        <span className="font-body text-body-md text-on-surface">Continue where you left off</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked="false"
-                        data-radio-group="startup"
-                        className="flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md bg-surface/60 border border-outline-subtle hover:bg-surface-container/60 text-left transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                      >
-                        <span className="radio-dot w-4 h-4 rounded-full border border-on-surface-variant flex items-center justify-center shrink-0">
-                          <span className="w-2 h-2 rounded-full bg-primary opacity-0 transition-opacity duration-hover-shift" />
-                        </span>
-                        <span className="font-body text-body-md text-on-surface">Open a specific set of pages</span>
-                      </button>
+                      {([
+                        { id: "new-tab", label: "Open New Tab page" },
+                        { id: "continue", label: "Continue where you left off" },
+                        { id: "specific", label: "Open a specific page" },
+                      ] as const).map((opt) => {
+                        const selected = startupMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            onClick={() => {
+                              setStartupMode(opt.id);
+                              persistString("axiom-startup-mode", opt.id);
+                            }}
+                            className={`flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md text-left transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                              selected
+                                ? "bg-surface-container/80 border border-outline-focus/40"
+                                : "bg-surface/60 border border-outline-subtle hover:bg-surface-container/60"
+                            }`}
+                          >
+                            <span
+                              className={`radio-dot w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                selected ? "border-primary" : "border-on-surface-variant"
+                              }`}
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-full bg-primary transition-opacity duration-hover-shift ${
+                                  selected ? "opacity-100" : "opacity-0"
+                                }`}
+                              />
+                            </span>
+                            <span className="font-body text-body-md text-on-surface">{opt.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
+                    {startupMode === "specific" && (
+                      <input
+                        type="text"
+                        aria-label="Startup page URL"
+                        value={startupUrl}
+                        onChange={(e) => {
+                          setStartupUrl(e.target.value);
+                          persistString("axiom-startup-url", e.target.value);
+                        }}
+                        placeholder="https://example.com"
+                        className="w-full px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none"
+                      />
+                    )}
                   </div>
                 </div>
               </section>
@@ -305,18 +349,23 @@ export function SettingsPage({
                         Default homepage URL
                       </label>
                       <span className="font-body text-body-sm text-on-surface-variant">
-                        Destination opened by the Home shortcut and new windows.
+                        Destination opened by the Home button and new windows.
                       </span>
                     </div>
                     <div className="flex items-center gap-gutter-sm">
                       <input
                         id="default-homepage-input"
                         type="text"
-                        defaultValue="browser://home"
+                        value={homepageUrl}
+                        onChange={(e) => {
+                          setHomepageUrl(e.target.value);
+                          persistString("axiom-homepage-url", e.target.value);
+                        }}
                         className="w-56 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle font-mono text-mono-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
                       />
                       <button
                         type="button"
+                        onClick={() => onOpenHomepage?.(homepageUrl)}
                         className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
                       >
                         <span className="material-symbols-outlined text-[15px] text-primary-70" aria-hidden="true">
@@ -340,15 +389,20 @@ export function SettingsPage({
                         New tab destination
                       </label>
                       <span className="font-body text-body-sm text-on-surface-variant">
-                        Choose what appears when pressing ⌘T or clicking New Tab.
+                        Choose what appears when opening a new tab.
                       </span>
                     </div>
                     <select
                       id="new-tab-select"
-                      defaultValue="browser-home"
+                      value={newTabDest}
+                      onChange={(e) => {
+                        const val = e.target.value === "blank" ? "blank" : "browser-home";
+                        setNewTabDest(val);
+                        persistString("axiom-new-tab-dest", val);
+                      }}
                       className="w-60 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle font-body text-body-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
                     >
-                      <option value="browser-home">Open Browser Home</option>
+                      <option value="browser-home">Open Axiom Home</option>
                       <option value="blank">Open blank page</option>
                     </select>
                   </div>
@@ -367,17 +421,15 @@ export function SettingsPage({
                         Warn when closing the browser with multiple active tabs.
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked="true"
-                      aria-label="Confirm before quitting"
-                      className="toggle-btn shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus rounded-full"
-                    >
-                      <span className="toggle-track flex items-center px-gutter-xs rounded-full bg-primary border border-primary">
-                        <span className="toggle-thumb rounded-full bg-on-primary" />
-                      </span>
-                    </button>
+                    <Toggle
+                      checked={confirmQuit}
+                      onToggle={() => {
+                        const v = !confirmQuit;
+                        setConfirmQuit(v);
+                        persistToggle("axiom-confirm-quit", v);
+                      }}
+                      label="Confirm before quitting"
+                    />
                   </div>
                   <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
                     <div className="flex flex-col gap-gutter-xs">
@@ -386,17 +438,15 @@ export function SettingsPage({
                         Warm Quick Access connections in the background for instant loading.
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked="true"
-                      aria-label="Preload frequent shortcuts"
-                      className="toggle-btn shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus rounded-full"
-                    >
-                      <span className="toggle-track flex items-center px-gutter-xs rounded-full bg-primary border border-primary">
-                        <span className="toggle-thumb rounded-full bg-on-primary" />
-                      </span>
-                    </button>
+                    <Toggle
+                      checked={preloadShortcuts}
+                      onToggle={() => {
+                        const v = !preloadShortcuts;
+                        setPreloadShortcuts(v);
+                        persistToggle("axiom-preload-shortcuts", v);
+                      }}
+                      label="Preload frequent shortcuts"
+                    />
                   </div>
                   <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
                     <div className="flex flex-col gap-gutter-xs">
@@ -405,17 +455,15 @@ export function SettingsPage({
                         Keep focus on your current tab when opening links from other apps.
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked="false"
-                      aria-label="Open external links in background"
-                      className="toggle-btn shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus rounded-full"
-                    >
-                      <span className="toggle-track flex items-center px-gutter-xs rounded-full bg-surface-container border border-outline-subtle">
-                        <span className="toggle-thumb rounded-full bg-on-surface-variant" />
-                      </span>
-                    </button>
+                    <Toggle
+                      checked={openExternalBg}
+                      onToggle={() => {
+                        const v = !openExternalBg;
+                        setOpenExternalBg(v);
+                        persistToggle("axiom-open-external-bg", v);
+                      }}
+                      label="Open external links in background"
+                    />
                   </div>
                 </div>
               </section>
@@ -431,16 +479,21 @@ export function SettingsPage({
                         Display language
                       </label>
                       <span className="font-body text-body-sm text-on-surface-variant">
-                        Language used for Browser menus, settings, and AI responses.
+                        Language used for Axiom menus, settings, and AI responses.
                       </span>
                     </div>
                     <select
                       id="language-select"
-                      defaultValue="en-US"
+                      value={displayLang}
+                      onChange={(e) => {
+                        setDisplayLang(e.target.value);
+                        persistString("axiom-language", e.target.value);
+                      }}
                       className="w-60 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle font-body text-body-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
                     >
                       <option value="en-US">English (United States)</option>
                       <option value="en-GB">English (United Kingdom)</option>
+                      <option value="ar">العربية (Arabic)</option>
                       <option value="ja">日本語 (Japanese)</option>
                       <option value="de">Deutsch (German)</option>
                     </select>
@@ -452,17 +505,16 @@ export function SettingsPage({
                         Highlight spelling errors in web forms and text fields.
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked="true"
-                      aria-label="Spell check"
-                      className="toggle-btn shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus rounded-full"
-                    >
-                      <span className="toggle-track flex items-center px-gutter-xs rounded-full bg-primary border border-primary">
-                        <span className="toggle-thumb rounded-full bg-on-primary" />
-                      </span>
-                    </button>
+                    <Toggle
+                      checked={spellCheck}
+                      onToggle={() => {
+                        const v = !spellCheck;
+                        setSpellCheck(v);
+                        persistToggle("axiom-spellcheck", v);
+                        document.documentElement.spellcheck = v;
+                      }}
+                      label="Spell check"
+                    />
                   </div>
                 </div>
               </section>

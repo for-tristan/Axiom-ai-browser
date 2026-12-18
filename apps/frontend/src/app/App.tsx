@@ -222,6 +222,8 @@ function App() {
   const zoomLevel = zoomByTab[activeTabId] ?? 100;
 
   const activeTabIdRef = useRef(activeTabId);
+  const tabsCountRef = useRef(tabs.length);
+  useEffect(() => { tabsCountRef.current = tabs.length; }, [tabs.length]);
   const selectTabRef = useRef(selectTab);
   useEffect(() => { selectTabRef.current = selectTab; }, [selectTab]);
 
@@ -264,16 +266,33 @@ function App() {
     api.setAlwaysAskDownloads?.(localStorage.getItem("axiom-always-ask-downloads") !== "0");
   }, []);
 
-  // Privacy → "Clear browsing data on quit": wipe local history + completed
-  // downloads before the window unloads when the user opted in.
+  // Privacy → "Clear browsing data on quit" + General → "Confirm before quitting".
   useEffect(() => {
-    const onBeforeUnload = () => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (localStorage.getItem("axiom-confirm-quit") === "1" && tabsCountRef.current > 1) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
       if (localStorage.getItem("axiom-clear-on-quit") !== "1") return;
       try { clearHistory(); clearCompletedDownloads(); } catch { /* ignore */ }
     };
     window.addEventListener("beforeunload", onBeforeUnload);
-  return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [clearHistory, clearCompletedDownloads]);
+
+  // Apply General → Spellcheck & Startup Behavior once on mount.
+  const startupActionsRef = useRef({ reopenClosedTab, navigateTo });
+  useEffect(() => { startupActionsRef.current = { reopenClosedTab, navigateTo }; });
+  useEffect(() => {
+    document.documentElement.spellcheck = localStorage.getItem("axiom-spellcheck") !== "0";
+    const mode = localStorage.getItem("axiom-startup-mode");
+    if (mode === "continue") {
+      startupActionsRef.current.reopenClosedTab();
+    } else if (mode === "specific") {
+      const target = localStorage.getItem("axiom-startup-url")?.trim();
+      if (target) startupActionsRef.current.navigateTo(target);
+    }
+  }, []);
 
   // Keep the ref in sync so the once-bound webview listeners always compare
   // against the tab that is actually active.
@@ -919,6 +938,15 @@ function App() {
   return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  function handleOpenHomepage(url: string) {
+    const trimmed = url.trim();
+    if (!trimmed || /^(axiom|browser):\/\/home$/i.test(trimmed)) {
+      addTab();
+      return;
+    }
+    navigateTo(trimmed);
+  }
+
   function retryTabLoad(tabId: number, url: string) {
     webviewRefs.current.get(tabId)?.loadURL(url);
   }
@@ -955,6 +983,7 @@ function App() {
           downloadsCount={downloads.length}
           onClearBrowsingData={handleClearBrowsingData}
           onClearCompletedDownloads={clearCompletedDownloads}
+          onOpenHomepage={handleOpenHomepage}
         />
       );
     }
@@ -1351,6 +1380,7 @@ function App() {
               downloadsCount={downloads.length}
               onClearBrowsingData={handleClearBrowsingData}
               onClearCompletedDownloads={clearCompletedDownloads}
+              onOpenHomepage={handleOpenHomepage}
             />
           )}
 
