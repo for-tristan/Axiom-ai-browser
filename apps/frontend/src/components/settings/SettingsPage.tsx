@@ -18,6 +18,9 @@ interface SettingsPageProps {
   onClearCompletedDownloads: () => void;
   /** General → open the configured homepage URL. */
   onOpenHomepage?: (url: string) => void;
+  /** Appearance → vertical tabs sidebar toggle. */
+  verticalTabs?: boolean;
+  onToggleVerticalTabs?: () => void;
 }
 
 type SettingsSectionTab =
@@ -77,6 +80,7 @@ const SHORTCUTS: { action: string; keys: string }[] = [
   { action: "Settings", keys: "Ctrl+," },
   { action: "Find in page", keys: "Ctrl+F" },
   { action: "Split view", keys: "Ctrl+\\" },
+  { action: "Command palette", keys: "Ctrl+Shift+P" },
   { action: "AI search / Assistant", keys: "Ctrl+K" },
 ];
 
@@ -123,6 +127,8 @@ export function SettingsPage({
   onClearBrowsingData,
   onClearCompletedDownloads,
   onOpenHomepage,
+  verticalTabs = false,
+  onToggleVerticalTabs,
 }: SettingsPageProps) {
   const [activeTab, setActiveTabState] = useState<SettingsSectionTab>(() => {
     try {
@@ -566,6 +572,26 @@ export function SettingsPage({
                       </span>
                     </button>
                   </div>
+                  {onToggleVerticalTabs && (
+                    <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                      <div className="flex flex-col gap-gutter-xs">
+                        <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                          <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                            view_sidebar
+                          </span>
+                          Vertical tabs
+                        </span>
+                        <span className="font-body text-body-sm text-on-surface-variant">
+                          Show open tabs in a collapsible left sidebar instead of the top strip.
+                        </span>
+                      </div>
+                      <Toggle
+                        checked={verticalTabs}
+                        onToggle={onToggleVerticalTabs}
+                        label="Vertical tabs"
+                      />
+                    </div>
+                  )}
                 </div>
               </section>
 

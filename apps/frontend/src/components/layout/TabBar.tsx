@@ -24,6 +24,8 @@ interface TabBarProps {
   onDuplicateTab: (id: number) => void;
   splitTabIds?: Set<number>;
   onSplitTab?: (id: number) => void;
+  verticalTabs?: boolean;
+  onToggleVerticalTabs?: () => void;
 }
 
 interface ContextMenuState {
@@ -55,6 +57,8 @@ export const TabBar: React.FC<TabBarProps> = ({
   onDuplicateTab,
   splitTabIds,
   onSplitTab,
+  verticalTabs = false,
+  onToggleVerticalTabs,
 }) => {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [highlighted, setHighlighted] = useState(0);
@@ -192,6 +196,22 @@ export const TabBar: React.FC<TabBarProps> = ({
 
   return (
     <header className="chrome-drag w-full bg-surface border-b border-outline-subtle/70 px-gutter-md py-1 flex items-center justify-between gap-gutter-md select-none">
+      {verticalTabs ? (
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <span className="font-label text-label-sm text-on-surface-variant px-1">Axiom</span>
+          {onToggleVerticalTabs && (
+            <button
+              type="button"
+              onClick={onToggleVerticalTabs}
+              title="Switch to top tabs"
+              aria-label="Switch to top tabs"
+              className={winBtn}
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">tab</span>
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="flex items-center gap-gutter-xs min-w-0 flex-1" role="tablist" aria-label="Open browser tabs">
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
@@ -309,8 +329,20 @@ export const TabBar: React.FC<TabBarProps> = ({
           <span className="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>
         </button>
       </div>
+      )}
 
       <div className="flex items-center gap-gutter-xs shrink-0" aria-label="Window controls">
+        {!verticalTabs && onToggleVerticalTabs && (
+          <button
+            type="button"
+            onClick={onToggleVerticalTabs}
+            title="Switch to vertical tabs"
+            aria-label="Switch to vertical tabs"
+            className={winBtn}
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">view_sidebar</span>
+          </button>
+        )}
         <button type="button" aria-label="Minimize window" className={winBtn} onClick={() => window.electronAPI.minimize()}>
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">remove</span>
         </button>

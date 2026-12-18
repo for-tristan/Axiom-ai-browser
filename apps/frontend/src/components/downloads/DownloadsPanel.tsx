@@ -439,37 +439,8 @@ export function DownloadsPanel({
                 className="empty-glow absolute inset-0 pointer-events-none"
                 aria-hidden="true"
               />
-              <div className="relative z-10 w-20 h-20 rounded-xl bg-surface-container border border-outline-subtle flex items-center justify-center">
-                <svg
-                  className="w-10 h-10"
-                  viewBox="0 0 48 48"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <rect
-                    x="10"
-                    y="10"
-                    width="28"
-                    height="28"
-                    rx="8"
-                    fill="#2D284E"
-                    stroke="#8B7CFF"
-                    strokeWidth="2"
-                  />
-                  <path
-                    d="M24 16V29M24 29L18.5 23.5M24 29L29.5 23.5"
-                    stroke="#E4DFFF"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M17 33H31"
-                    stroke="#8B7CFF"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                </svg>
+              <div className="relative z-10 w-14 h-14 rounded-2xl bg-primary/10 border border-primary/25 flex items-center justify-center text-primary">
+                <span className="material-symbols-outlined text-[28px]" aria-hidden="true">download</span>
               </div>
               <div className="relative z-10 flex flex-col gap-gutter-xs max-w-sm">
                 <h2 className="font-title text-title-md text-on-surface">No downloads found</h2>

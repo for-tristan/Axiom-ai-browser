@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import AIChat from "../features/assistant/AIChat";
 import { TabBar } from "../components/layout/TabBar";
+import { VerticalTabBar } from "../components/layout/VerticalTabBar";
 import { NavigationBar } from "../components/layout/NavigationBar";
 import { ShortcutsGrid } from "../components/search/ShortcutsGrid";
 import { HomeSearchComposer } from "../components/search/HomeSearchComposer";
 import { FindInPageBar } from "../components/search/FindInPageBar";
+import { CommandPalette, type CommandActionId } from "../components/search/CommandPalette";
 import { SplitPaneHeader } from "../components/split/SplitPaneHeader";
 import { SplitPanePicker } from "../components/split/SplitPanePicker";
 import { HistoryPage } from "../components/history/HistoryPage";
@@ -196,6 +198,26 @@ function App() {
   const [findMatchCase, setFindMatchCase] = useState(false);
   const [findResult, setFindResult] = useState({ active: 0, total: 0 });
   const findInputRef = useRef<HTMLInputElement>(null);
+
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [verticalTabs, setVerticalTabs] = useState(() => localStorage.getItem("axiom-vertical-tabs") === "1");
+  const [verticalCollapsed, setVerticalCollapsed] = useState(() => localStorage.getItem("axiom-vertical-collapsed") === "1");
+
+  function handleToggleVerticalTabs() {
+    setVerticalTabs((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("axiom-vertical-tabs", next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  }
+
+  function handleToggleVerticalCollapse() {
+    setVerticalCollapsed((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("axiom-vertical-collapsed", next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  }
 
   const [toast, setToast] = useState<ToastData | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -844,6 +866,9 @@ function App() {
     handleFindClose,
     findOpen,
     handleToggleSplitView,
+    commandPaletteOpen,
+    toggleCommandPalette: () => setCommandPaletteOpen((v) => !v),
+    closeCommandPalette: () => setCommandPaletteOpen(false),
   });
   useEffect(() => {
     shortcutsRef.current = {
@@ -869,6 +894,9 @@ function App() {
       handleFindClose,
       findOpen,
       handleToggleSplitView,
+      commandPaletteOpen,
+      toggleCommandPalette: () => setCommandPaletteOpen((v) => !v),
+      closeCommandPalette: () => setCommandPaletteOpen(false),
     };
   });
 
@@ -895,7 +923,8 @@ function App() {
       }
       if (mod && event.shiftKey && key === "n") { event.preventDefault(); s.handleNewIncognitoWindow(); return; }
       if (mod && !event.shiftKey && key === "n") { event.preventDefault(); s.handleNewWindow(); return; }
-      if (mod && key === "p") { event.preventDefault(); s.handlePrint(); return; }
+      if (mod && event.shiftKey && key === "p") { event.preventDefault(); s.toggleCommandPalette(); return; }
+      if (mod && !event.shiftKey && key === "p") { event.preventDefault(); s.handlePrint(); return; }
       if (mod && key === "f") { event.preventDefault(); s.handleFindInPage(); return; }
       if (mod && event.key === "\\") { event.preventDefault(); s.handleToggleSplitView(); return; }
       if (mod && event.shiftKey && (key === "delete" || key === "backspace")) { event.preventDefault(); void s.handleClearBrowsingData(); return; }
@@ -929,6 +958,7 @@ function App() {
       if (event.altKey && event.key === "ArrowLeft") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.goBack(); return; }
       if (event.altKey && event.key === "ArrowRight") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.goForward(); return; }
       if (event.key === "Escape") {
+        if (s.commandPaletteOpen) { event.preventDefault(); s.closeCommandPalette(); return; }
         if (s.findOpen) { event.preventDefault(); s.handleFindClose(); return; }
         if (s.activeTab?.loading) webviewRefs.current.get(s.activeTabId)?.stop();
       }
@@ -984,6 +1014,8 @@ function App() {
           onClearBrowsingData={handleClearBrowsingData}
           onClearCompletedDownloads={clearCompletedDownloads}
           onOpenHomepage={handleOpenHomepage}
+          verticalTabs={verticalTabs}
+          onToggleVerticalTabs={handleToggleVerticalTabs}
         />
       );
     }
@@ -1172,6 +1204,8 @@ function App() {
         onDuplicateTab={duplicateTab}
         splitTabIds={splitTabIds}
         onSplitTab={handleSplitWithTab}
+        verticalTabs={verticalTabs}
+        onToggleVerticalTabs={handleToggleVerticalTabs}
       />
 
       <NavigationBar
@@ -1218,6 +1252,40 @@ function App() {
       </div>
 
       <div className="flex-1 flex min-h-0 relative">
+        {verticalTabs && (
+          <VerticalTabBar
+            tabs={tabs}
+            activeTabId={activeTabId}
+            collapsed={verticalCollapsed}
+            onToggleCollapse={handleToggleVerticalCollapse}
+            onSwitchToTopTabs={handleToggleVerticalTabs}
+            splitTabIds={splitTabIds}
+            onSelectTab={(id) => { selectTab(id); setAddressQuery(tabs.find((t) => t.id === id)?.url ?? ""); }}
+            onCloseTab={(e, id) => { e.stopPropagation(); closeTab(id); }}
+            onAddTab={() => addTab()}
+            draggedTabId={draggedTabId}
+            dragOverTabId={dragOverTabId}
+            onTabDragStart={(e, id) => { setDraggedTabId(id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(id)); }}
+            onTabDrop={(e, targetId) => {
+              e.preventDefault();
+              const sourceId = Number(e.dataTransfer.getData("text/plain"));
+              if (sourceId && sourceId !== targetId) {
+                setTabs((prev) => {
+                  const sourceIndex = prev.findIndex((t) => t.id === sourceId);
+                  const targetIndex = prev.findIndex((t) => t.id === targetId);
+                  const newTabs = [...prev];
+                  const [moved] = newTabs.splice(sourceIndex, 1);
+                  newTabs.splice(targetIndex, 0, moved);
+                  return newTabs;
+                });
+              }
+              setDraggedTabId(null);
+              setDragOverTabId(null);
+            }}
+            setDragOverTabId={setDragOverTabId}
+            setDraggedTabId={setDraggedTabId}
+          />
+        )}
         <div
           ref={splitContainerRef}
           className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden relative"
@@ -1381,6 +1449,8 @@ function App() {
               onClearBrowsingData={handleClearBrowsingData}
               onClearCompletedDownloads={clearCompletedDownloads}
               onOpenHomepage={handleOpenHomepage}
+              verticalTabs={verticalTabs}
+              onToggleVerticalTabs={handleToggleVerticalTabs}
             />
           )}
 
@@ -1585,6 +1655,35 @@ function App() {
           }}
         />
       </div>
+      <CommandPalette
+        isOpen={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        tabs={tabs}
+        activeTabId={activeTabId}
+        bookmarks={bookmarks}
+        history={historyEntries}
+        isDark={isDark}
+        isSplitView={Boolean(activeSplitPair)}
+        verticalTabs={verticalTabs}
+        onSelectTab={(id) => { selectTab(id); setAddressQuery(tabs.find((t) => t.id === id)?.url ?? ""); }}
+        onNavigate={(url) => navigateTo(url)}
+        onAction={(actionId: CommandActionId) => {
+          switch (actionId) {
+            case "new-tab": addTab(); break;
+            case "split-view": handleToggleSplitView(); break;
+            case "vertical-tabs": handleToggleVerticalTabs(); break;
+            case "toggle-theme": setThemeMode(isDark ? "light" : "dark"); break;
+            case "toggle-ai": setAiOpen((v) => !v); break;
+            case "bookmarks": openInternalPage("bookmarks"); break;
+            case "history": openInternalPage("history"); break;
+            case "downloads": openInternalPage("downloads"); break;
+            case "settings": openInternalPage("settings"); break;
+            case "find": handleFindInPage(); break;
+            case "zoom-reset": handleZoomReset(); break;
+            case "clear-data": void handleClearBrowsingData(); break;
+          }
+        }}
+      />
       <Toast toast={toast} />
     </div>
   );
