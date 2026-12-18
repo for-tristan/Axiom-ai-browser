@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { DragEvent as ReactDragEvent } from 'react';
 import type { Tab } from '../../types/browser';
+import { SiteFavicon } from '../common/SiteFavicon';
 
 interface TabBarProps {
   tabs: Tab[];
@@ -35,12 +36,6 @@ type ContextMenuItem =
   | { kind: 'separator' }
   | { kind: 'item'; label: string; hint?: string; disabled: boolean; action: () => void };
 
-/** Which Ctrl+<number> jumps to the tab at this position (8+ = Ctrl+9 for the last). */
-function tabShortcut(index: number, total: number): string {
-  const isLast = index === total - 1;
-  return index >= 8 || isLast ? 'Ctrl+9' : `Ctrl+${index + 1}`;
-}
-
 export const TabBar: React.FC<TabBarProps> = ({
   tabs,
   activeTabId,
@@ -63,7 +58,23 @@ export const TabBar: React.FC<TabBarProps> = ({
 }) => {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [highlighted, setHighlighted] = useState(0);
+  const [hoveredTab, setHoveredTab] = useState<{ tab: Tab; x: number; y: number } | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  function cancelHoverPreview() {
+    if (hoverTimerRef.current != null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setHoveredTab(null);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current != null) window.clearTimeout(hoverTimerRef.current);
+    };
+  }, []);
 
   const menuIndex = menu ? tabs.findIndex((tab) => tab.id === menu.id) : -1;
   const singleTab = tabs.length === 1;
@@ -182,7 +193,7 @@ export const TabBar: React.FC<TabBarProps> = ({
   return (
     <header className="chrome-drag w-full bg-surface border-b border-outline-subtle/70 px-gutter-md py-1 flex items-center justify-between gap-gutter-md select-none">
       <div className="flex items-center gap-gutter-xs min-w-0 flex-1" role="tablist" aria-label="Open browser tabs">
-        {tabs.map((tab, index) => {
+        {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           return (
             <div
@@ -191,15 +202,25 @@ export const TabBar: React.FC<TabBarProps> = ({
                 ${isActive ? "bg-surface-container border border-outline-subtle/90 text-on-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]" : "text-on-surface-variant hover:bg-surface-container-low/60 hover:text-on-surface border border-transparent"}
                 ${draggedTabId === tab.id ? "opacity-50" : ""}
                 ${dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-2 ring-outline-focus/60" : ""}`}
-              onClick={() => onSelectTab(tab.id)}
+              onClick={() => { cancelHoverPreview(); onSelectTab(tab.id); }}
+              onMouseEnter={(event) => {
+                if (tab.id === activeTabId || tab.closing || menu) return;
+                const rect = event.currentTarget.getBoundingClientRect();
+                if (hoverTimerRef.current != null) window.clearTimeout(hoverTimerRef.current);
+                hoverTimerRef.current = window.setTimeout(() => {
+                  setHoveredTab({ tab, x: rect.left, y: rect.bottom });
+                }, 320);
+              }}
+              onMouseLeave={cancelHoverPreview}
               onContextMenu={(event) => {
                 event.preventDefault();
+                cancelHoverPreview();
                 if (tab.closing) return;
                 setHighlighted(0);
                 setMenu({ id: tab.id, x: event.clientX, y: event.clientY });
               }}
               draggable
-              onDragStart={(event) => onTabDragStart(event, tab.id)}
+              onDragStart={(event) => { cancelHoverPreview(); onTabDragStart(event, tab.id); }}
               onDragOver={(event) => {
                 event.preventDefault();
                 setDragOverTabId(tab.id);
@@ -222,7 +243,6 @@ export const TabBar: React.FC<TabBarProps> = ({
               aria-selected={isActive}
               aria-haspopup="menu"
               tabIndex={0}
-              title={`${tab.title}\n${tabShortcut(index, tabs.length)}`}
             >
               {isActive && (
                 <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" aria-hidden="true" />
@@ -306,6 +326,40 @@ export const TabBar: React.FC<TabBarProps> = ({
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
         </button>
       </div>
+
+      {hoveredTab && !menu && (
+        <div
+          role="tooltip"
+          className="aether-menu-panel !w-64 fixed z-50 pointer-events-none rounded-xl p-2.5 flex items-start gap-2.5"
+          style={{
+            left: Math.max(8, Math.min(hoveredTab.x, window.innerWidth - 264)),
+            top: hoveredTab.y + 6,
+          }}
+        >
+          <span className="w-7 h-7 rounded-md bg-surface-container-low border border-outline-subtle flex items-center justify-center shrink-0">
+            {hoveredTab.tab.initialUrl || hoveredTab.tab.url ? (
+              <SiteFavicon
+                url={hoveredTab.tab.url || hoveredTab.tab.initialUrl || ""}
+                favicon={hoveredTab.tab.favicon}
+                className="w-4 h-4 rounded-sm object-contain"
+                iconClassName="text-[16px]"
+              />
+            ) : (
+              <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">
+                auto_awesome
+              </span>
+            )}
+          </span>
+          <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+            <span className="font-label text-label-sm text-on-surface line-clamp-2">
+              {hoveredTab.tab.title || "New Tab"}
+            </span>
+            <span className="font-body text-[11px] text-on-surface-variant truncate">
+              {hoveredTab.tab.url || "axiom://home"}
+            </span>
+          </span>
+        </div>
+      )}
 
       {menu && items.length > 0 && (
         <div
