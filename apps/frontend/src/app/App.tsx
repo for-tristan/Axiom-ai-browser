@@ -14,6 +14,7 @@ import { SettingsPage } from "../components/settings/SettingsPage";
 import { DownloadsPanel } from "../components/downloads/DownloadsPanel";
 import { PdfViewer } from "../components/pdf/PdfViewer";
 import { SiteFavicon } from "../components/common/SiteFavicon";
+import { Toast, type ToastData } from "../components/common/Toast";
 import { useTabs } from "../hooks/useTabs";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { useTheme } from "../hooks/useTheme";
@@ -195,6 +196,24 @@ function App() {
   const [findMatchCase, setFindMatchCase] = useState(false);
   const [findResult, setFindResult] = useState({ active: 0, total: 0 });
   const findInputRef = useRef<HTMLInputElement>(null);
+
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  function showToast(message: string, icon?: string) {
+    if (toastTimerRef.current != null) window.clearTimeout(toastTimerRef.current);
+    setToast({ id: Date.now(), message, icon });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 2000);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current != null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Per-tab zoom (display value: 100 = 100%). Kept per tab so switching tabs
   // and returning preserves the exact zoom level in both the webview and menu.
@@ -566,30 +585,46 @@ function App() {
     clearHistory();
     clearCompletedDownloads();
     try { await window.electronAPI?.clearBrowsingData?.(); } catch { /* soft-fail */ }
+    showToast("Browsing data cleared", "delete_sweep");
+  }
+
+  function handleToggleBookmark(title: string, url: string, favicon?: string) {
+    if (!url || !/^https?:\/\//i.test(url)) return;
+    const existed = isBookmarked(url);
+    toggleBookmark(title, url, favicon);
+    showToast(existed ? "Removed from bookmarks" : "Bookmarked", existed ? "bookmark_remove" : "bookmark_added");
   }
 
   // Zoom the active webview. setZoomFactor keeps the page zoom; zoomByTab
   // keeps the per-tab percentage synced with the menu and shortcuts. Clamped to 25–500%.
   function applyZoomDelta(delta: number | "reset") {
     const tabId = activeTabIdRef.current;
-    setZoomByTab((prev) => {
-      const current = prev[tabId] ?? 100;
-      const next = delta === "reset" ? 100 : Math.max(25, Math.min(500, current + delta));
-      webviewRefs.current.get(tabId)?.setZoomFactor?.(next / 100);
-      return { ...prev, [tabId]: next };
-    });
+    const current = zoomByTabRef.current[tabId] ?? 100;
+    const next = delta === "reset" ? 100 : Math.max(25, Math.min(500, current + delta));
+    webviewRefs.current.get(tabId)?.setZoomFactor?.(next / 100);
+    setZoomByTab((prev) => ({ ...prev, [tabId]: next }));
+    if (delta === "reset") {
+      showToast("Zoom reset to 100%", "center_focus_strong");
+    } else {
+      showToast(`Zoom ${next}%`, delta > 0 ? "zoom_in" : "zoom_out");
+    }
   }
   function handleZoomIn() { applyZoomDelta(10); }
   function handleZoomOut() { applyZoomDelta(-10); }
   function handleZoomReset() { applyZoomDelta("reset"); }
 
+  const applyZoomDeltaRef = useRef(applyZoomDelta);
+  useEffect(() => {
+    applyZoomDeltaRef.current = applyZoomDelta;
+  });
+
   useEffect(() => {
     const api = window.electronAPI;
     if (!api?.on) return;
     return api.on("webview-zoom", (action) => {
-      if (action === "in") applyZoomDelta(10);
-      else if (action === "out") applyZoomDelta(-10);
-      else if (action === "reset") applyZoomDelta("reset");
+      if (action === "in") applyZoomDeltaRef.current(10);
+      else if (action === "out") applyZoomDeltaRef.current(-10);
+      else if (action === "reset") applyZoomDeltaRef.current("reset");
     });
   }, []);
 
@@ -778,7 +813,7 @@ function App() {
     activeTab,
     activeTabId,
     openInternalPage,
-    toggleBookmark,
+    toggleBookmark: handleToggleBookmark,
     handleNewWindow,
     handleNewIncognitoWindow,
     handlePrint,
@@ -803,7 +838,7 @@ function App() {
       activeTab,
       activeTabId,
       openInternalPage,
-      toggleBookmark,
+      toggleBookmark: handleToggleBookmark,
       handleNewWindow,
       handleNewIncognitoWindow,
       handlePrint,
@@ -1129,7 +1164,7 @@ function App() {
         onAddressSearch={(text) => navigateTo(text ?? addressQuery)}
         setAddressQuery={setAddressQuery}
         setAiOpen={setAiOpen}
-        onToggleBookmark={() => toggleBookmark(activeTab?.title || activeTab?.url || '', activeTab?.url || '', activeTab?.favicon)}
+        onToggleBookmark={() => handleToggleBookmark(activeTab?.title || activeTab?.url || '', activeTab?.url || '', activeTab?.favicon)}
         onOpenBookmarks={() => openInternalPage("bookmarks")}
         onOpenHistory={() => openInternalPage("history")}
         onOpenSettings={() => openInternalPage("settings")}
@@ -1520,6 +1555,7 @@ function App() {
           }}
         />
       </div>
+      <Toast toast={toast} />
     </div>
   );
 }
