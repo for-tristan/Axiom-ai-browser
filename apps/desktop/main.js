@@ -71,6 +71,12 @@ function installMenu() {
           click: () => getTargetWindow()?.webContents.send('webview-zoom', 'out'),
         },
         { type: 'separator' },
+        {
+          label: 'Command Palette',
+          accelerator: 'CommandOrControl+Shift+P',
+          click: () => getTargetWindow()?.webContents.send('toggle-command-palette'),
+        },
+        { type: 'separator' },
         { role: 'togglefullscreen' },
       ],
     },

@@ -669,6 +669,14 @@ function App() {
     });
   }, []);
 
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api?.on) return;
+    return api.on("toggle-command-palette", () => {
+      setCommandPaletteOpen((v) => !v);
+    });
+  }, []);
+
   function handleToggleSplitView() {
     if (activeSplitPair) {
       setSplitPairs((prev) => prev.filter((p) => p !== activeSplitPair));
@@ -923,7 +931,7 @@ function App() {
       }
       if (mod && event.shiftKey && key === "n") { event.preventDefault(); s.handleNewIncognitoWindow(); return; }
       if (mod && !event.shiftKey && key === "n") { event.preventDefault(); s.handleNewWindow(); return; }
-      if (mod && event.shiftKey && key === "p") { event.preventDefault(); s.toggleCommandPalette(); return; }
+      if (mod && event.shiftKey && (key === "p" || event.code === "KeyP")) { event.preventDefault(); s.toggleCommandPalette(); return; }
       if (mod && !event.shiftKey && key === "p") { event.preventDefault(); s.handlePrint(); return; }
       if (mod && key === "f") { event.preventDefault(); s.handleFindInPage(); return; }
       if (mod && event.key === "\\") { event.preventDefault(); s.handleToggleSplitView(); return; }
@@ -1243,6 +1251,7 @@ function App() {
         zoomLevel={zoomLevel}
         onPrint={handlePrint}
         onFindInPage={handleFindInPage}
+        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         isSplitView={Boolean(activeSplitPair)}
         onToggleSplitView={handleToggleSplitView}
       />

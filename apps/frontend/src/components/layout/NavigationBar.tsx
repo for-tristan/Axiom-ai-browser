@@ -56,6 +56,7 @@ interface NavigationBarProps {
   zoomLevel?: number;
   onPrint?: () => void;
   onFindInPage?: () => void;
+  onOpenCommandPalette?: () => void;
   isSplitView?: boolean;
   onToggleSplitView?: () => void;
 }
@@ -95,6 +96,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   zoomLevel = 100,
   onPrint,
   onFindInPage,
+  onOpenCommandPalette,
   isSplitView = false,
   onToggleSplitView,
 }) => {
@@ -578,6 +580,12 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
 
               {/* Group 4: Page Actions */}
               <div className="px-gutter-xs flex flex-col gap-gutter-xs">
+                {onOpenCommandPalette && (
+                  <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenCommandPalette)}>
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">terminal</span>
+                    <span className="font-body text-body-sm">Command Palette</span>
+                  </button>
+                )}
                 <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onPrint?.())}>
                   <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">print</span>
                   <span className="font-body text-body-sm">Print</span>
