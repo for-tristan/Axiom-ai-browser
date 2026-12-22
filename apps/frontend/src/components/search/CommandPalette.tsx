@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Tab } from "../../types/browser";
+import type { Tab, Workspace } from "../../types/browser";
 import type { BookmarkEntry } from "../../hooks/useBookmarks";
 import type { HistoryEntry } from "../../hooks/useHistory";
 import { SiteFavicon } from "../common/SiteFavicon";
 
 export type CommandActionId =
   | "new-tab"
+  | "new-workspace"
   | "split-view"
   | "vertical-tabs"
   | "toggle-theme"
@@ -23,6 +24,9 @@ interface CommandPaletteProps {
   onClose: () => void;
   tabs: Tab[];
   activeTabId: number;
+  workspaces: Workspace[];
+  activeWorkspaceId: string;
+  onSelectWorkspace: (id: string) => void;
   bookmarks: BookmarkEntry[];
   history: HistoryEntry[];
   isDark: boolean;
@@ -42,6 +46,16 @@ type PaletteItem =
       subtitle: string;
       url: string;
       favicon?: string;
+      isActive: boolean;
+    }
+  | {
+      kind: "workspace";
+      id: string;
+      workspaceId: string;
+      title: string;
+      subtitle: string;
+      icon: string;
+      color: string;
       isActive: boolean;
     }
   | {
@@ -73,6 +87,9 @@ function CommandPaletteContent({
   onClose,
   tabs,
   activeTabId,
+  workspaces,
+  activeWorkspaceId,
+  onSelectWorkspace,
   bookmarks,
   history,
   isDark,
@@ -89,17 +106,36 @@ function CommandPaletteContent({
   const items = useMemo<PaletteItem[]>(() => {
     const q = query.trim().toLowerCase();
     const out: PaletteItem[] = [];
+    const wsNameById = new Map(workspaces.map((ws) => [ws.id, ws.name]));
+
+    for (const ws of workspaces) {
+      const hay = `${ws.name} workspace`.toLowerCase();
+      if (!q || hay.includes(q)) {
+        out.push({
+          kind: "workspace",
+          id: `ws-${ws.id}`,
+          workspaceId: ws.id,
+          title: ws.name,
+          subtitle: ws.id === activeWorkspaceId ? "Current workspace" : "Switch workspace",
+          icon: ws.icon,
+          color: ws.color,
+          isActive: ws.id === activeWorkspaceId,
+        });
+      }
+    }
 
     const openTabs = tabs.filter((t) => !t.closing);
     for (const t of openTabs) {
       const hay = `${t.title} ${t.url}`.toLowerCase();
       if (!q || hay.includes(q)) {
+        const wsName = t.workspaceId ? wsNameById.get(t.workspaceId) : undefined;
+        const baseSub = t.url ? hostOf(t.url) : "Axiom Home";
         out.push({
           kind: "tab",
           id: `tab-${t.id}`,
           tabId: t.id,
           title: t.title || "New Tab",
-          subtitle: t.url ? hostOf(t.url) : "Axiom Home",
+          subtitle: workspaces.length > 1 && wsName ? `${baseSub} · ${wsName}` : baseSub,
           url: t.url || "",
           favicon: t.favicon,
           isActive: t.id === activeTabId,
@@ -108,6 +144,14 @@ function CommandPaletteContent({
     }
 
     const actions: Array<Extract<PaletteItem, { kind: "action" }>> = [
+      {
+        kind: "action",
+        id: "act-new-ws",
+        actionId: "new-workspace",
+        title: "New Workspace",
+        subtitle: "Organize tabs in a new workspace",
+        icon: "create_new_folder",
+      },
       {
         kind: "action",
         id: "act-split",
@@ -248,7 +292,7 @@ function CommandPaletteContent({
     }
 
     return out;
-  }, [query, tabs, activeTabId, bookmarks, history, isDark, isSplitView, verticalTabs]);
+  }, [query, tabs, activeTabId, workspaces, activeWorkspaceId, bookmarks, history, isDark, isSplitView, verticalTabs]);
 
   const safeIndex = items.length === 0 ? -1 : Math.min(activeIndex, items.length - 1);
 
@@ -263,6 +307,8 @@ function CommandPaletteContent({
     onClose();
     if (item.kind === "tab") {
       onSelectTab(item.tabId);
+    } else if (item.kind === "workspace") {
+      onSelectWorkspace(item.workspaceId);
     } else if (item.kind === "action") {
       onAction(item.actionId);
     } else {
@@ -331,15 +377,19 @@ function CommandPaletteContent({
             items.map((item, idx) => {
               const selected = idx === safeIndex;
               const badge =
-                item.kind === "tab"
+                item.kind === "workspace"
                   ? item.isActive
-                    ? "Active tab"
-                    : "Switch tab"
-                  : item.kind === "action"
-                    ? "Command"
-                    : item.kind === "bookmark"
-                      ? "Bookmark"
-                      : "History";
+                    ? "Active"
+                    : "Workspace"
+                  : item.kind === "tab"
+                    ? item.isActive
+                      ? "Active tab"
+                      : "Switch tab"
+                    : item.kind === "action"
+                      ? "Command"
+                      : item.kind === "bookmark"
+                        ? "Bookmark"
+                        : "History";
 
               return (
                 <button
@@ -352,8 +402,15 @@ function CommandPaletteContent({
                     selected ? "aether-menu-item-highlighted" : "text-on-surface-variant"
                   }`}
                 >
-                  <span className="w-6 h-6 rounded-md bg-surface-container-low border border-outline-subtle/70 flex items-center justify-center shrink-0">
-                    {item.kind === "action" ? (
+                  <span
+                    className="w-6 h-6 rounded-md bg-surface-container-low border border-outline-subtle/70 flex items-center justify-center shrink-0"
+                    style={item.kind === "workspace" ? { backgroundColor: `${item.color}22`, color: item.color } : undefined}
+                  >
+                    {item.kind === "workspace" ? (
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        {item.icon}
+                      </span>
+                    ) : item.kind === "action" ? (
                       <span className="menu-item-icon material-symbols-outlined text-[16px]" aria-hidden="true">
                         {item.icon}
                       </span>

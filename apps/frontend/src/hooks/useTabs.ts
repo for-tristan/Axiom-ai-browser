@@ -5,13 +5,14 @@ const MAX_CLOSED_TABS = 10;
 /** Upper bound on restored tabs, so a corrupted session can't open hundreds of webviews. */
 const MAX_RESTORED_TABS = 30;
 const SESSION_KEY = 'axiom-tabs-session';
-const INITIAL_TABS: Tab[] = [{ id: 1, title: "New Tab", active: true, url: "" }];
 
 interface SessionTab {
   url: string;
   title: string;
   favicon?: string;
   active?: boolean;
+  workspaceId?: string;
+  pinned?: boolean;
 }
 
 /**
@@ -30,7 +31,7 @@ function loadPendingSession(): SessionTab[] {
     const session: SessionTab[] = [];
     for (const entry of saved.slice(0, MAX_RESTORED_TABS)) {
       if (!entry || typeof entry !== 'object') continue;
-      const { url, title, favicon, active } = entry as Partial<SessionTab>;
+      const { url, title, favicon, active, workspaceId, pinned } = entry as Partial<SessionTab>;
       if (typeof title !== 'string' || typeof url !== 'string') continue;
       if (!/^https?:\/\//i.test(url)) continue; // only real pages reopen
       session.push({
@@ -38,6 +39,8 @@ function loadPendingSession(): SessionTab[] {
         title: title.slice(0, 300),
         ...(typeof favicon === 'string' ? { favicon } : {}),
         ...(active === true ? { active: true } : {}),
+        ...(typeof workspaceId === 'string' ? { workspaceId } : {}),
+        ...(pinned === true ? { pinned: true } : {}),
       });
     }
     return session;
@@ -46,13 +49,21 @@ function loadPendingSession(): SessionTab[] {
   }
 }
 
-export function useTabs() {
-  const [tabs, setTabs] = useState<Tab[]>(INITIAL_TABS);
-  const activeTabIdRef = useRef(INITIAL_TABS[0].id);
-  const nextTabIdRef = useRef(INITIAL_TABS[0].id + 1);
+export function useTabs(activeWorkspaceId: string) {
+  const [tabs, setTabs] = useState<Tab[]>(() => [
+    { id: 1, title: "New Tab", active: true, url: "", workspaceId: activeWorkspaceId },
+  ]);
+  const activeTabIdRef = useRef(1);
+  const nextTabIdRef = useRef(2);
+  const activeWorkspaceIdRef = useRef(activeWorkspaceId);
+  const lastActiveTabByWorkspaceRef = useRef<Record<string, number>>({});
   const closedTabsRef = useRef<StoredTab[]>([]);
   // The previous run's tabs, held in memory until the user asks for them.
   const pendingSessionRef = useRef<SessionTab[]>(loadPendingSession());
+
+  useEffect(() => {
+    activeWorkspaceIdRef.current = activeWorkspaceId;
+  }, [activeWorkspaceId]);
 
   const activeTab = tabs.find(t => t.active);
 
@@ -62,7 +73,14 @@ export function useTabs() {
     try {
       const session: SessionTab[] = tabs
         .filter((tab) => !tab.closing)
-        .map((tab) => ({ url: tab.url, title: tab.title, favicon: tab.favicon, active: tab.active }));
+        .map((tab) => ({
+          url: tab.url,
+          title: tab.title,
+          favicon: tab.favicon,
+          active: tab.active,
+          workspaceId: tab.workspaceId,
+          pinned: tab.pinned,
+        }));
       if (session.length > 0) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
     } catch { /* storage unavailable: this session stays in memory only */ }
   }, [tabs]);
@@ -74,13 +92,15 @@ export function useTabs() {
     }
   }
 
-  function addTab(url = "", title?: string) {
+  function addTab(url = "", title?: string, workspaceIdOverride?: string) {
     const newId = nextTabIdRef.current++;
-    activeTabIdRef.current = newId;
+    const targetWs = workspaceIdOverride ?? activeWorkspaceIdRef.current;
+    const activate = targetWs === activeWorkspaceIdRef.current;
+    if (activate) activeTabIdRef.current = newId;
+
     // An axiom:// URL (e.g. "axiom://downloads") is an *internal* page, not a
     // web page to load. Detect it here so the new tab renders the React page
-    // component instead of a <webview> that tries to fetch the axiom:// URL
-    // (which has no OS handler and shows a blank "get an app" dialog).
+    // component instead of a <webview> that tries to fetch the axiom:// URL.
     const internalMatch = url.match(/^axiom:\/\/(settings|history|bookmarks|downloads)$/i);
     const internalPage = internalMatch
       ? (internalMatch[1].toLowerCase() as InternalPageId)
@@ -93,23 +113,21 @@ export function useTabs() {
       : undefined;
 
     setTabs((currentTabs) => [
-      ...currentTabs.map((tab) => ({ ...tab, active: false })),
+      ...currentTabs.map((tab) => (activate ? { ...tab, active: false } : tab)),
       {
         id: newId,
         title: title ?? internalTitle ?? (url ? hostnameOf(url) : "New Tab"),
-        active: true,
+        active: activate,
         url,
         initialUrl: internalPage ? undefined : url || undefined,
         internalPage,
+        workspaceId: targetWs,
       },
     ]);
     return newId;
   }
 
-  // Open a local PDF file in its own in-app tab (rendered by PdfViewer), not a
-  // separate OS window. Sets internalPage="pdf" + pdfPath; the address bar
-  // shows axiom://pdf. Reuses the active tab if it's blank/internal, else
-  // opens a new one — same UX as openInternalPage for the other internal pages.
+  // Open a local PDF file in its own in-app tab (rendered by PdfViewer).
   function openPdfTab(pdfPath: string, title?: string) {
     const newId = nextTabIdRef.current++;
     activeTabIdRef.current = newId;
@@ -124,32 +142,35 @@ export function useTabs() {
         initialUrl: undefined,
         internalPage: "pdf",
         pdfPath,
+        workspaceId: activeWorkspaceIdRef.current,
       },
     ]);
   }
 
   function closeTab(id: number) {
-    if (tabs.length === 1) return;
     const closedIndex = tabs.findIndex((tab) => tab.id === id);
     if (closedIndex < 0) return;
     const closingTab = tabs[closedIndex];
     // Don't re-close a tab that's already animating out.
     if (closingTab.closing) return;
 
+    const wsId = closingTab.workspaceId ?? activeWorkspaceIdRef.current;
+    const wsTabs = tabs.filter((tab) => (tab.workspaceId ?? activeWorkspaceIdRef.current) === wsId && !tab.closing);
+    if (wsTabs.length <= 1) return;
+
     if (closingTab.initialUrl) rememberClosed(closingTab);
 
     const closedTabWasActive = closingTab.active;
-    const remainingTabs = tabs.filter((tab) => tab.id !== id);
+    const wsClosedIndex = wsTabs.findIndex((tab) => tab.id === id);
+    const remainingWsTabs = wsTabs.filter((tab) => tab.id !== id);
 
     if (closedTabWasActive) {
-      const nextActiveIndex = Math.min(closedIndex, remainingTabs.length - 1);
-      const nextActiveTab = remainingTabs[nextActiveIndex];
+      const nextActiveIndex = Math.min(Math.max(0, wsClosedIndex), remainingWsTabs.length - 1);
+      const nextActiveTab = remainingWsTabs[nextActiveIndex];
       activeTabIdRef.current = nextActiveTab.id;
     }
 
     // Phase 1: mark the tab as closing so it plays the exit animation.
-    // Switch the active tab immediately if needed so the UI updates
-    // without waiting for the animation to finish.
     setTabs(tabs.map((tab) => {
       if (tab.id === id) return { ...tab, closing: true, active: false };
       if (closedTabWasActive) return { ...tab, active: tab.id === activeTabIdRef.current };
@@ -160,11 +181,22 @@ export function useTabs() {
     window.setTimeout(() => {
       setTabs((current) => {
         const filtered = current.filter((tab) => tab.id !== id);
-        // If we just removed the last tab, add a fresh New Tab.
-        if (filtered.length === 0) {
+        const remainingInWs = filtered.filter(
+          (tab) => (tab.workspaceId ?? activeWorkspaceIdRef.current) === wsId,
+        );
+        if (remainingInWs.length === 0) {
           const newId = nextTabIdRef.current++;
-          activeTabIdRef.current = newId;
-          return [{ id: newId, title: "New Tab", active: true, url: "" }];
+          if (wsId === activeWorkspaceIdRef.current) activeTabIdRef.current = newId;
+          return [
+            ...filtered,
+            {
+              id: newId,
+              title: "New Tab",
+              active: wsId === activeWorkspaceIdRef.current,
+              url: "",
+              workspaceId: wsId,
+            },
+          ];
         }
         return filtered;
       });
@@ -172,8 +204,7 @@ export function useTabs() {
   }
 
   // Shared by "close others" / "close tabs to the right": plays the same
-  // two-phase exit animation as closeTab. `anchorId` must not be in
-  // `targets`; it becomes active if the active tab is among the closed ones.
+  // two-phase exit animation as closeTab.
   function removeTabs(targets: Tab[], anchorId: number) {
     if (targets.length === 0) return;
     const ids = new Set(targets.map((tab) => tab.id));
@@ -197,19 +228,136 @@ export function useTabs() {
   function closeOthers(id: number) {
     const anchor = tabs.find((tab) => tab.id === id && !tab.closing);
     if (!anchor) return;
-    removeTabs(tabs.filter((tab) => tab.id !== id && !tab.closing), id);
+    const wsId = anchor.workspaceId ?? activeWorkspaceIdRef.current;
+    removeTabs(
+      tabs.filter(
+        (tab) =>
+          (tab.workspaceId ?? activeWorkspaceIdRef.current) === wsId &&
+          tab.id !== id &&
+          !tab.closing &&
+          !tab.pinned,
+      ),
+      id,
+    );
   }
 
   function closeTabsToRight(id: number) {
-    const index = tabs.findIndex((tab) => tab.id === id && !tab.closing);
-    if (index < 0) return;
-    removeTabs(tabs.filter((tab, i) => i > index && !tab.closing), id);
+    const anchor = tabs.find((tab) => tab.id === id && !tab.closing);
+    if (!anchor) return;
+    const wsId = anchor.workspaceId ?? activeWorkspaceIdRef.current;
+    const wsTabs = tabs.filter(
+      (tab) => (tab.workspaceId ?? activeWorkspaceIdRef.current) === wsId && !tab.closing,
+    );
+    const wsIndex = wsTabs.findIndex((tab) => tab.id === id);
+    if (wsIndex < 0) return;
+    removeTabs(wsTabs.filter((tab, i) => i > wsIndex && !tab.pinned), id);
   }
 
   function duplicateTab(id: number) {
     const tab = tabs.find((t) => t.id === id && !t.closing);
     if (!tab) return;
-    addTab(tab.url, tab.url ? tab.title : undefined);
+    addTab(tab.url, tab.url ? tab.title : undefined, tab.workspaceId);
+  }
+
+  function togglePinTab(id: number) {
+    setTabs((prev) =>
+      prev.map((tab) => (tab.id === id ? { ...tab, pinned: !tab.pinned } : tab)),
+    );
+  }
+
+  function moveTabToWorkspace(tabId: number, targetWorkspaceId: string) {
+    const target = tabs.find((t) => t.id === tabId && !t.closing);
+    if (!target) return;
+    const sourceWsId = target.workspaceId ?? activeWorkspaceIdRef.current;
+    if (sourceWsId === targetWorkspaceId) return;
+
+    const sourceRemaining = tabs.filter(
+      (t) =>
+        (t.workspaceId ?? activeWorkspaceIdRef.current) === sourceWsId &&
+        t.id !== tabId &&
+        !t.closing,
+    );
+
+    const movedWasActive = target.active;
+    let nextActiveId = activeTabIdRef.current;
+    let spawnNewTabInSource = false;
+
+    if (sourceRemaining.length === 0) {
+      spawnNewTabInSource = true;
+      if (movedWasActive) {
+        nextActiveId = nextTabIdRef.current++;
+        activeTabIdRef.current = nextActiveId;
+      }
+    } else if (movedWasActive) {
+      nextActiveId = sourceRemaining[0].id;
+      activeTabIdRef.current = nextActiveId;
+    }
+
+    setTabs((prev) => {
+      const updated = prev.map((t) => {
+        if (t.id === tabId) {
+          return { ...t, workspaceId: targetWorkspaceId, active: false };
+        }
+        if (movedWasActive) {
+          return { ...t, active: t.id === nextActiveId };
+        }
+        return t;
+      });
+      if (spawnNewTabInSource) {
+        const newId = movedWasActive ? nextActiveId : nextTabIdRef.current++;
+        updated.push({
+          id: newId,
+          title: "New Tab",
+          active: movedWasActive,
+          url: "",
+          workspaceId: sourceWsId,
+        });
+      }
+      return updated;
+    });
+  }
+
+  function switchWorkspace(targetWorkspaceId: string): number {
+    const currentWsId = activeWorkspaceIdRef.current;
+    lastActiveTabByWorkspaceRef.current[currentWsId] = activeTabIdRef.current;
+    activeWorkspaceIdRef.current = targetWorkspaceId;
+
+    const targetTabs = tabs.filter(
+      (t) => (t.workspaceId ?? currentWsId) === targetWorkspaceId && !t.closing,
+    );
+
+    if (targetTabs.length === 0) {
+      const newId = nextTabIdRef.current++;
+      activeTabIdRef.current = newId;
+      lastActiveTabByWorkspaceRef.current[targetWorkspaceId] = newId;
+      setTabs((prev) => [
+        ...prev.map((t) => ({ ...t, active: false })),
+        {
+          id: newId,
+          title: "New Tab",
+          active: true,
+          url: "",
+          workspaceId: targetWorkspaceId,
+        },
+      ]);
+      return newId;
+    }
+
+    const rememberedId = lastActiveTabByWorkspaceRef.current[targetWorkspaceId];
+    const nextTab =
+      targetTabs.find((t) => t.id === rememberedId) ?? targetTabs[0];
+    activeTabIdRef.current = nextTab.id;
+    lastActiveTabByWorkspaceRef.current[targetWorkspaceId] = nextTab.id;
+    setTabs((prev) => prev.map((t) => ({ ...t, active: t.id === nextTab.id })));
+    return nextTab.id;
+  }
+
+  function reassignWorkspaceTabs(deletedWorkspaceId: string, fallbackWorkspaceId: string) {
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.workspaceId === deletedWorkspaceId ? { ...t, workspaceId: fallbackWorkspaceId } : t,
+      ),
+    );
   }
 
   function selectTab(id: number) {
@@ -220,12 +368,9 @@ export function useTabs() {
   }
 
   function reopenClosedTab() {
-    // Fresh presses first reopen the tabs closed during this run.
     const entry = closedTabsRef.current.pop();
     if (entry) { addTab(entry.url, entry.title); return; }
 
-    // Nothing left in this run: bring back the whole previous session in
-    // one go (Chrome's Ctrl+Shift+T after a restart).
     const session = pendingSessionRef.current;
     if (session.length === 0) return;
     pendingSessionRef.current = [];
@@ -238,6 +383,8 @@ export function useTabs() {
         active: false,
         url: item.url,
         initialUrl: item.url,
+        workspaceId: item.workspaceId ?? activeWorkspaceIdRef.current,
+        ...(item.pinned ? { pinned: true } : {}),
         ...(item.favicon ? { favicon: item.favicon } : {}),
       };
     });
@@ -264,7 +411,11 @@ export function useTabs() {
     closeOthers,
     closeTabsToRight,
     duplicateTab,
-    activeTabId: activeTab?.id ?? tabs[0].id
+    togglePinTab,
+    moveTabToWorkspace,
+    switchWorkspace,
+    reassignWorkspaceTabs,
+    activeTabId: activeTab?.id ?? tabs[0]?.id ?? 1,
   };
 }
 

@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { DragEvent as ReactDragEvent } from 'react';
-import type { Tab } from '../../types/browser';
+import type { Tab, Workspace } from '../../types/browser';
 import { SiteFavicon } from '../common/SiteFavicon';
+import { WorkspaceSwitcher } from '../workspaces/WorkspaceSwitcher';
 
 interface TabBarProps {
   tabs: Tab[];
@@ -22,6 +23,15 @@ interface TabBarProps {
   onCloseOthers: (id: number) => void;
   onCloseTabsToRight: (id: number) => void;
   onDuplicateTab: (id: number) => void;
+  onTogglePinTab?: (id: number) => void;
+  onMoveTabToWorkspace?: (tabId: number, workspaceId: string) => void;
+  workspaces: Workspace[];
+  activeWorkspace: Workspace;
+  tabCountByWorkspace: Record<string, number>;
+  onSelectWorkspace: (id: string) => void;
+  onCreateWorkspace: () => void;
+  onEditWorkspace: (workspace: Workspace) => void;
+  onDeleteWorkspace: (workspace: Workspace) => void;
   splitTabIds?: Set<number>;
   onSplitTab?: (id: number) => void;
   verticalTabs?: boolean;
@@ -55,6 +65,15 @@ export const TabBar: React.FC<TabBarProps> = ({
   onCloseOthers,
   onCloseTabsToRight,
   onDuplicateTab,
+  onTogglePinTab,
+  onMoveTabToWorkspace,
+  workspaces,
+  activeWorkspace,
+  tabCountByWorkspace,
+  onSelectWorkspace,
+  onCreateWorkspace,
+  onEditWorkspace,
+  onDeleteWorkspace,
   splitTabIds,
   onSplitTab,
   verticalTabs = false,
@@ -128,6 +147,8 @@ export const TabBar: React.FC<TabBarProps> = ({
     };
   }, [menu]);
 
+  const menuTab = menu ? tabs.find((tab) => tab.id === menu.id) : undefined;
+  const otherWorkspaces = workspaces.filter((ws) => ws.id !== activeWorkspace.id);
   const items: ContextMenuItem[] = menu
     ? [
         {
@@ -136,6 +157,14 @@ export const TabBar: React.FC<TabBarProps> = ({
           disabled: false,
           action: () => onDuplicateTab(menu.id),
         },
+        ...(onTogglePinTab
+          ? [{
+              kind: 'item' as const,
+              label: menuTab?.pinned ? 'Unpin tab' : 'Pin tab',
+              disabled: false,
+              action: () => onTogglePinTab(menu.id),
+            }]
+          : []),
         ...(onSplitTab
           ? [{
               kind: 'item' as const,
@@ -143,6 +172,17 @@ export const TabBar: React.FC<TabBarProps> = ({
               disabled: false,
               action: () => { closeMenu(); onSplitTab(menu.id); },
             }]
+          : []),
+        ...(onMoveTabToWorkspace && otherWorkspaces.length > 0
+          ? [
+              { kind: 'separator' as const },
+              ...otherWorkspaces.map((ws) => ({
+                kind: 'item' as const,
+                label: `Move to ${ws.name}`,
+                disabled: false,
+                action: () => onMoveTabToWorkspace(menu.id, ws.id),
+              })),
+            ]
           : []),
         { kind: 'separator' },
         {
@@ -213,12 +253,22 @@ export const TabBar: React.FC<TabBarProps> = ({
         </div>
       ) : (
       <div className="flex items-center gap-gutter-xs min-w-0 flex-1" role="tablist" aria-label="Open browser tabs">
+        <WorkspaceSwitcher
+          workspaces={workspaces}
+          activeWorkspace={activeWorkspace}
+          tabCountByWorkspace={tabCountByWorkspace}
+          onSelectWorkspace={onSelectWorkspace}
+          onCreateWorkspace={onCreateWorkspace}
+          onEditWorkspace={onEditWorkspace}
+          onDeleteWorkspace={onDeleteWorkspace}
+        />
+        <span className="w-px h-4 bg-outline-subtle/70 mx-1 shrink-0" aria-hidden="true" />
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           return (
             <div
               key={tab.id}
-              className={`${tab.closing ? "tab-exit" : "tab-enter"} group relative flex items-center gap-gutter-sm px-2.5 py-1 h-[28px] rounded-md min-w-0 max-w-xs cursor-pointer transition-colors duration-hover-shift
+              className={`${tab.closing ? "tab-exit" : "tab-enter"} group relative flex items-center gap-gutter-sm px-2.5 py-1 h-[28px] rounded-md min-w-0 ${tab.pinned ? "max-w-[140px] shrink-0" : "max-w-xs"} cursor-pointer transition-colors duration-hover-shift
                 ${isActive ? "bg-surface-container border border-outline-subtle/90 text-on-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]" : "text-on-surface-variant hover:bg-surface-container-low/60 hover:text-on-surface border border-transparent"}
                 ${draggedTabId === tab.id ? "opacity-50" : ""}
                 ${dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-2 ring-outline-focus/60" : ""}`}
@@ -296,6 +346,11 @@ export const TabBar: React.FC<TabBarProps> = ({
                 </span>
               )}
               <span className="font-label text-label-sm truncate">{tab.title}</span>
+              {tab.pinned && (
+                <span className="material-symbols-outlined text-[12px] text-on-surface-variant shrink-0" title="Pinned" aria-hidden="true">
+                  keep
+                </span>
+              )}
               {splitTabIds?.has(tab.id) && (
                 <span
                   className="material-symbols-outlined text-[12px] text-primary shrink-0"

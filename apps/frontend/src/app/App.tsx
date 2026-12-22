@@ -17,14 +17,16 @@ import { DownloadsPanel } from "../components/downloads/DownloadsPanel";
 import { PdfViewer } from "../components/pdf/PdfViewer";
 import { SiteFavicon } from "../components/common/SiteFavicon";
 import { Toast, type ToastData } from "../components/common/Toast";
+import { WorkspaceModal } from "../components/workspaces/WorkspaceModal";
 import { useTabs } from "../hooks/useTabs";
+import { useWorkspaces } from "../hooks/useWorkspaces";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { useTheme } from "../hooks/useTheme";
 import { useHistory } from "../hooks/useHistory";
 import { useBookmarks } from "../hooks/useBookmarks";
 import { useDownloads } from "../hooks/useDownloads";
 import { useSearchEngine, buildSearchUrl } from "../hooks/useSearchEngine";
-import type { InternalPageId, Tab } from "../types/browser";
+import type { InternalPageId, Tab, Workspace } from "../types/browser";
 import {
   parseShortcutMessage, WEBVIEW_SHORTCUTS_SCRIPT,
 } from "../features/webviewShortcuts";
@@ -137,7 +139,108 @@ type FoundInPageEvent = Event & {
 };
 
 function App() {
-  const { tabs, setTabs, activeTab, addTab, openPdfTab, closeTab, selectTab, reopenClosedTab, updateTab, activeTabId, closeOthers, closeTabsToRight, duplicateTab } = useTabs();
+  const {
+    workspaces,
+    activeWorkspaceId,
+    activeWorkspace,
+    setActiveWorkspaceId,
+    createWorkspace,
+    updateWorkspace,
+    deleteWorkspace,
+  } = useWorkspaces();
+
+  const {
+    tabs,
+    setTabs,
+    activeTab,
+    addTab,
+    openPdfTab,
+    closeTab,
+    selectTab,
+    reopenClosedTab,
+    updateTab,
+    activeTabId,
+    closeOthers,
+    closeTabsToRight,
+    duplicateTab,
+    togglePinTab,
+    moveTabToWorkspace,
+    switchWorkspace,
+    reassignWorkspaceTabs,
+  } = useTabs(activeWorkspaceId);
+
+  const [workspaceModal, setWorkspaceModal] = useState<{
+    open: boolean;
+    mode: "create" | "edit";
+    target?: Workspace;
+  }>({ open: false, mode: "create" });
+
+  const workspaceTabs = useMemo(() => {
+    const inWs = tabs.filter((t) => (t.workspaceId ?? activeWorkspaceId) === activeWorkspaceId);
+    const pinned = inWs.filter((t) => t.pinned);
+    const regular = inWs.filter((t) => !t.pinned);
+    return [...pinned, ...regular];
+  }, [tabs, activeWorkspaceId]);
+
+  const tabCountByWorkspace = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const t of tabs) {
+      if (t.closing) continue;
+      const wsId = t.workspaceId ?? activeWorkspaceId;
+      counts[wsId] = (counts[wsId] ?? 0) + 1;
+    }
+    return counts;
+  }, [tabs, activeWorkspaceId]);
+
+  function handleSwitchWorkspace(id: string) {
+    if (id === activeWorkspaceId) return;
+    const ws = workspaces.find((w) => w.id === id);
+    if (!ws) return;
+    setActiveWorkspaceId(id);
+    const nextTabId = switchWorkspace(id);
+    const nextTab = tabs.find((t) => t.id === nextTabId);
+    setAddressQuery(nextTab?.url ?? "");
+    showToast(`Switched to ${ws.name}`, ws.icon);
+  }
+
+  function handleCreateWorkspaceSubmit(data: { name: string; icon: string; color: string }) {
+    const created = createWorkspace(data.name, data.icon, data.color);
+    setWorkspaceModal({ open: false, mode: "create" });
+    setActiveWorkspaceId(created.id);
+    switchWorkspace(created.id);
+    setAddressQuery("");
+    showToast(`Created "${created.name}" workspace`, created.icon);
+  }
+
+  function handleEditWorkspaceSubmit(data: { name: string; icon: string; color: string }) {
+    if (!workspaceModal.target) return;
+    updateWorkspace(workspaceModal.target.id, data);
+    setWorkspaceModal({ open: false, mode: "create" });
+    showToast(`Updated "${data.name}" workspace`, data.icon);
+  }
+
+  function handleDeleteWorkspace(ws: Workspace) {
+    const fallbackId = deleteWorkspace(ws.id);
+    if (!fallbackId) return;
+    reassignWorkspaceTabs(ws.id, fallbackId);
+    if (ws.id === activeWorkspaceId) {
+      const nextTabId = switchWorkspace(fallbackId);
+      const nextTab = tabs.find((t) => t.id === nextTabId);
+      setAddressQuery(nextTab?.url ?? "");
+    }
+    showToast(`Deleted "${ws.name}" workspace`, "delete");
+  }
+
+  function handleSelectTabFromPalette(tabId: number) {
+    const target = tabs.find((t) => t.id === tabId);
+    if (!target) return;
+    const wsId = target.workspaceId ?? activeWorkspaceId;
+    if (wsId !== activeWorkspaceId) {
+      setActiveWorkspaceId(wsId);
+    }
+    selectTab(tabId);
+    setAddressQuery(target.url ?? "");
+  }
   const { shortcuts, addShortcut, removeShortcut } = useShortcuts();
   const {
     setThemeMode,
@@ -1180,7 +1283,7 @@ function App() {
       onDragOver={handleDragOver}
     >
       <TabBar
-        tabs={tabs}
+        tabs={workspaceTabs}
         activeTabId={activeTabId}
         draggedTabId={draggedTabId}
         dragOverTabId={dragOverTabId}
@@ -1210,6 +1313,19 @@ function App() {
         onCloseOthers={closeOthers}
         onCloseTabsToRight={closeTabsToRight}
         onDuplicateTab={duplicateTab}
+        onTogglePinTab={togglePinTab}
+        onMoveTabToWorkspace={(tabId, wsId) => {
+          moveTabToWorkspace(tabId, wsId);
+          const ws = workspaces.find((w) => w.id === wsId);
+          if (ws) showToast(`Moved tab to ${ws.name}`, ws.icon);
+        }}
+        workspaces={workspaces}
+        activeWorkspace={activeWorkspace}
+        tabCountByWorkspace={tabCountByWorkspace}
+        onSelectWorkspace={handleSwitchWorkspace}
+        onCreateWorkspace={() => setWorkspaceModal({ open: true, mode: "create" })}
+        onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
+        onDeleteWorkspace={handleDeleteWorkspace}
         splitTabIds={splitTabIds}
         onSplitTab={handleSplitWithTab}
         verticalTabs={verticalTabs}
@@ -1263,12 +1379,19 @@ function App() {
       <div className="flex-1 flex min-h-0 relative">
         {verticalTabs && (
           <VerticalTabBar
-            tabs={tabs}
+            tabs={workspaceTabs}
             activeTabId={activeTabId}
             collapsed={verticalCollapsed}
             onToggleCollapse={handleToggleVerticalCollapse}
             onSwitchToTopTabs={handleToggleVerticalTabs}
             splitTabIds={splitTabIds}
+            workspaces={workspaces}
+            activeWorkspace={activeWorkspace}
+            tabCountByWorkspace={tabCountByWorkspace}
+            onSelectWorkspace={handleSwitchWorkspace}
+            onCreateWorkspace={() => setWorkspaceModal({ open: true, mode: "create" })}
+            onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
+            onDeleteWorkspace={handleDeleteWorkspace}
             onSelectTab={(id) => { selectTab(id); setAddressQuery(tabs.find((t) => t.id === id)?.url ?? ""); }}
             onCloseTab={(e, id) => { e.stopPropagation(); closeTab(id); }}
             onAddTab={() => addTab()}
@@ -1428,7 +1551,7 @@ function App() {
                 </div>
                 {!rightTab ? (
                   <SplitPanePicker
-                    tabs={tabs}
+                    tabs={workspaceTabs}
                     leftTabId={leftTab.id}
                     shortcuts={shortcuts}
                     onPickTab={handlePickSplitTab}
@@ -1518,6 +1641,16 @@ function App() {
                 {/* Greeting + signature AI search bar */}
                 <div className="w-full flex flex-col items-center gap-gutter-lg">
                   <header className="flex flex-col items-center text-center gap-gutter-xs">
+                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container-low/80 border border-outline-subtle/70 mb-1">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: activeWorkspace.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="font-label text-[11px] text-on-surface-variant">
+                        {activeWorkspace.name} · {workspaceTabs.length} {workspaceTabs.length === 1 ? "tab" : "tabs"}
+                      </span>
+                    </div>
                     <h1 className="font-display text-display-lg-mobile md:text-display-lg text-on-surface text-balance">{greeting}.</h1>
                     <p className="font-body text-body-lg text-on-surface-variant/85 text-pretty">What would you like to explore today?</p>
                   </header>
@@ -1669,16 +1802,20 @@ function App() {
         onClose={() => setCommandPaletteOpen(false)}
         tabs={tabs}
         activeTabId={activeTabId}
+        workspaces={workspaces}
+        activeWorkspaceId={activeWorkspaceId}
+        onSelectWorkspace={handleSwitchWorkspace}
         bookmarks={bookmarks}
         history={historyEntries}
         isDark={isDark}
         isSplitView={Boolean(activeSplitPair)}
         verticalTabs={verticalTabs}
-        onSelectTab={(id) => { selectTab(id); setAddressQuery(tabs.find((t) => t.id === id)?.url ?? ""); }}
+        onSelectTab={handleSelectTabFromPalette}
         onNavigate={(url) => navigateTo(url)}
         onAction={(actionId: CommandActionId) => {
           switch (actionId) {
             case "new-tab": addTab(); break;
+            case "new-workspace": setWorkspaceModal({ open: true, mode: "create" }); break;
             case "split-view": handleToggleSplitView(); break;
             case "vertical-tabs": handleToggleVerticalTabs(); break;
             case "toggle-theme": setThemeMode(isDark ? "light" : "dark"); break;
@@ -1692,6 +1829,13 @@ function App() {
             case "clear-data": void handleClearBrowsingData(); break;
           }
         }}
+      />
+      <WorkspaceModal
+        isOpen={workspaceModal.open}
+        mode={workspaceModal.mode}
+        initialWorkspace={workspaceModal.target}
+        onClose={() => setWorkspaceModal({ open: false, mode: "create" })}
+        onSubmit={workspaceModal.mode === "edit" ? handleEditWorkspaceSubmit : handleCreateWorkspaceSubmit}
       />
       <Toast toast={toast} />
     </div>

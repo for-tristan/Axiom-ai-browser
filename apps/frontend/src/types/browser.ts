@@ -10,6 +10,14 @@ export interface Shortcut {
 /** Internal browser pages rendered in place of a webview (axiom://...). */
 export type InternalPageId = "settings" | "history" | "bookmarks" | "downloads" | "pdf";
 
+export interface Workspace {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  createdAt: number;
+}
+
 export interface Tab {
   id: number;
   title: string;
@@ -23,6 +31,10 @@ export interface Tab {
   error?: string;
   /** Set by closeTab() to trigger the exit animation before removal. */
   closing?: boolean;
+  /** Workspace this tab belongs to. */
+  workspaceId?: string;
+  /** Pinned tabs stay compact at the start of the workspace tab strip. */
+  pinned?: boolean;
   /** Absolute local path of a PDF opened in-app (only when internalPage === "pdf").
       The PDF is rendered by the in-app PdfViewer (via a file:// webview) and its
       text is extracted for the AI exactly like a normal web page. */

@@ -1,6 +1,7 @@
 import type { DragEvent as ReactDragEvent, MouseEvent } from "react";
-import type { Tab } from "../../types/browser";
+import type { Tab, Workspace } from "../../types/browser";
 import { SiteFavicon } from "../common/SiteFavicon";
+import { WorkspaceSwitcher } from "../workspaces/WorkspaceSwitcher";
 
 interface VerticalTabBarProps {
   tabs: Tab[];
@@ -9,6 +10,13 @@ interface VerticalTabBarProps {
   onToggleCollapse: () => void;
   onSwitchToTopTabs: () => void;
   splitTabIds?: Set<number>;
+  workspaces: Workspace[];
+  activeWorkspace: Workspace;
+  tabCountByWorkspace: Record<string, number>;
+  onSelectWorkspace: (id: string) => void;
+  onCreateWorkspace: () => void;
+  onEditWorkspace: (workspace: Workspace) => void;
+  onDeleteWorkspace: (workspace: Workspace) => void;
   onSelectTab: (id: number) => void;
   onCloseTab: (event: MouseEvent, id: number) => void;
   onAddTab: () => void;
@@ -27,6 +35,13 @@ export function VerticalTabBar({
   onToggleCollapse,
   onSwitchToTopTabs,
   splitTabIds,
+  workspaces,
+  activeWorkspace,
+  tabCountByWorkspace,
+  onSelectWorkspace,
+  onCreateWorkspace,
+  onEditWorkspace,
+  onDeleteWorkspace,
   onSelectTab,
   onCloseTab,
   onAddTab,
@@ -38,15 +53,42 @@ export function VerticalTabBar({
   setDraggedTabId,
 }: VerticalTabBarProps) {
   const singleTab = tabs.length === 1;
+  const pinnedTabs = tabs.filter((t) => t.pinned);
+  const regularTabs = tabs.filter((t) => !t.pinned);
+
+  function renderTabIcon(tab: Tab) {
+    if (tab.loading) {
+      return (
+        <span className="material-symbols-outlined text-[15px] text-primary shrink-0 is-spinning" aria-hidden="true">
+          progress_activity
+        </span>
+      );
+    }
+    if (tab.initialUrl || tab.url) {
+      return (
+        <SiteFavicon
+          url={tab.url || tab.initialUrl || ""}
+          favicon={tab.favicon}
+          className="w-4 h-4 rounded-sm shrink-0 object-contain"
+          iconClassName="text-[15px]"
+        />
+      );
+    }
+    return (
+      <span className="material-symbols-outlined text-primary text-[15px] shrink-0" aria-hidden="true">
+        auto_awesome
+      </span>
+    );
+  }
 
   return (
     <aside
       aria-label="Vertical tabs"
       className={`shrink-0 bg-surface-container-low border-r border-outline-subtle/70 flex flex-col select-none transition-[width] duration-150 ${
-        collapsed ? "w-[54px]" : "w-[220px]"
+        collapsed ? "w-[54px]" : "w-[228px]"
       }`}
     >
-      <div className="flex items-center justify-between gap-1 px-2 py-2 border-b border-outline-subtle/60">
+      <div className={`flex items-center ${collapsed ? "flex-col gap-1.5 py-2" : "justify-between gap-1 px-2 py-2"} border-b border-outline-subtle/60`}>
         <button
           type="button"
           onClick={onToggleCollapse}
@@ -59,26 +101,65 @@ export function VerticalTabBar({
           </span>
         </button>
 
+        <WorkspaceSwitcher
+          workspaces={workspaces}
+          activeWorkspace={activeWorkspace}
+          tabCountByWorkspace={tabCountByWorkspace}
+          compact={collapsed}
+          onSelectWorkspace={onSelectWorkspace}
+          onCreateWorkspace={onCreateWorkspace}
+          onEditWorkspace={onEditWorkspace}
+          onDeleteWorkspace={onDeleteWorkspace}
+        />
+
         {!collapsed && (
-          <>
-            <span className="font-label text-label-sm text-on-surface-variant flex-1 truncate px-1">
-              Tabs
-            </span>
-            <button
-              type="button"
-              onClick={onSwitchToTopTabs}
-              title="Switch to top tabs"
-              aria-label="Switch to top tabs"
-              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors shrink-0"
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">tab</span>
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={onSwitchToTopTabs}
+            title="Switch to top tabs"
+            aria-label="Switch to top tabs"
+            className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors shrink-0"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">tab</span>
+          </button>
         )}
       </div>
 
       <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-1" role="tablist" aria-label="Open browser tabs">
-        {tabs.map((tab) => {
+        {pinnedTabs.length > 0 && (
+          <>
+            <div className={collapsed ? "flex flex-col gap-1" : "grid grid-cols-2 gap-1"}>
+              {pinnedTabs.map((tab) => {
+                const isActive = tab.id === activeTabId;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    title={tab.title}
+                    onClick={() => onSelectTab(tab.id)}
+                    className={`flex items-center ${
+                      collapsed ? "justify-center px-0 py-1.5" : "gap-1.5 px-2 py-1.5"
+                    } rounded-md border transition-colors min-w-0 ${
+                      isActive
+                        ? "bg-surface-container border-outline-subtle/90 text-on-surface"
+                        : "bg-surface-container/40 border-outline-subtle/40 text-on-surface-variant hover:bg-surface-container/70 hover:text-on-surface"
+                    }`}
+                  >
+                    {renderTabIcon(tab)}
+                    {!collapsed && (
+                      <span className="font-label text-[11px] truncate">{tab.title}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="h-px bg-outline-subtle/50 my-1" />
+          </>
+        )}
+
+        {regularTabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           return (
             <div
@@ -118,22 +199,7 @@ export function VerticalTabBar({
                 dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-2 ring-outline-focus/60" : ""
               }`}
             >
-              {tab.loading ? (
-                <span className="material-symbols-outlined text-[15px] text-primary shrink-0 is-spinning" aria-hidden="true">
-                  progress_activity
-                </span>
-              ) : tab.initialUrl || tab.url ? (
-                <SiteFavicon
-                  url={tab.url || tab.initialUrl || ""}
-                  favicon={tab.favicon}
-                  className="w-4 h-4 rounded-sm shrink-0 object-contain"
-                  iconClassName="text-[15px]"
-                />
-              ) : (
-                <span className="material-symbols-outlined text-primary text-[15px] shrink-0" aria-hidden="true">
-                  auto_awesome
-                </span>
-              )}
+              {renderTabIcon(tab)}
 
               {!collapsed && (
                 <>
@@ -161,7 +227,7 @@ export function VerticalTabBar({
         })}
       </div>
 
-      <div className="p-1.5 border-t border-outline-subtle/60">
+      <div className="p-1.5 border-t border-outline-subtle/60 flex flex-col gap-1">
         <button
           type="button"
           onClick={onAddTab}
@@ -174,6 +240,49 @@ export function VerticalTabBar({
           <span className="material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">add</span>
           {!collapsed && <span>New Tab</span>}
         </button>
+
+        {!collapsed && (
+          <div className="flex items-center gap-1 pt-1 border-t border-outline-subtle/40 overflow-x-auto">
+            {workspaces.map((ws) => {
+              const isActive = ws.id === activeWorkspace.id;
+              return (
+                <button
+                  key={ws.id}
+                  type="button"
+                  onClick={() => onSelectWorkspace(ws.id)}
+                  title={ws.name}
+                  aria-label={`Switch to ${ws.name} workspace`}
+                  className={`relative w-7 h-7 rounded-md inline-flex items-center justify-center shrink-0 transition-colors ${
+                    isActive
+                      ? "bg-surface-container-high text-on-surface"
+                      : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                  }`}
+                  style={isActive ? { color: ws.color } : undefined}
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    {ws.icon}
+                  </span>
+                  {isActive && (
+                    <span
+                      className="absolute bottom-0.5 w-1 h-1 rounded-full"
+                      style={{ backgroundColor: ws.color }}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={onCreateWorkspace}
+              title="New workspace"
+              aria-label="New workspace"
+              className="w-7 h-7 rounded-md inline-flex items-center justify-center shrink-0 text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors ml-auto"
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">add</span>
+            </button>
+          </div>
+        )}
       </div>
     </aside>
   );
