@@ -19,7 +19,13 @@ interface AIChatProps {
   activeUrl?: string;
   activeTitle?: string;
   isSplitView?: boolean;
+  workspaceId?: string;
+  workspaceName?: string;
+  workspaceColor?: string;
+  workspaceIcon?: string;
+  workspaceWebTabCount?: number;
   getPageContent?: () => Promise<string>;
+  getWorkspaceContent?: () => Promise<string>;
   pendingPrompt?: { id: number; text: string } | null;
   onPendingPromptConsumed?: () => void;
 }
@@ -48,7 +54,13 @@ export function AIChat({
   activeUrl,
   activeTitle,
   isSplitView = false,
+  workspaceId = "default",
+  workspaceName,
+  workspaceColor,
+  workspaceIcon,
+  workspaceWebTabCount = 0,
   getPageContent,
+  getWorkspaceContent,
   pendingPrompt,
   onPendingPromptConsumed,
 }: AIChatProps) {
@@ -57,10 +69,19 @@ export function AIChat({
 
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
-  // The Chat tab and the PDF tab each keep their own message thread so a
-  // conversation about the PDF doesn't pollute the general chat (and vice
-  // versa). `messages` is the Chat thread; `pdfMessages` is the PDF thread.
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Keep a separate chat thread per workspace so switching between Work and
+  // Research preserves each conversation cleanly.
+  const [messagesByWorkspace, setMessagesByWorkspace] = useState<Record<string, ChatMessage[]>>({});
+  const messages = messagesByWorkspace[workspaceId] ?? [];
+  const setMessagesForWorkspace = (
+    targetWsId: string,
+    updater: (prev: ChatMessage[]) => ChatMessage[],
+  ) => {
+    setMessagesByWorkspace((prev) => ({
+      ...prev,
+      [targetWsId]: updater(prev[targetWsId] ?? []),
+    }));
+  };
   const [pdfMessages, setPdfMessages] = useState<ChatMessage[]>([]);
   const [sidebarWidth, setSidebarWidth] = useState(360);
   const [chatMode, setChatMode] = useState<"web" | "ai">("ai");
@@ -432,9 +453,15 @@ export function AIChat({
     }
   };
 
-  const handleSendMessage = async (textToSend?: string) => {
+  const handleSendMessage = async (
+    textToSend?: string,
+    options?: { useWorkspaceContext?: boolean },
+  ) => {
     const text = (textToSend ?? input).trim();
     if (!text || isTyping || pdfUploading) return;
+
+    const targetWsId = workspaceId;
+    const useWorkspaceContext = Boolean(options?.useWorkspaceContext && getWorkspaceContent);
 
     const userMsg: ChatMessage = {
       id: `usr-${Date.now()}`,
@@ -443,22 +470,29 @@ export function AIChat({
       time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     };
 
-    // The PDF tab has its own message thread, independent of the Chat tab,
-    // so a PDF conversation doesn't mix into the general chat. The active
-    // thread is whichever panel the user is on. We deliberately do NOT
-    // setActivePanel("chat") here anymore — that used to yank the user
-    // back to the Chat tab the moment they asked a question in PDF mode.
-    const isPdfMode = activePanel === "pdf" && !!pdfDocId;
-    const setThread = isPdfMode ? setPdfMessages : setMessages;
+    const isPdfMode = !useWorkspaceContext && activePanel === "pdf" && !!pdfDocId;
+    const setThread = isPdfMode
+      ? setPdfMessages
+      : (updater: (prev: ChatMessage[]) => ChatMessage[]) =>
+          setMessagesForWorkspace(targetWsId, updater);
 
     setThread((prev) => [...prev, userMsg]);
     setInput("");
     setIsTyping(true);
 
     let pageContent: string | null = null;
-    const isPageMode = !!(activeUrl && getPageContent);
+    const isPageMode = useWorkspaceContext || !!(activeUrl && getPageContent);
 
-    if (isPageMode) {
+    if (useWorkspaceContext && getWorkspaceContent) {
+      try {
+        const raw = await getWorkspaceContent();
+        if (raw && raw.trim().length > 50) {
+          pageContent = raw.length > 15000 ? raw.substring(0, 15000) : raw;
+        }
+      } catch {
+        pageContent = null;
+      }
+    } else if (isPageMode && getPageContent) {
       try {
         const raw = await getPageContent();
         if (raw && raw.trim().length > 50) {
@@ -493,8 +527,10 @@ export function AIChat({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               question: text,
-              page_url: activeUrl || null,
-              page_title: activeTitle || (pdfFileName ? `PDF: ${pdfFileName}` : null),
+              page_url: useWorkspaceContext ? null : activeUrl || null,
+              page_title: useWorkspaceContext
+                ? `${workspaceName || "Active"} Workspace (${workspaceWebTabCount} tabs)`
+                : activeTitle || (pdfFileName ? `PDF: ${pdfFileName}` : null),
               page_content: pageContent,
               mode: isPageMode ? "page" : chatMode,
             }),
@@ -623,7 +659,7 @@ export function AIChat({
                   className="ai-ctrl-btn"
                   title="Clear chat"
                   type="button"
-                  onClick={() => setMessages([])}
+                  onClick={() => setMessagesForWorkspace(workspaceId, () => [])}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">restart_alt</span>
                 </button>
@@ -984,6 +1020,27 @@ export function AIChat({
               </div>
             ) : messages.length === 0 ? (
               <div className="ai-welcome-box ai-welcome-center">
+                {workspaceName && (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-subtle/70 mb-2">
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: workspaceColor || "var(--c-primary)" }}
+                      aria-hidden="true"
+                    />
+                    {workspaceIcon && (
+                      <span
+                        className="material-symbols-outlined text-[13px] shrink-0"
+                        style={{ color: workspaceColor || undefined }}
+                        aria-hidden="true"
+                      >
+                        {workspaceIcon}
+                      </span>
+                    )}
+                    <span className="font-label text-[11px] text-on-surface-variant">
+                      {workspaceName}
+                    </span>
+                  </div>
+                )}
                 <h3>How can I help?</h3>
                 <p>
                   {isSplitView
@@ -1077,6 +1134,36 @@ export function AIChat({
                       >
                         <span className="material-symbols-outlined" aria-hidden="true">edit_note</span>
                         <span>Help me draft something</span>
+                      </button>
+                    </>
+                  )}
+                  {workspaceWebTabCount >= 2 && getWorkspaceContent && (
+                    <>
+                      <button
+                        type="button"
+                        className="ai-suggestion-chip"
+                        onClick={() =>
+                          void handleSendMessage(
+                            "Summarize all open tabs in this workspace concisely, grouping key themes and takeaways.",
+                            { useWorkspaceContext: true },
+                          )
+                        }
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">workspaces</span>
+                        <span>Summarize {workspaceName || "workspace"} ({workspaceWebTabCount} tabs)</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ai-suggestion-chip"
+                        onClick={() =>
+                          void handleSendMessage(
+                            "Compare and contrast the main points across the open tabs in this workspace.",
+                            { useWorkspaceContext: true },
+                          )
+                        }
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">compare</span>
+                        <span>Compare workspace tabs</span>
                       </button>
                     </>
                   )}

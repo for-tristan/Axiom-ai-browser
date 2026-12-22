@@ -235,7 +235,19 @@ export const TabBar: React.FC<TabBarProps> = ({
     "w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift";
 
   return (
-    <header className="chrome-drag w-full bg-surface border-b border-outline-subtle/70 px-gutter-md py-1 flex items-center justify-between gap-gutter-md select-none">
+    <header
+      className="chrome-drag relative w-full bg-surface border-b border-outline-subtle/70 px-gutter-md py-1 flex items-center justify-between gap-gutter-md select-none transition-colors duration-300"
+      style={{
+        backgroundImage: `linear-gradient(90deg, ${activeWorkspace.color}14 0%, transparent 34%)`,
+      }}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] transition-all duration-300"
+        style={{
+          background: `linear-gradient(90deg, ${activeWorkspace.color}cc, ${activeWorkspace.color}33 45%, transparent 80%)`,
+        }}
+      />
       {verticalTabs ? (
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <span className="font-label text-label-sm text-on-surface-variant px-1">Axiom</span>
@@ -257,10 +269,12 @@ export const TabBar: React.FC<TabBarProps> = ({
           workspaces={workspaces}
           activeWorkspace={activeWorkspace}
           tabCountByWorkspace={tabCountByWorkspace}
+          inlineStrip
           onSelectWorkspace={onSelectWorkspace}
           onCreateWorkspace={onCreateWorkspace}
           onEditWorkspace={onEditWorkspace}
           onDeleteWorkspace={onDeleteWorkspace}
+          onDropTabToWorkspace={onMoveTabToWorkspace}
         />
         <span className="w-px h-4 bg-outline-subtle/70 mx-1 shrink-0" aria-hidden="true" />
         {tabs.map((tab) => {
@@ -315,7 +329,11 @@ export const TabBar: React.FC<TabBarProps> = ({
               tabIndex={0}
             >
               {isActive && (
-                <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" aria-hidden="true" />
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-200"
+                  style={{ backgroundColor: activeWorkspace.color }}
+                  aria-hidden="true"
+                />
               )}
               {tab.loading ? (
                 <span className="material-symbols-outlined text-[15px] text-primary shrink-0 is-spinning" aria-hidden="true">

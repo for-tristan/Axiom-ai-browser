@@ -6,11 +6,13 @@ interface WorkspaceSwitcherProps {
   activeWorkspace: Workspace;
   tabCountByWorkspace: Record<string, number>;
   compact?: boolean;
+  inlineStrip?: boolean;
   align?: "left" | "right";
   onSelectWorkspace: (id: string) => void;
   onCreateWorkspace: () => void;
   onEditWorkspace: (workspace: Workspace) => void;
   onDeleteWorkspace: (workspace: Workspace) => void;
+  onDropTabToWorkspace?: (tabId: number, workspaceId: string) => void;
 }
 
 export function WorkspaceSwitcher({
@@ -18,13 +20,16 @@ export function WorkspaceSwitcher({
   activeWorkspace,
   tabCountByWorkspace,
   compact = false,
+  inlineStrip = false,
   align = "left",
   onSelectWorkspace,
   onCreateWorkspace,
   onEditWorkspace,
   onDeleteWorkspace,
+  onDropTabToWorkspace,
 }: WorkspaceSwitcherProps) {
   const [open, setOpen] = useState(false);
+  const [dragOverWsId, setDragOverWsId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -50,9 +55,10 @@ export function WorkspaceSwitcher({
   }, [open]);
 
   const canDelete = workspaces.length > 1;
+  const otherWorkspaces = workspaces.filter((ws) => ws.id !== activeWorkspace.id);
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={containerRef} className="relative shrink-0 flex items-center gap-1">
       {compact ? (
         <button
           type="button"
@@ -92,6 +98,63 @@ export function WorkspaceSwitcher({
             expand_more
           </span>
         </button>
+      )}
+
+      {inlineStrip && !compact && (
+        <div className="flex items-center gap-0.5" aria-label="Quick switch workspace">
+          {otherWorkspaces.map((ws) => {
+            const count = tabCountByWorkspace[ws.id] ?? 0;
+            const isDragOver = dragOverWsId === ws.id;
+            return (
+              <button
+                key={ws.id}
+                type="button"
+                title={`${ws.name} (${count} ${count === 1 ? "tab" : "tabs"})`}
+                aria-label={`Switch to ${ws.name} workspace`}
+                onClick={() => onSelectWorkspace(ws.id)}
+                onDragOver={(e) => {
+                  if (!onDropTabToWorkspace) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dragOverWsId !== ws.id) setDragOverWsId(ws.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverWsId === ws.id) setDragOverWsId(null);
+                }}
+                onDrop={(e) => {
+                  if (!onDropTabToWorkspace) return;
+                  e.preventDefault();
+                  setDragOverWsId(null);
+                  const sourceId = Number(e.dataTransfer.getData("text/plain"));
+                  if (sourceId) onDropTabToWorkspace(sourceId, ws.id);
+                }}
+                className={`w-[26px] h-[26px] rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all ${
+                  isDragOver ? "scale-105 bg-surface-container text-on-surface" : ""
+                }`}
+                style={
+                  isDragOver
+                    ? { boxShadow: `0 0 0 2px ${ws.color}`, color: ws.color }
+                    : undefined
+                }
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  {ws.icon}
+                </span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={onCreateWorkspace}
+            title="New workspace"
+            aria-label="New workspace"
+            className="w-[24px] h-[24px] rounded-md inline-flex items-center justify-center text-on-surface-variant/80 hover:text-on-surface hover:bg-surface-container transition-colors"
+          >
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              add
+            </span>
+          </button>
+        </div>
       )}
 
       {open && (

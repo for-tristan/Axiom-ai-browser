@@ -241,6 +241,68 @@ function App() {
     selectTab(tabId);
     setAddressQuery(target.url ?? "");
   }
+
+  const workspaceWebTabs = useMemo(
+    () => workspaceTabs.filter((t) => !t.closing && Boolean(t.initialUrl && !t.internalPage)),
+    [workspaceTabs],
+  );
+
+  async function extractWorkspaceContent(): Promise<string> {
+    const targets = workspaceWebTabs.slice(0, 5);
+    if (targets.length === 0) return "";
+    const parts = await Promise.all(
+      targets.map(async (tab, i) => {
+        const raw = await extractSingleTabContent(tab);
+        const snippet = (raw || "").trim().slice(0, 3000);
+        return `=== TAB ${i + 1}: ${tab.title || "Untitled"} (${tab.url || tab.initialUrl || ""}) ===\n${snippet || "(No text extracted)"}`;
+      }),
+    );
+    return parts.join("\n\n").slice(0, 15000);
+  }
+
+  // Silent workspace keyboard shortcuts: Alt+1..9 and Ctrl+Alt+Left/Right.
+  // Uses event.code for Digit1..Digit9 so shortcuts work in Arabic & English layouts.
+  const workspaceShortcutRef = useRef({
+    workspaces,
+    activeWorkspaceId,
+    handleSwitchWorkspace,
+  });
+  useEffect(() => {
+    workspaceShortcutRef.current = {
+      workspaces,
+      activeWorkspaceId,
+      handleSwitchWorkspace,
+    };
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const { workspaces: wsList, activeWorkspaceId: currentId, handleSwitchWorkspace: switchWs } =
+        workspaceShortcutRef.current;
+      if (wsList.length <= 1) return;
+
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        const m = event.code.match(/^Digit([1-9])$/);
+        if (m) {
+          const idx = Number(m[1]) - 1;
+          const target = wsList[idx];
+          if (target) {
+            event.preventDefault();
+            switchWs(target.id);
+          }
+        }
+      } else if (event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey) {
+        if (event.code === "ArrowRight" || event.code === "ArrowLeft") {
+          event.preventDefault();
+          const currentIdx = Math.max(0, wsList.findIndex((w) => w.id === currentId));
+          const delta = event.code === "ArrowRight" ? 1 : -1;
+          const nextIdx = (currentIdx + delta + wsList.length) % wsList.length;
+          switchWs(wsList[nextIdx].id);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const { shortcuts, addShortcut, removeShortcut } = useShortcuts();
   const {
     setThemeMode,
@@ -1392,6 +1454,11 @@ function App() {
             onCreateWorkspace={() => setWorkspaceModal({ open: true, mode: "create" })}
             onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
             onDeleteWorkspace={handleDeleteWorkspace}
+            onDropTabToWorkspace={(tabId, wsId) => {
+              moveTabToWorkspace(tabId, wsId);
+              const ws = workspaces.find((w) => w.id === wsId);
+              if (ws) showToast(`Moved tab to ${ws.name}`, ws.icon);
+            }}
             onSelectTab={(id) => { selectTab(id); setAddressQuery(tabs.find((t) => t.id === id)?.url ?? ""); }}
             onCloseTab={(e, id) => { e.stopPropagation(); closeTab(id); }}
             onAddTab={() => addTab()}
@@ -1636,7 +1703,12 @@ function App() {
           )}
 
           {!activeTab?.initialUrl && !activeTab?.internalPage && (
-            <main className="canvas-ambient flex-1 min-w-0 flex flex-col items-center px-gutter-xl py-section-sm overflow-y-auto">
+            <main
+              className="canvas-ambient flex-1 min-w-0 flex flex-col items-center px-gutter-xl py-section-sm overflow-y-auto transition-all duration-300"
+              style={{
+                backgroundImage: `radial-gradient(640px 260px at 50% 0%, ${activeWorkspace.color}14, transparent 70%)`,
+              }}
+            >
               <div className="w-full max-w-3xl flex flex-col gap-section-sm my-auto">
                 {/* Greeting + signature AI search bar */}
                 <div className="w-full flex flex-col items-center gap-gutter-lg">
@@ -1780,6 +1852,12 @@ function App() {
               : activeTab?.title
           }
           isSplitView={Boolean(activeSplitPair && leftTab && rightTab)}
+          workspaceId={activeWorkspaceId}
+          workspaceName={activeWorkspace.name}
+          workspaceColor={activeWorkspace.color}
+          workspaceIcon={activeWorkspace.icon}
+          workspaceWebTabCount={workspaceWebTabs.length}
+          getWorkspaceContent={extractWorkspaceContent}
           pendingPrompt={pendingAiPrompt}
           onPendingPromptConsumed={() => setPendingAiPrompt(null)}
           getPageContent={async () => {

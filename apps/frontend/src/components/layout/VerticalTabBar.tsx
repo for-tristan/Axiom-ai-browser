@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { DragEvent as ReactDragEvent, MouseEvent } from "react";
 import type { Tab, Workspace } from "../../types/browser";
 import { SiteFavicon } from "../common/SiteFavicon";
@@ -17,6 +18,7 @@ interface VerticalTabBarProps {
   onCreateWorkspace: () => void;
   onEditWorkspace: (workspace: Workspace) => void;
   onDeleteWorkspace: (workspace: Workspace) => void;
+  onDropTabToWorkspace?: (tabId: number, workspaceId: string) => void;
   onSelectTab: (id: number) => void;
   onCloseTab: (event: MouseEvent, id: number) => void;
   onAddTab: () => void;
@@ -42,6 +44,7 @@ export function VerticalTabBar({
   onCreateWorkspace,
   onEditWorkspace,
   onDeleteWorkspace,
+  onDropTabToWorkspace,
   onSelectTab,
   onCloseTab,
   onAddTab,
@@ -52,6 +55,7 @@ export function VerticalTabBar({
   setDragOverTabId,
   setDraggedTabId,
 }: VerticalTabBarProps) {
+  const [dragOverWsId, setDragOverWsId] = useState<string | null>(null);
   const singleTab = tabs.length === 1;
   const pinnedTabs = tabs.filter((t) => t.pinned);
   const regularTabs = tabs.filter((t) => !t.pinned);
@@ -84,10 +88,18 @@ export function VerticalTabBar({
   return (
     <aside
       aria-label="Vertical tabs"
-      className={`shrink-0 bg-surface-container-low border-r border-outline-subtle/70 flex flex-col select-none transition-[width] duration-150 ${
+      className={`relative shrink-0 bg-surface-container-low border-r border-outline-subtle/70 flex flex-col select-none transition-[width] duration-150 ${
         collapsed ? "w-[54px]" : "w-[228px]"
       }`}
+      style={{
+        backgroundImage: `linear-gradient(180deg, ${activeWorkspace.color}14 0%, transparent 120px)`,
+      }}
     >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 bottom-0 left-0 w-[2px] opacity-80 transition-colors duration-300"
+        style={{ backgroundColor: activeWorkspace.color }}
+      />
       <div className={`flex items-center ${collapsed ? "flex-col gap-1.5 py-2" : "justify-between gap-1 px-2 py-2"} border-b border-outline-subtle/60`}>
         <button
           type="button"
@@ -245,19 +257,44 @@ export function VerticalTabBar({
           <div className="flex items-center gap-1 pt-1 border-t border-outline-subtle/40 overflow-x-auto">
             {workspaces.map((ws) => {
               const isActive = ws.id === activeWorkspace.id;
+              const isDragOver = !isActive && dragOverWsId === ws.id;
               return (
                 <button
                   key={ws.id}
                   type="button"
                   onClick={() => onSelectWorkspace(ws.id)}
+                  onDragOver={(e) => {
+                    if (isActive || !onDropTabToWorkspace) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (dragOverWsId !== ws.id) setDragOverWsId(ws.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverWsId === ws.id) setDragOverWsId(null);
+                  }}
+                  onDrop={(e) => {
+                    if (isActive || !onDropTabToWorkspace) return;
+                    e.preventDefault();
+                    setDragOverWsId(null);
+                    const sourceId = Number(e.dataTransfer.getData("text/plain"));
+                    if (sourceId) onDropTabToWorkspace(sourceId, ws.id);
+                  }}
                   title={ws.name}
                   aria-label={`Switch to ${ws.name} workspace`}
-                  className={`relative w-7 h-7 rounded-md inline-flex items-center justify-center shrink-0 transition-colors ${
+                  className={`relative w-7 h-7 rounded-md inline-flex items-center justify-center shrink-0 transition-all ${
                     isActive
                       ? "bg-surface-container-high text-on-surface"
-                      : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                      : isDragOver
+                        ? "scale-105 bg-surface-container text-on-surface"
+                        : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
                   }`}
-                  style={isActive ? { color: ws.color } : undefined}
+                  style={
+                    isActive
+                      ? { color: ws.color }
+                      : isDragOver
+                        ? { boxShadow: `0 0 0 2px ${ws.color}`, color: ws.color }
+                        : undefined
+                  }
                 >
                   <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                     {ws.icon}
