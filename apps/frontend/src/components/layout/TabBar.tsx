@@ -424,14 +424,12 @@ export const TabBar: React.FC<TabBarProps> = ({
                   className="w-4 h-4 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors shrink-0"
                 >
                   {tab.muted ? (
-                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                       volume_off
                     </span>
                   ) : (
-                    <span className="audio-wave" aria-hidden="true">
-                      <span className="audio-wave-bar" />
-                      <span className="audio-wave-bar" />
-                      <span className="audio-wave-bar" />
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      volume_up
                     </span>
                   )}
                 </button>

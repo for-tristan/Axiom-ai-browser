@@ -539,7 +539,10 @@ app.whenReady().then(() => {
         pageURL: params.pageURL || '',
       })
     })
-    contents.on('audio-state-changed', (_e, audible) => {
+    contents.on('audio-state-changed', (event) => {
+      const audible = typeof event?.audible === 'boolean'
+        ? event.audible
+        : contents.isCurrentlyAudible()
       sendToRenderer('webview-audio-state', {
         webContentsId: contents.id,
         audible: Boolean(audible),

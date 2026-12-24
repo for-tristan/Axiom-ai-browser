@@ -176,6 +176,15 @@ function safeSetAudioMuted(wv: ElectronWebviewElement | undefined, muted: boolea
   }
 }
 
+function safeIsCurrentlyAudible(wv: ElectronWebviewElement | undefined): boolean {
+  if (!wv?.isCurrentlyAudible) return false;
+  try {
+    return Boolean(wv.isCurrentlyAudible());
+  } catch {
+    return false;
+  }
+}
+
 type FaviconEvent = Event & { favicons?: string[] };
 type PageTitleEvent = Event & { title: string };
 type LoadFailureEvent = Event & {
@@ -902,8 +911,21 @@ function App() {
         addHistoryEntry(element.getTitle() || fallbackTitle, url);
       };
 
-      element.addEventListener("did-navigate", updateNavigation);
+      element.addEventListener("did-navigate", (event) => {
+        if (!isParkedAtHome()) updateTab(id, { audible: false });
+        updateNavigation(event);
+      });
       element.addEventListener("did-navigate-in-page", updateNavigation);
+      element.addEventListener("media-started-playing", () => {
+        if (isParkedAtHome()) return;
+        updateTab(id, { audible: true });
+      });
+      element.addEventListener("media-paused", () => {
+        if (isParkedAtHome()) return;
+        window.setTimeout(() => {
+          updateTab(id, { audible: safeIsCurrentlyAudible(element) });
+        }, 150);
+      });
       element.addEventListener("page-title-updated", (event) => {
         const e = event as PageTitleEvent;
         const newTitle = e.title.trim() || fallbackTitle;
