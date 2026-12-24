@@ -1954,11 +1954,12 @@ function App() {
       />
       </div>
 
-      <div className={`h-[1.5px] w-full bg-transparent overflow-hidden relative transition-opacity duration-focus-glow ${activeTab?.loading ? "opacity-100" : "opacity-0"}`}>
-        {activeTab?.loading && <div className="loading-sweep-bar h-full w-2/5" />}
-      </div>
-
       <div className="flex-1 flex min-h-0 relative">
+        <div
+          className={`pointer-events-none absolute top-0 left-0 right-0 z-40 h-[1.5px] bg-transparent overflow-hidden transition-opacity duration-focus-glow ${activeTab?.loading ? "opacity-100" : "opacity-0"}`}
+        >
+          {activeTab?.loading && <div className="loading-sweep-bar h-full w-2/5" />}
+        </div>
         {verticalTabs && zenMode && (
           <div
             aria-hidden="true"
