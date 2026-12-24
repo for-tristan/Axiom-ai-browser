@@ -109,6 +109,48 @@ function hostnameOf(url: string): string {
   }
 }
 
+function safeCanGoBack(wv: ElectronWebviewElement | undefined): boolean {
+  if (!wv?.canGoBack) return false;
+  try {
+    return wv.canGoBack();
+  } catch {
+    return false;
+  }
+}
+
+function safeCanGoForward(wv: ElectronWebviewElement | undefined): boolean {
+  if (!wv?.canGoForward) return false;
+  try {
+    return wv.canGoForward();
+  } catch {
+    return false;
+  }
+}
+
+function safeStopFindInPage(wv: ElectronWebviewElement | undefined) {
+  try {
+    wv?.stopFindInPage?.("clearSelection");
+  } catch {
+    // Ignore if webview is not yet dom-ready
+  }
+}
+
+function safeReloadWebview(wv: ElectronWebviewElement | undefined) {
+  try {
+    wv?.reload?.();
+  } catch {
+    // Ignore if webview is not yet dom-ready
+  }
+}
+
+function safeStopWebview(wv: ElectronWebviewElement | undefined) {
+  try {
+    wv?.stop?.();
+  } catch {
+    // Ignore if webview is not yet dom-ready
+  }
+}
+
 type FaviconEvent = Event & { favicons?: string[] };
 type PageTitleEvent = Event & { title: string };
 type LoadFailureEvent = Event & {
@@ -529,7 +571,7 @@ function App() {
   // Keep Back/Forward buttons synced when switching active tab or split pane.
   useEffect(() => {
     const wv = webviewRefs.current.get(activeTabId);
-    setCanGoForward(wv?.canGoForward?.() ?? false);
+    setCanGoForward(safeCanGoForward(wv));
   }, [activeTabId, activeTab?.initialUrl, activeTab?.internalPage]);
 
   const isActiveTabOnHome = !activeTab || (!activeTab.initialUrl && !activeTab.internalPage);
@@ -607,7 +649,7 @@ function App() {
       });
       element.addEventListener("did-stop-loading", () => {
         if (activeTabIdRef.current === id && !isParkedAtHome()) {
-          setCanGoForward(element.canGoForward());
+          setCanGoForward(safeCanGoForward(element));
         }
         if (isParkedAtHome()) return;
         updateTab(id, { loading: false });
@@ -644,7 +686,7 @@ function App() {
         }
         if (activeTabIdRef.current === id) {
           setAddressQuery(url);
-          setCanGoForward(element.canGoForward());
+          setCanGoForward(safeCanGoForward(element));
         }
         updateTab(id, { url, error: undefined });
         addHistoryEntry(element.getTitle() || fallbackTitle, url);
@@ -709,7 +751,7 @@ function App() {
           element.setZoomFactor?.(savedZoom / 100);
         }
         if (activeTabIdRef.current === id && !isParkedAtHome()) {
-          setCanGoForward(element.canGoForward());
+          setCanGoForward(safeCanGoForward(element));
         }
       });
 
@@ -887,9 +929,13 @@ function App() {
     if (!activeTab) return;
     if (!activeTab.initialUrl && !activeTab.internalPage) return;
     const wv = webviewRefs.current.get(activeTab.id);
-    if (activeTab.initialUrl && !activeTab.internalPage && wv?.canGoBack?.()) {
-      wv.goBack();
-      return;
+    if (activeTab.initialUrl && !activeTab.internalPage && safeCanGoBack(wv)) {
+      try {
+        wv!.goBack();
+        return;
+      } catch {
+        // Fall through to Homepage if webview is not ready
+      }
     }
     transitionTabToHome(activeTab);
   }
@@ -913,12 +959,16 @@ function App() {
       });
       setAddressQuery(fwd.url);
       const wv = webviewRefs.current.get(activeTab.id);
-      setCanGoForward(wv?.canGoForward?.() ?? false);
+      setCanGoForward(safeCanGoForward(wv));
       return;
     }
     const wv = webviewRefs.current.get(activeTab.id);
-    if (activeTab.initialUrl && !activeTab.internalPage && wv?.canGoForward?.()) {
-      wv.goForward();
+    if (activeTab.initialUrl && !activeTab.internalPage && safeCanGoForward(wv)) {
+      try {
+        wv!.goForward();
+      } catch {
+        // Ignore if webview is not yet dom-ready
+      }
     }
   }
 
@@ -1119,7 +1169,7 @@ function App() {
   function handleFindClose() {
     setFindOpen(false);
     setFindResult({ active: 0, total: 0 });
-    webviewRefs.current.get(activeTabIdRef.current)?.stopFindInPage?.("clearSelection");
+    safeStopFindInPage(webviewRefs.current.get(activeTabIdRef.current));
   }
 
   function handleFindNext(forward: boolean) {
@@ -1136,7 +1186,7 @@ function App() {
     const wv = webviewRefs.current.get(activeTabId);
     if (!wv) return;
     if (!findQuery.trim()) {
-      wv.stopFindInPage?.("clearSelection");
+      safeStopFindInPage(wv);
       queueMicrotask(() => setFindResult({ active: 0, total: 0 }));
       return;
     }
@@ -1150,7 +1200,7 @@ function App() {
   const prevFindTabIdRef = useRef(activeTabId);
   useEffect(() => {
     if (prevFindTabIdRef.current !== activeTabId) {
-      webviewRefs.current.get(prevFindTabIdRef.current)?.stopFindInPage?.("clearSelection");
+      safeStopFindInPage(webviewRefs.current.get(prevFindTabIdRef.current));
       prevFindTabIdRef.current = activeTabId;
       setFindOpen(false);
       setFindResult({ active: 0, total: 0 });
@@ -1279,7 +1329,7 @@ function App() {
       if ((mod && key === "r") || event.key === "F5") {
         event.preventDefault();
         if (s.activeTab?.initialUrl && !s.activeTab.internalPage) {
-          webviewRefs.current.get(s.activeTabId)?.reload();
+          safeReloadWebview(webviewRefs.current.get(s.activeTabId));
         }
         return;
       }
@@ -1303,7 +1353,7 @@ function App() {
       if (event.key === "Escape") {
         if (s.commandPaletteOpen) { event.preventDefault(); s.closeCommandPalette(); return; }
         if (s.findOpen) { event.preventDefault(); s.handleFindClose(); return; }
-        if (s.activeTab?.loading) webviewRefs.current.get(s.activeTabId)?.stop();
+        if (s.activeTab?.loading) safeStopWebview(webviewRefs.current.get(s.activeTabId));
       }
     };
 
@@ -1593,10 +1643,10 @@ function App() {
         onForward={handleGoForward}
         onReload={() => {
           if (activeTab?.initialUrl && !activeTab.internalPage) {
-            webviewRefs.current.get(activeTabId)?.reload();
+            safeReloadWebview(webviewRefs.current.get(activeTabId));
           }
         }}
-        onStop={() => webviewRefs.current.get(activeTabId)?.stop()}
+        onStop={() => safeStopWebview(webviewRefs.current.get(activeTabId))}
         onHome={handleGoHome}
         isOnHome={isActiveTabOnHome}
         onAddressSearch={(text) => navigateTo(text ?? addressQuery)}
