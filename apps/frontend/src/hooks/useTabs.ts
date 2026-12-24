@@ -53,7 +53,7 @@ function loadPendingSession(): SessionTab[] {
 
 export function useTabs(activeWorkspaceId: string) {
   const [tabs, setTabs] = useState<Tab[]>(() => [
-    { id: 1, title: "New Tab", active: true, url: "", workspaceId: activeWorkspaceId },
+    { id: 1, title: "New Tab", active: true, url: "", workspaceId: activeWorkspaceId, lastActiveAt: Date.now() },
   ]);
   const activeTabIdRef = useRef(1);
   const nextTabIdRef = useRef(2);
@@ -126,6 +126,7 @@ export function useTabs(activeWorkspaceId: string) {
         mountedWebviewUrl: internalPage ? undefined : url || undefined,
         internalPage,
         workspaceId: targetWs,
+        lastActiveAt: Date.now(),
       },
     ]);
     return newId;
@@ -393,8 +394,56 @@ export function useTabs(activeWorkspaceId: string) {
 
   function selectTab(id: number) {
     activeTabIdRef.current = id;
+    const now = Date.now();
     setTabs((currentTabs) =>
-      currentTabs.map((tab) => ({ ...tab, active: tab.id === id })),
+      currentTabs.map((tab) =>
+        tab.id === id
+          ? { ...tab, active: true, sleeping: false, lastActiveAt: now }
+          : { ...tab, active: false },
+      ),
+    );
+  }
+
+  function toggleMuteTab(id: number): boolean {
+    let nextMuted = false;
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.id !== id) return tab;
+        nextMuted = !tab.muted;
+        return { ...tab, muted: nextMuted };
+      }),
+    );
+    return nextMuted;
+  }
+
+  function sleepTab(id: number) {
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (
+          tab.id !== id ||
+          tab.active ||
+          tab.pinned ||
+          !tab.initialUrl ||
+          tab.internalPage
+        ) {
+          return tab;
+        }
+        return { ...tab, sleeping: true, loading: false, audible: false };
+      }),
+    );
+  }
+
+  function wakeTab(id: number) {
+    setTabs((prev) =>
+      prev.map((tab) =>
+        tab.id === id ? { ...tab, sleeping: false, lastActiveAt: Date.now() } : tab,
+      ),
+    );
+  }
+
+  function setTabThumbnail(id: number, thumbnail: string) {
+    setTabs((prev) =>
+      prev.map((tab) => (tab.id === id ? { ...tab, thumbnail } : tab)),
     );
   }
 
@@ -445,6 +494,10 @@ export function useTabs(activeWorkspaceId: string) {
     closeTabsToRight,
     duplicateTab,
     togglePinTab,
+    toggleMuteTab,
+    sleepTab,
+    wakeTab,
+    setTabThumbnail,
     moveTabToFolder,
     clearFolderFromTabs,
     moveTabToWorkspace,

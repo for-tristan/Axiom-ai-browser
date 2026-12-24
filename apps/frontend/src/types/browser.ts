@@ -61,6 +61,16 @@ export interface Tab {
   webviewInstanceId?: number;
   /** Saved forward entry so pressing Forward from Homepage restores the page instantly without reload. */
   homeForwardState?: TabHomeForwardState;
+  /** Cached JPEG data URL thumbnail captured from the guest <webview>. */
+  thumbnail?: string;
+  /** True while the tab's guest <webview> is actively emitting audio. */
+  audible?: boolean;
+  /** True when the user muted this tab's audio. */
+  muted?: boolean;
+  /** True when the tab's <webview> is unmounted to save RAM while preserving metadata/thumbnail. */
+  sleeping?: boolean;
+  /** Timestamp (ms) of the last time this tab was active/focused. */
+  lastActiveAt?: number;
   /** Absolute local path of a PDF opened in-app (only when internalPage === "pdf").
       The PDF is rendered by the in-app PdfViewer (via a file:// webview) and its
       text is extracted for the AI exactly like a normal web page. */

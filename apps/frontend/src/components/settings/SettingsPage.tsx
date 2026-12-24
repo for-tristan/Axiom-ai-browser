@@ -81,6 +81,7 @@ const SHORTCUTS: { action: string; keys: string }[] = [
   { action: "Find in page", keys: "Ctrl+F" },
   { action: "Split view", keys: "Ctrl+\\" },
   { action: "Command palette", keys: "Ctrl+Shift+P" },
+  { action: "Focus / Zen Mode", keys: "Alt+Z" },
   { action: "AI search / Assistant", keys: "Ctrl+K" },
   { action: "Switch workspace 1–9", keys: "Alt+1 … Alt+9" },
   { action: "Previous / next workspace", keys: "Ctrl+Alt+← / Ctrl+Alt+→" },
@@ -176,6 +177,7 @@ export function SettingsPage({
   const [confirmQuit, setConfirmQuit] = useState(() => localStorage.getItem("axiom-confirm-quit") === "1");
   const [preloadShortcuts, setPreloadShortcuts] = useState(() => localStorage.getItem("axiom-preload-shortcuts") !== "0");
   const [openExternalBg, setOpenExternalBg] = useState(() => localStorage.getItem("axiom-open-external-bg") === "1");
+  const [tabSleep, setTabSleep] = useState(() => localStorage.getItem("axiom-tab-sleep") !== "0");
   const [displayLang, setDisplayLang] = useState(() => localStorage.getItem("axiom-language") ?? "en-US");
   const [spellCheck, setSpellCheck] = useState(() => localStorage.getItem("axiom-spellcheck") !== "0");
 
@@ -471,6 +473,23 @@ export function SettingsPage({
                         persistToggle("axiom-open-external-bg", v);
                       }}
                       label="Open external links in background"
+                    />
+                  </div>
+                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-on-surface">Sleep inactive tabs</span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        Automatically put inactive tabs to sleep after 30 minutes to save memory.
+                      </span>
+                    </div>
+                    <Toggle
+                      checked={tabSleep}
+                      onToggle={() => {
+                        const v = !tabSleep;
+                        setTabSleep(v);
+                        persistToggle("axiom-tab-sleep", v);
+                      }}
+                      label="Sleep inactive tabs"
                     />
                   </div>
                 </div>

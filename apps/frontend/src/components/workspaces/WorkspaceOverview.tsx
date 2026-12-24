@@ -330,7 +330,31 @@ export function WorkspaceOverview({
           </div>
 
           {/* Open Tabs Visual Cards Grid */}
-          {openContentTabs.length > 0 && (
+          {openContentTabs.length === 0 ? (
+            <section aria-label="Workspace ready" className="w-full">
+              <div className="rounded-xl bg-surface-container-low/70 border border-outline-subtle/70 px-6 py-8 flex flex-col items-center justify-center text-center gap-3">
+                <div
+                  className="w-11 h-11 rounded-full flex items-center justify-center border border-outline-subtle/60"
+                  style={{
+                    backgroundColor: `${activeWorkspace.color}18`,
+                    color: activeWorkspace.color,
+                  }}
+                >
+                  <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                    {activeWorkspace.icon}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-1 max-w-md">
+                  <h2 className="font-title text-[14px] leading-5 font-medium tracking-[-0.01em] text-on-surface">
+                    Your {activeWorkspace.name} workspace is ready
+                  </h2>
+                  <p className="font-body text-body-sm text-on-surface-variant">
+                    Search above or open a site to see live tab previews here
+                  </p>
+                </div>
+              </div>
+            </section>
+          ) : (
             <section aria-labelledby="open-tabs-heading" className="flex flex-col gap-3">
               <div className="flex items-center justify-between px-1">
                 <div className="flex items-center gap-2">
@@ -374,19 +398,35 @@ export function WorkspaceOverview({
                       className="ws-card-enter tactile-press group relative rounded-xl bg-surface-container-low/85 hover:bg-surface-container border border-outline-subtle/80 hover:border-outline-focus/45 p-3.5 flex flex-col gap-3 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
                     >
                       {/* Visual Preview Box */}
-                      <div className="h-24 w-full rounded-lg bg-surface border border-outline-subtle/60 relative overflow-hidden p-3 flex flex-col justify-between">
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-x-0 top-0 h-10"
-                          style={{
-                            background: `linear-gradient(180deg, ${activeWorkspace.color}14 0%, transparent 100%)`,
-                          }}
-                        />
+                      <div className="h-28 w-full rounded-lg bg-surface border border-outline-subtle/60 relative overflow-hidden p-3 flex flex-col justify-between">
+                        {tab.thumbnail ? (
+                          <>
+                            <img
+                              src={tab.thumbnail}
+                              alt=""
+                              className="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/20"
+                            />
+                          </>
+                        ) : (
+                          <>
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-0 top-0 h-10"
+                              style={{
+                                background: `linear-gradient(180deg, ${activeWorkspace.color}14 0%, transparent 100%)`,
+                              }}
+                            />
 
-                        <CardPreviewWireframe
-                          variant={tab.id % 3}
-                          color={activeWorkspace.color}
-                        />
+                            <CardPreviewWireframe
+                              variant={tab.id % 3}
+                              color={activeWorkspace.color}
+                            />
+                          </>
+                        )}
 
                         <div className="relative z-10 flex items-start justify-between gap-2">
                           <span className="w-7 h-7 rounded-md bg-surface-container border border-outline-subtle flex items-center justify-center shrink-0">
@@ -483,26 +523,57 @@ export function WorkspaceOverview({
                           {tabTitle}
                         </h3>
 
-                        <span className="inline-flex self-start max-w-full items-center gap-1 px-2 py-0.5 rounded-md bg-surface-container-high border border-outline-subtle/60 font-label text-[11px] text-on-surface-variant">
-                          {folder ? (
+                        <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                          <span className="inline-flex max-w-full items-center gap-1 px-2 py-0.5 rounded-md bg-surface-container-high border border-outline-subtle/60 font-label text-[11px] text-on-surface-variant">
+                            {folder ? (
+                              <span
+                                className="material-symbols-outlined text-[12px] shrink-0"
+                                style={{ color: activeWorkspace.color }}
+                                aria-hidden="true"
+                              >
+                                folder
+                              </span>
+                            ) : tab.pinned ? (
+                              <span
+                                className="material-symbols-outlined text-[12px] shrink-0"
+                                style={{ color: activeWorkspace.color }}
+                                aria-hidden="true"
+                              >
+                                keep
+                              </span>
+                            ) : null}
+                            <span className="truncate">{pillLabel}</span>
+                          </span>
+
+                          {(tab.audible || tab.muted) && (
                             <span
-                              className="material-symbols-outlined text-[12px] shrink-0"
-                              style={{ color: activeWorkspace.color }}
-                              aria-hidden="true"
+                              title={tab.muted ? "Muted" : "Playing audio"}
+                              className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-md bg-surface-container-high border border-outline-subtle/60 text-on-surface-variant shrink-0"
                             >
-                              folder
+                              <span
+                                className="material-symbols-outlined text-[12px]"
+                                aria-hidden="true"
+                              >
+                                {tab.muted ? "volume_off" : "volume_up"}
+                              </span>
                             </span>
-                          ) : tab.pinned ? (
+                          )}
+
+                          {tab.sleeping && (
                             <span
-                              className="material-symbols-outlined text-[12px] shrink-0"
-                              style={{ color: activeWorkspace.color }}
-                              aria-hidden="true"
+                              title="Tab is sleeping to save memory"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-surface-container-high border border-outline-subtle/60 font-label text-[11px] text-on-surface-variant shrink-0"
                             >
-                              keep
+                              <span
+                                className="material-symbols-outlined text-[12px]"
+                                aria-hidden="true"
+                              >
+                                bedtime
+                              </span>
+                              <span>Sleeping</span>
                             </span>
-                          ) : null}
-                          <span className="truncate">{pillLabel}</span>
-                        </span>
+                          )}
+                        </div>
 
                         {tabSubtitle && (
                           <p className="font-body text-body-sm text-on-surface-variant truncate">

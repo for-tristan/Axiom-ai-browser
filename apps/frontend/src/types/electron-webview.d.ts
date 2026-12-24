@@ -25,6 +25,14 @@ declare global {
     ): number;
     /** Stop finding in page and clear/keep/activate the selection. */
     stopFindInPage(action: "clearSelection" | "keepSelection" | "activateSelection"): void;
+    /** Return Electron webContents numeric id for IPC actions. */
+    getWebContentsId(): number;
+    /** Mute/unmute guest page audio. */
+    setAudioMuted(muted: boolean): void;
+    /** Query whether guest page audio is muted. */
+    isAudioMuted(): boolean;
+    /** Query whether guest page is currently emitting audio. */
+    isCurrentlyAudible(): boolean;
   }
 }
 

@@ -17,7 +17,10 @@ export type CommandActionId =
   | "settings"
   | "find"
   | "clear-data"
-  | "zoom-reset";
+  | "zoom-reset"
+  | "zen-mode"
+  | "reading-mode"
+  | "mute-tab";
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -239,6 +242,30 @@ function CommandPaletteContent({
         title: "Reset Zoom to 100%",
         subtitle: "Restore default page scale",
         icon: "center_focus_strong",
+      },
+      {
+        kind: "action",
+        id: "act-zen",
+        actionId: "zen-mode",
+        title: "Toggle Focus / Zen Mode",
+        subtitle: "Hide browser chrome for distraction-free browsing",
+        icon: "center_focus_weak",
+      },
+      {
+        kind: "action",
+        id: "act-reading",
+        actionId: "reading-mode",
+        title: "Toggle Reading Mode",
+        subtitle: "View the current page in a clean reader layout",
+        icon: "menu_book",
+      },
+      {
+        kind: "action",
+        id: "act-mute-tab",
+        actionId: "mute-tab",
+        title: "Mute / Unmute Current Tab",
+        subtitle: "Toggle audio playback for the active tab",
+        icon: "volume_off",
       },
       {
         kind: "action",

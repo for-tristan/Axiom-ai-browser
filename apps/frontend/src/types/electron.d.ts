@@ -11,6 +11,25 @@ export interface DownloadUpdate {
   isPaused?: boolean;
 }
 
+/** Payload emitted by main process when the user right-clicks inside a <webview>. */
+export interface WebviewContextMenuPayload {
+  webContentsId: number;
+  x: number;
+  y: number;
+  linkURL: string;
+  srcURL: string;
+  mediaType: string;
+  selectionText: string;
+  isEditable: boolean;
+  pageURL: string;
+}
+
+/** Payload emitted by main process when a <webview> starts/stops playing audio. */
+export interface WebviewAudioStatePayload {
+  webContentsId: number;
+  audible: boolean;
+}
+
 export interface IElectronAPI {
   minimize: () => void;
   maximize: () => void;
@@ -32,6 +51,14 @@ export interface IElectronAPI {
   invoke: (channel: string, data?: unknown) => Promise<unknown>;
   /** Toggle DevTools (F12 / Ctrl+Shift+I). */
   toggleDevTools: () => void;
+  /** Open DevTools Inspector at webview-local coordinates (x, y). */
+  inspectWebviewElement: (webContentsId: number, x: number, y: number) => void;
+  /** Copy image at webview-local coordinates (x, y) to clipboard. */
+  copyWebviewImageAt: (webContentsId: number, x: number, y: number) => void;
+  /** Download an image from a webview URL. */
+  saveWebviewImage: (webContentsId: number, url: string) => void;
+  /** Capture a resized JPEG data-URL thumbnail of a webview. */
+  captureWebviewThumbnail: (webContentsId: number) => Promise<string | null>;
   /**
    * Live search autocomplete (Google). Returns [] when offline.
    * `url` is set only on rows Google marks as a site to open directly.

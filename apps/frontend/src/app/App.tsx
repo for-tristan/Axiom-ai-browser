@@ -16,6 +16,10 @@ import { PdfViewer } from "../components/pdf/PdfViewer";
 import { Toast, type ToastData } from "../components/common/Toast";
 import { WorkspaceModal } from "../components/workspaces/WorkspaceModal";
 import { WorkspaceOverview } from "../components/workspaces/WorkspaceOverview";
+import { SelectionToolbar, type SelectionToolbarAction } from "../components/webview/SelectionToolbar";
+import { WebviewContextMenu, type WebviewMenuState } from "../components/webview/WebviewContextMenu";
+import { ReadingModeOverlay, type ReaderArticle } from "../components/reader/ReadingModeOverlay";
+import type { WebviewAudioStatePayload, WebviewContextMenuPayload } from "../types/electron";
 import { useTabs } from "../hooks/useTabs";
 import { useWorkspaces } from "../hooks/useWorkspaces";
 import { useShortcuts } from "../hooks/useShortcuts";
@@ -26,7 +30,10 @@ import { useDownloads } from "../hooks/useDownloads";
 import { useSearchEngine, buildSearchUrl } from "../hooks/useSearchEngine";
 import type { InternalPageId, Tab, Workspace } from "../types/browser";
 import {
-  parseShortcutMessage, WEBVIEW_SHORTCUTS_SCRIPT,
+  parseShortcutMessage,
+  parseSelectionMessage,
+  WEBVIEW_SHORTCUTS_SCRIPT,
+  WEBVIEW_SELECTION_SCRIPT,
 } from "../features/webviewShortcuts";
 import "./App.css";
 
@@ -151,6 +158,24 @@ function safeStopWebview(wv: ElectronWebviewElement | undefined) {
   }
 }
 
+function safeGetWebContentsId(wv: ElectronWebviewElement | undefined): number | null {
+  if (!wv?.getWebContentsId) return null;
+  try {
+    const id = wv.getWebContentsId();
+    return typeof id === "number" ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeSetAudioMuted(wv: ElectronWebviewElement | undefined, muted: boolean) {
+  try {
+    wv?.setAudioMuted?.(muted);
+  } catch {
+    // Ignore if webview is not yet dom-ready
+  }
+}
+
 type FaviconEvent = Event & { favicons?: string[] };
 type PageTitleEvent = Event & { title: string };
 type LoadFailureEvent = Event & {
@@ -195,6 +220,9 @@ function App() {
     closeTabsToRight,
     duplicateTab,
     togglePinTab,
+    toggleMuteTab,
+    sleepTab,
+    setTabThumbnail,
     moveTabToFolder,
     clearFolderFromTabs,
     moveTabToWorkspace,
@@ -411,6 +439,17 @@ function App() {
   const findInputRef = useRef<HTMLInputElement>(null);
 
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
+  const [zenReveal, setZenReveal] = useState(false);
+  const [selectionToolbar, setSelectionToolbar] = useState<{
+    text: string;
+    x: number;
+    y: number;
+    tabId: number;
+  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<WebviewMenuState | null>(null);
+  const [readingArticleByTab, setReadingArticleByTab] = useState<Record<number, ReaderArticle | undefined>>({});
+  const thumbnailTimerRef = useRef<number | null>(null);
   const [verticalTabs, setVerticalTabs] = useState(() => localStorage.getItem("axiom-vertical-tabs") !== "0");
   const [verticalCollapsed, setVerticalCollapsed] = useState(() => localStorage.getItem("axiom-vertical-collapsed") === "1");
 
@@ -572,7 +611,173 @@ function App() {
   useEffect(() => {
     const wv = webviewRefs.current.get(activeTabId);
     setCanGoForward(safeCanGoForward(wv));
+    setSelectionToolbar(null);
+    setContextMenu(null);
   }, [activeTabId, activeTab?.initialUrl, activeTab?.internalPage]);
+
+  function captureTabThumbnail(tabId: number) {
+    const wv = webviewRefs.current.get(tabId);
+    const wcId = safeGetWebContentsId(wv);
+    if (wcId == null || !window.electronAPI?.captureWebviewThumbnail) return;
+    void window.electronAPI.captureWebviewThumbnail(wcId).then((dataUrl) => {
+      if (dataUrl) setTabThumbnail(tabId, dataUrl);
+    });
+  }
+
+  function handleToggleMuteTab(tabId: number) {
+    const nextMuted = toggleMuteTab(tabId);
+    safeSetAudioMuted(webviewRefs.current.get(tabId), nextMuted);
+    showToast(nextMuted ? "Tab muted" : "Tab unmuted", nextMuted ? "volume_off" : "volume_up");
+  }
+
+  function handleSleepTab(tabId: number) {
+    captureTabThumbnail(tabId);
+    sleepTab(tabId);
+    showToast("Tab put to sleep", "bedtime");
+  }
+
+  function handleSelectionAction(action: SelectionToolbarAction, text: string) {
+    setSelectionToolbar(null);
+    if (action === "copy") {
+      void navigator.clipboard?.writeText(text).catch(() => {});
+      showToast("Copied selection", "content_copy");
+      return;
+    }
+    const prompt =
+      action === "explain"
+        ? `Explain this clearly:\n\n"${text}"`
+        : action === "summarize"
+          ? `Summarize this concisely:\n\n"${text}"`
+          : action === "translate"
+            ? `Translate this to Arabic (or English if it is already Arabic):\n\n"${text}"`
+            : `About this excerpt:\n\n"${text}"\n\n`;
+    setAiOpen(true);
+    setPendingAiPrompt({ id: Date.now(), text: prompt });
+  }
+
+  async function handleToggleReadingMode() {
+    if (!activeTab || !activeTab.initialUrl || activeTab.internalPage) return;
+    if (readingArticleByTab[activeTab.id]) {
+      setReadingArticleByTab((prev) => ({ ...prev, [activeTab.id]: undefined }));
+      return;
+    }
+    const wv = webviewRefs.current.get(activeTab.id);
+    if (!wv) return;
+    const script = `
+      (function () {
+        var root = document.querySelector('article, main, [role="main"]') || document.body;
+        var titleEl = document.querySelector('h1') || document.querySelector('title');
+        var title = (titleEl && titleEl.innerText ? titleEl.innerText : document.title || '').trim();
+        var siteMeta = document.querySelector('meta[property="og:site_name"]');
+        var bylineEl = document.querySelector('[rel="author"], .byline, .author');
+        var blocks = [];
+        var nodes = root.querySelectorAll('h2, h3, p, blockquote, pre, li');
+        for (var i = 0; i < nodes.length && blocks.length < 180; i++) {
+          var el = nodes[i];
+          var tag = el.tagName.toLowerCase();
+          var txt = (el.innerText || el.textContent || '').trim();
+          if (!txt || txt.length < 2) continue;
+          if ((tag === 'p' || tag === 'li') && txt.length < 12) continue;
+          blocks.push({ type: tag, text: txt.slice(0, 4000) });
+        }
+        return {
+          title: title || document.title || location.hostname,
+          siteName: siteMeta ? siteMeta.content : location.hostname.replace(/^www\\./, ''),
+          byline: bylineEl ? (bylineEl.innerText || '').trim().slice(0, 120) : undefined,
+          url: location.href,
+          blocks: blocks
+        };
+      })()
+    `;
+    try {
+      const result = await wv.executeJavaScript(script) as ReaderArticle | null;
+      if (result && Array.isArray(result.blocks) && result.blocks.length > 0) {
+        setReadingArticleByTab((prev) => ({ ...prev, [activeTab.id]: result }));
+      } else {
+        showToast("Couldn't extract article for Reading Mode", "menu_book");
+      }
+    } catch {
+      showToast("Couldn't open Reading Mode on this page", "menu_book");
+    }
+  }
+
+  // Subscribe to Electron webview context-menu & audio-state IPC events.
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api?.on) return;
+    const offContext = api.on("webview-context-menu", (raw) => {
+      const payload = raw as WebviewContextMenuPayload;
+      if (!payload || typeof payload.webContentsId !== "number") return;
+      let screenX = payload.x;
+      let screenY = payload.y;
+      for (const [, wv] of webviewRefs.current.entries()) {
+        if (safeGetWebContentsId(wv) === payload.webContentsId) {
+          const rect = wv.getBoundingClientRect();
+          screenX = rect.left + payload.x;
+          screenY = rect.top + payload.y;
+          break;
+        }
+      }
+      setSelectionToolbar(null);
+      setContextMenu({
+        x: screenX,
+        y: screenY,
+        localX: payload.x,
+        localY: payload.y,
+        webContentsId: payload.webContentsId,
+        linkURL: payload.linkURL || "",
+        srcURL: payload.srcURL || "",
+        mediaType: payload.mediaType || "none",
+        selectionText: payload.selectionText || "",
+        pageURL: payload.pageURL || "",
+      });
+    });
+    const offAudio = api.on("webview-audio-state", (raw) => {
+      const payload = raw as WebviewAudioStatePayload;
+      if (!payload || typeof payload.webContentsId !== "number") return;
+      let targetTabId: number | null = null;
+      for (const [tId, wv] of webviewRefs.current.entries()) {
+        if (safeGetWebContentsId(wv) === payload.webContentsId) {
+          targetTabId = tId;
+          break;
+        }
+      }
+      if (targetTabId != null) {
+        updateTab(targetTabId, { audible: Boolean(payload.audible) });
+      }
+    });
+    return () => {
+      offContext();
+      offAudio();
+    };
+  }, [updateTab]);
+
+  // Auto-sleep inactive tabs after 30 minutes when enabled in Settings.
+  useEffect(() => {
+    const SLEEP_AFTER_MS = 30 * 60 * 1000;
+    const interval = window.setInterval(() => {
+      if (localStorage.getItem("axiom-tab-sleep") === "0") return;
+      const now = Date.now();
+      for (const t of tabsRef.current) {
+        if (
+          t.active ||
+          t.pinned ||
+          t.audible ||
+          t.sleeping ||
+          !t.initialUrl ||
+          t.internalPage ||
+          splitTabIds.has(t.id)
+        ) {
+          continue;
+        }
+        if (t.lastActiveAt && now - t.lastActiveAt >= SLEEP_AFTER_MS) {
+          captureTabThumbnail(t.id);
+          sleepTab(t.id);
+        }
+      }
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  });
 
   const isActiveTabOnHome = !activeTab || (!activeTab.initialUrl && !activeTab.internalPage);
   const effectiveCanGoBack = !isActiveTabOnHome;
@@ -650,6 +855,11 @@ function App() {
       element.addEventListener("did-stop-loading", () => {
         if (activeTabIdRef.current === id && !isParkedAtHome()) {
           setCanGoForward(safeCanGoForward(element));
+          if (thumbnailTimerRef.current != null) window.clearTimeout(thumbnailTimerRef.current);
+          thumbnailTimerRef.current = window.setTimeout(() => {
+            thumbnailTimerRef.current = null;
+            captureTabThumbnail(id);
+          }, 700);
         }
         if (isParkedAtHome()) return;
         updateTab(id, { loading: false });
@@ -743,6 +953,7 @@ function App() {
       // intentionally NOT injected anymore — color shifts are removed.
       element.addEventListener("dom-ready", () => {
         element.executeJavaScript(WEBVIEW_SHORTCUTS_SCRIPT).catch(() => {});
+        element.executeJavaScript(WEBVIEW_SELECTION_SCRIPT).catch(() => {});
         // Hide the page's scrollbars so loaded sites render without the
         // browser scrollbar gutter (matches the app's chrome-less feel).
         element.insertCSS(HIDE_SCROLLBAR_CSS).catch(() => {});
@@ -750,19 +961,34 @@ function App() {
         if (savedZoom !== 100) {
           element.setZoomFactor?.(savedZoom / 100);
         }
+        const currentTab = tabsRef.current.find((t) => t.id === id);
+        if (currentTab?.muted) safeSetAudioMuted(element, true);
         if (activeTabIdRef.current === id && !isParkedAtHome()) {
           setCanGoForward(safeCanGoForward(element));
         }
       });
 
-      // The injected shortcut script reports through console.log. We filter
-      // by prefix so normal page logs are ignored.
+      // The injected shortcut & selection scripts report through console.log.
       element.addEventListener("console-message", ((event: ConsoleMessageEvent) => {
         if (!event.message) return;
         const shortcut = parseShortcutMessage(event.message);
         if (shortcut) {
           window.dispatchEvent(new KeyboardEvent("keydown", { ...shortcut, bubbles: true, cancelable: true }));
           return;
+        }
+        const sel = parseSelectionMessage(event.message);
+        if (sel && activeTabIdRef.current === id) {
+          if (sel.clear === true) {
+            setSelectionToolbar(null);
+          } else {
+            const rect = element.getBoundingClientRect();
+            setSelectionToolbar({
+              text: sel.payload.text,
+              x: rect.left + sel.payload.x,
+              y: rect.top + sel.payload.y,
+              tabId: id,
+            });
+          }
         }
       }) as EventListener);
 
@@ -899,6 +1125,8 @@ function App() {
 
   function transitionTabToHome(tab: Tab) {
     if (!tab.initialUrl && !tab.internalPage) return;
+    if (tab.initialUrl && !tab.internalPage) captureTabThumbnail(tab.id);
+    setReadingArticleByTab((prev) => ({ ...prev, [tab.id]: undefined }));
     updateTab(tab.id, {
       homeForwardState: {
         title: tab.title,
@@ -1350,6 +1578,11 @@ function App() {
         s.handleGoForward();
         return;
       }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && key === "z") {
+        event.preventDefault();
+        setZenMode((prev) => !prev);
+        return;
+      }
       if (event.key === "Escape") {
         if (s.commandPaletteOpen) { event.preventDefault(); s.closeCommandPalette(); return; }
         if (s.findOpen) { event.preventDefault(); s.handleFindClose(); return; }
@@ -1568,12 +1801,38 @@ function App() {
       onDrop={handleDrop}
       onDragOver={handleDragOver}
     >
+      {zenMode && (
+        <>
+          <div
+            aria-hidden="true"
+            className="fixed top-0 left-0 right-0 h-2 z-50"
+            onMouseEnter={() => setZenReveal(true)}
+          />
+          <button
+            type="button"
+            onMouseLeave={() => setZenReveal(false)}
+            onClick={() => { setZenMode(false); setZenReveal(false); }}
+            className={`zen-exit-pill ${zenReveal ? "is-visible" : ""} tactile-press inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface-container/90 backdrop-blur-md border border-outline-subtle shadow-lg font-label text-label-sm text-on-surface`}
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">fullscreen_exit</span>
+            Exit Focus Mode
+          </button>
+        </>
+      )}
+
+      {!zenMode && (
       <TabBar
         tabs={workspaceTabs}
         activeTabId={activeTabId}
         draggedTabId={draggedTabId}
         dragOverTabId={dragOverTabId}
-        onSelectTab={(id) => { selectTab(id); setAddressQuery(tabs.find(t => t.id === id)?.url ?? ""); }}
+        onSelectTab={(id) => {
+          if (activeTab?.initialUrl && !activeTab.internalPage && id !== activeTabId) {
+            captureTabThumbnail(activeTabId);
+          }
+          selectTab(id);
+          setAddressQuery(tabs.find(t => t.id === id)?.url ?? "");
+        }}
         onCloseTab={(e, id) => { e.stopPropagation(); closeTab(id); }}
         onAddTab={() => addTab()}
         onTabDragStart={(e, id) => {
@@ -1607,6 +1866,8 @@ function App() {
         onCloseTabsToRight={closeTabsToRight}
         onDuplicateTab={duplicateTab}
         onTogglePinTab={togglePinTab}
+        onToggleMuteTab={handleToggleMuteTab}
+        onSleepTab={handleSleepTab}
         folders={tabFolders}
         onMoveTabToFolder={moveTabToFolder}
         onMoveTabToWorkspace={(tabId, wsId) => {
@@ -1626,7 +1887,9 @@ function App() {
         verticalTabs={verticalTabs}
         onToggleVerticalTabs={handleToggleVerticalTabs}
       />
+      )}
 
+      {!zenMode && (
       <NavigationBar
         activeTab={activeTab}
         canGoBack={effectiveCanGoBack}
@@ -1671,19 +1934,25 @@ function App() {
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         isSplitView={Boolean(activeSplitPair)}
         onToggleSplitView={handleToggleSplitView}
+        isZenMode={zenMode}
+        onToggleZenMode={() => setZenMode((v) => !v)}
+        canReadingMode={Boolean(activeTab?.initialUrl && !activeTab?.internalPage)}
+        isReadingMode={Boolean(readingArticleByTab[activeTabId])}
+        onToggleReadingMode={() => void handleToggleReadingMode()}
         unifiedTopBar={verticalTabs}
         sidebarCollapsed={verticalCollapsed}
         onToggleSidebarCollapse={handleToggleVerticalCollapse}
         onSwitchToTopTabs={handleToggleVerticalTabs}
         workspaceColor={activeWorkspace.color}
       />
+      )}
 
       <div className={`h-[1.5px] w-full bg-transparent overflow-hidden relative transition-opacity duration-focus-glow ${activeTab?.loading ? "opacity-100" : "opacity-0"}`}>
         {activeTab?.loading && <div className="loading-sweep-bar h-full w-2/5" />}
       </div>
 
       <div className="flex-1 flex min-h-0 relative">
-        {verticalTabs && (
+        {verticalTabs && !zenMode && (
           <VerticalTabBar
             tabs={workspaceTabs}
             activeTabId={activeTabId}
@@ -1701,6 +1970,8 @@ function App() {
             onToggleFolder={toggleTabFolderCollapsed}
             onMoveTabToFolder={moveTabToFolder}
             onTogglePinTab={togglePinTab}
+            onToggleMuteTab={handleToggleMuteTab}
+            onSleepTab={handleSleepTab}
             onDuplicateTab={duplicateTab}
             onCloseOthers={closeOthers}
             onSplitTab={handleSplitWithTab}
@@ -1713,7 +1984,13 @@ function App() {
               const ws = workspaces.find((w) => w.id === wsId);
               if (ws) showToast(`Moved tab to ${ws.name}`, ws.icon);
             }}
-            onSelectTab={(id) => { selectTab(id); setAddressQuery(tabs.find((t) => t.id === id)?.url ?? ""); }}
+            onSelectTab={(id) => {
+              if (activeTab?.initialUrl && !activeTab.internalPage && id !== activeTabId) {
+                captureTabThumbnail(activeTabId);
+              }
+              selectTab(id);
+              setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
+            }}
             onCloseTab={(e, id) => { e.stopPropagation(); closeTab(id); }}
             onAddTab={() => addTab()}
             draggedTabId={draggedTabId}
@@ -1777,7 +2054,7 @@ function App() {
               <section
                 className={`webview-host ${showWebviewHost ? "visible" : ""} ${activeSplitPair ? "!absolute !inset-0" : ""} ${isDraggingSplit ? "pointer-events-none" : ""}`}
               >
-                {tabs.filter((t) => Boolean(t.mountedWebviewUrl || t.initialUrl) && (!t.internalPage || Boolean(t.homeForwardState?.initialUrl))).map((tab) => {
+                {tabs.filter((t) => !t.sleeping && Boolean(t.mountedWebviewUrl || t.initialUrl) && (!t.internalPage || Boolean(t.homeForwardState?.initialUrl))).map((tab) => {
                   const seedUrl = tab.mountedWebviewUrl || tab.initialUrl!;
                   const tabShowsWebview = Boolean(tab.initialUrl && !tab.internalPage && !tab.error);
                   let isVisible = false;
@@ -2005,6 +2282,21 @@ function App() {
               bookmarks={bookmarks}
             />
           )}
+          {readingArticleByTab[activeTabId] && (
+            <ReadingModeOverlay
+              article={readingArticleByTab[activeTabId] ?? null}
+              onClose={() => setReadingArticleByTab((prev) => ({ ...prev, [activeTabId]: undefined }))}
+              onSummarize={() => {
+                const art = readingArticleByTab[activeTabId];
+                if (!art) return;
+                setAiOpen(true);
+                setPendingAiPrompt({
+                  id: Date.now(),
+                  text: `Summarize the article "${art.title}" clearly with key takeaways.`,
+                });
+              }}
+            />
+          )}
             </>
           )}
         </div>
@@ -2074,8 +2366,47 @@ function App() {
             case "find": handleFindInPage(); break;
             case "zoom-reset": handleZoomReset(); break;
             case "clear-data": void handleClearBrowsingData(); break;
+            case "zen-mode": setZenMode((v) => !v); break;
+            case "reading-mode": void handleToggleReadingMode(); break;
+            case "mute-tab": handleToggleMuteTab(activeTabId); break;
           }
         }}
+      />
+      <SelectionToolbar
+        selection={selectionToolbar}
+        onAction={handleSelectionAction}
+        onDismiss={() => setSelectionToolbar(null)}
+      />
+      <WebviewContextMenu
+        menu={contextMenu}
+        canGoBack={effectiveCanGoBack}
+        canGoForward={effectiveCanGoForward}
+        onClose={() => setContextMenu(null)}
+        onOpenLinkNewTab={(url) => addTab(url)}
+        onOpenLinkSplit={(url) => {
+          const newId = addTab(url);
+          handleSplitWithTab(newId);
+        }}
+        onCopyCleanLink={(cleanUrl) => {
+          void navigator.clipboard?.writeText(cleanUrl).catch(() => {});
+          showToast("Clean link copied", "link");
+        }}
+        onAskAI={(prompt) => {
+          setAiOpen(true);
+          setPendingAiPrompt({ id: Date.now(), text: prompt });
+        }}
+        onSearchText={(text) => navigateTo(text)}
+        onCopyText={(text) => {
+          void navigator.clipboard?.writeText(text).catch(() => {});
+          showToast("Copied text", "content_copy");
+        }}
+        onCopyImage={(wcId, lx, ly) => window.electronAPI?.copyWebviewImageAt?.(wcId, lx, ly)}
+        onSaveImage={(wcId, url) => window.electronAPI?.saveWebviewImage?.(wcId, url)}
+        onBack={handleGoBack}
+        onForward={handleGoForward}
+        onReload={() => safeReloadWebview(webviewRefs.current.get(activeTabId))}
+        onReadingMode={() => void handleToggleReadingMode()}
+        onInspect={(wcId, lx, ly) => window.electronAPI?.inspectWebviewElement?.(wcId, lx, ly)}
       />
       <WorkspaceModal
         isOpen={workspaceModal.open}

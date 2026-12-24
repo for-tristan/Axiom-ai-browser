@@ -24,6 +24,8 @@ interface TabBarProps {
   onCloseTabsToRight: (id: number) => void;
   onDuplicateTab: (id: number) => void;
   onTogglePinTab?: (id: number) => void;
+  onToggleMuteTab?: (id: number) => void;
+  onSleepTab?: (id: number) => void;
   onMoveTabToWorkspace?: (tabId: number, workspaceId: string) => void;
   folders?: TabFolder[];
   onMoveTabToFolder?: (tabId: number, folderId: string | undefined) => void;
@@ -68,6 +70,8 @@ export const TabBar: React.FC<TabBarProps> = ({
   onCloseTabsToRight,
   onDuplicateTab,
   onTogglePinTab,
+  onToggleMuteTab,
+  onSleepTab,
   onMoveTabToWorkspace,
   folders,
   onMoveTabToFolder,
@@ -171,6 +175,22 @@ export const TabBar: React.FC<TabBarProps> = ({
               label: menuTab?.pinned ? 'Unpin tab' : 'Pin tab',
               disabled: false,
               action: () => onTogglePinTab(menu.id),
+            }]
+          : []),
+        ...(onToggleMuteTab && (menuTab?.audible || menuTab?.muted)
+          ? [{
+              kind: 'item' as const,
+              label: menuTab.muted ? 'Unmute tab' : 'Mute tab',
+              disabled: false,
+              action: () => onToggleMuteTab(menu.id),
+            }]
+          : []),
+        ...(onSleepTab && menuTab && !menuTab.active && !menuTab.pinned && !menuTab.sleeping && menuTab.initialUrl && !menuTab.internalPage
+          ? [{
+              kind: 'item' as const,
+              label: 'Sleep tab',
+              disabled: false,
+              action: () => onSleepTab(menu.id),
             }]
           : []),
         ...(onSplitTab
@@ -300,6 +320,7 @@ export const TabBar: React.FC<TabBarProps> = ({
               key={tab.id}
               className={`${tab.closing ? "tab-exit" : "tab-enter"} group relative flex items-center gap-gutter-sm px-2.5 py-1 h-[28px] rounded-md min-w-0 ${tab.pinned ? "max-w-[140px] shrink-0" : "max-w-xs"} cursor-pointer transition-colors duration-hover-shift
                 ${isActive ? "bg-surface-container border border-outline-subtle/90 text-on-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]" : "text-on-surface-variant hover:bg-surface-container-low/60 hover:text-on-surface border border-transparent"}
+                ${tab.sleeping ? "opacity-65" : ""}
                 ${draggedTabId === tab.id ? "opacity-50" : ""}
                 ${dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-2 ring-outline-focus/60" : ""}`}
               onClick={() => { cancelHoverPreview(); onSelectTab(tab.id); }}
@@ -352,9 +373,11 @@ export const TabBar: React.FC<TabBarProps> = ({
                 />
               )}
               {tab.loading ? (
-                <span className="material-symbols-outlined text-[15px] text-primary shrink-0 is-spinning" aria-hidden="true">
-                  progress_activity
-                </span>
+                <span
+                  className="tab-loading-ring shrink-0"
+                  style={{ color: activeWorkspace.color }}
+                  aria-hidden="true"
+                />
               ) : tab.favicon ? (
                 <img
                   className="w-3.5 h-3.5 rounded-sm shrink-0 object-contain"
@@ -380,6 +403,39 @@ export const TabBar: React.FC<TabBarProps> = ({
                 </span>
               )}
               <span className="font-label text-label-sm truncate">{tab.title}</span>
+              {tab.sleeping && (
+                <span
+                  className="material-symbols-outlined text-[12px] text-on-surface-variant/80 shrink-0"
+                  title="Sleeping"
+                  aria-hidden="true"
+                >
+                  bedtime
+                </span>
+              )}
+              {(tab.audible || tab.muted) && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleMuteTab?.(tab.id);
+                  }}
+                  title={tab.muted ? "Unmute tab" : "Mute tab"}
+                  aria-label={tab.muted ? `Unmute ${tab.title}` : `Mute ${tab.title}`}
+                  className="w-4 h-4 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors shrink-0"
+                >
+                  {tab.muted ? (
+                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                      volume_off
+                    </span>
+                  ) : (
+                    <span className="audio-wave" aria-hidden="true">
+                      <span className="audio-wave-bar" />
+                      <span className="audio-wave-bar" />
+                      <span className="audio-wave-bar" />
+                    </span>
+                  )}
+                </button>
+              )}
               {tab.pinned && (
                 <span className="material-symbols-outlined text-[12px] text-on-surface-variant shrink-0" title="Pinned" aria-hidden="true">
                   keep
@@ -450,34 +506,71 @@ export const TabBar: React.FC<TabBarProps> = ({
       {hoveredTab && !menu && (
         <div
           role="tooltip"
-          className="aether-menu-panel !w-64 fixed z-50 pointer-events-none rounded-xl p-2.5 flex items-start gap-2.5"
+          className="aether-menu-panel !w-[248px] fixed z-50 pointer-events-none rounded-xl p-2 flex flex-col"
           style={{
-            left: Math.max(8, Math.min(hoveredTab.x, window.innerWidth - 264)),
+            left: Math.max(8, Math.min(hoveredTab.x, window.innerWidth - 256)),
             top: hoveredTab.y + 6,
           }}
         >
-          <span className="w-7 h-7 rounded-md bg-surface-container-low border border-outline-subtle flex items-center justify-center shrink-0">
-            {hoveredTab.tab.initialUrl || hoveredTab.tab.url ? (
-              <SiteFavicon
-                url={hoveredTab.tab.url || hoveredTab.tab.initialUrl || ""}
-                favicon={hoveredTab.tab.favicon}
-                className="w-4 h-4 rounded-sm object-contain"
-                iconClassName="text-[16px]"
-              />
-            ) : (
-              <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">
-                auto_awesome
+          {hoveredTab.tab.thumbnail && (
+            <img
+              src={hoveredTab.tab.thumbnail}
+              alt=""
+              className="w-full aspect-[16/10] object-cover object-top rounded-md border border-outline-subtle/70 mb-2"
+            />
+          )}
+          <div className="flex items-start gap-2 min-w-0">
+            <span className="w-6 h-6 rounded-md bg-surface-container-low border border-outline-subtle flex items-center justify-center shrink-0 mt-0.5">
+              {hoveredTab.tab.initialUrl || hoveredTab.tab.url ? (
+                <SiteFavicon
+                  url={hoveredTab.tab.url || hoveredTab.tab.initialUrl || ""}
+                  favicon={hoveredTab.tab.favicon}
+                  className="w-3.5 h-3.5 rounded-sm object-contain"
+                  iconClassName="text-[14px]"
+                />
+              ) : (
+                <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
+                  auto_awesome
+                </span>
+              )}
+            </span>
+            <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+              <span className="font-label text-label-sm text-on-surface line-clamp-2">
+                {hoveredTab.tab.title || "New Tab"}
               </span>
-            )}
-          </span>
-          <span className="min-w-0 flex-1 flex flex-col gap-0.5">
-            <span className="font-label text-label-sm text-on-surface line-clamp-2">
-              {hoveredTab.tab.title || "New Tab"}
+              <span className="font-body text-[11px] text-on-surface-variant truncate">
+                {(() => {
+                  const raw = hoveredTab.tab.url || hoveredTab.tab.initialUrl;
+                  if (!raw) return "axiom://home";
+                  try {
+                    return new URL(raw).hostname.replace(/^www\./, "");
+                  } catch {
+                    return raw;
+                  }
+                })()}
+              </span>
             </span>
-            <span className="font-body text-[11px] text-on-surface-variant truncate">
-              {hoveredTab.tab.url || "axiom://home"}
-            </span>
-          </span>
+          </div>
+          {(hoveredTab.tab.sleeping || hoveredTab.tab.muted || hoveredTab.tab.audible) && (
+            <div className="mt-1.5 flex items-center gap-1">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-surface-container text-[10px] font-label text-on-surface-variant border border-outline-subtle/60">
+                <span className="material-symbols-outlined text-[11px]" aria-hidden="true">
+                  {hoveredTab.tab.sleeping
+                    ? "bedtime"
+                    : hoveredTab.tab.muted
+                      ? "volume_off"
+                      : "volume_up"}
+                </span>
+                <span>
+                  {hoveredTab.tab.sleeping
+                    ? "Sleeping"
+                    : hoveredTab.tab.muted
+                      ? "Muted"
+                      : "Playing audio"}
+                </span>
+              </span>
+            </div>
+          )}
         </div>
       )}
 

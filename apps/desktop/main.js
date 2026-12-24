@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, session, shell, dialog, net, nativeTheme } = require('electron')
+const { app, BrowserWindow, Menu, ipcMain, session, shell, dialog, net, nativeTheme, webContents } = require('electron')
 const path = require('path')
 
 const DEV_URL = 'http://localhost:5173'
@@ -230,6 +230,41 @@ ipcMain.on('toggle-devtools', () => {
     w.webContents.closeDevTools()
   } else {
     w.webContents.openDevTools({ mode: 'detach' })
+  }
+})
+
+// ── Webview Context Menu, Image Actions & Thumbnail Capture ─────────────
+ipcMain.on('webview:inspect', (_e, { webContentsId, x, y }) => {
+  try {
+    const wc = webContents.fromId(webContentsId)
+    if (wc && !wc.isDestroyed()) wc.inspectElement(Math.round(x), Math.round(y))
+  } catch { /* ignore */ }
+})
+
+ipcMain.on('webview:copy-image', (_e, { webContentsId, x, y }) => {
+  try {
+    const wc = webContents.fromId(webContentsId)
+    if (wc && !wc.isDestroyed()) wc.copyImageAt(Math.round(x), Math.round(y))
+  } catch { /* ignore */ }
+})
+
+ipcMain.on('webview:save-image', (_e, { webContentsId, url }) => {
+  try {
+    const wc = webContents.fromId(webContentsId)
+    if (wc && !wc.isDestroyed() && url) wc.downloadURL(url)
+  } catch { /* ignore */ }
+})
+
+ipcMain.handle('webview:capture-thumbnail', async (_e, webContentsId) => {
+  try {
+    const wc = webContents.fromId(webContentsId)
+    if (!wc || wc.isDestroyed()) return null
+    const img = await wc.capturePage()
+    if (img.isEmpty()) return null
+    const resized = img.resize({ width: 420 })
+    return 'data:image/jpeg;base64,' + resized.toJPEG(72).toString('base64')
+  } catch {
+    return null
   }
 })
 
@@ -488,6 +523,30 @@ ipcMain.on('theme-changed', (_e, payload) => {
 
 // ── App lifecycle ──────────────────────────────────────────────────────
 app.whenReady().then(() => {
+  app.on('web-contents-created', (_event, contents) => {
+    if (contents.getType() !== 'webview') return
+    contents.on('context-menu', (event, params) => {
+      event.preventDefault()
+      sendToRenderer('webview-context-menu', {
+        webContentsId: contents.id,
+        x: params.x,
+        y: params.y,
+        linkURL: params.linkURL || '',
+        srcURL: params.srcURL || '',
+        mediaType: params.mediaType || 'none',
+        selectionText: params.selectionText || '',
+        isEditable: Boolean(params.isEditable),
+        pageURL: params.pageURL || '',
+      })
+    })
+    contents.on('audio-state-changed', (_e, audible) => {
+      sendToRenderer('webview-audio-state', {
+        webContentsId: contents.id,
+        audible: Boolean(audible),
+      })
+    })
+  })
+
   installMenu()
   setupDownloads()
   createWindow()

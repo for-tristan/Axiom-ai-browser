@@ -29,6 +29,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── DevTools ───────────────────────────────────────────────────────
   toggleDevTools: () => ipcRenderer.send('toggle-devtools'),
 
+  // ── Webview actions & thumbnails ───────────────────────────────────
+  inspectWebviewElement: (webContentsId, x, y) => ipcRenderer.send('webview:inspect', { webContentsId, x, y }),
+  copyWebviewImageAt: (webContentsId, x, y) => ipcRenderer.send('webview:copy-image', { webContentsId, x, y }),
+  saveWebviewImage: (webContentsId, url) => ipcRenderer.send('webview:save-image', { webContentsId, url }),
+  captureWebviewThumbnail: (webContentsId) => ipcRenderer.invoke('webview:capture-thumbnail', webContentsId),
+
   // ── Address bar autocomplete ───────────────────────────────────────
   getSearchSuggestions: (query) => ipcRenderer.invoke('search-suggestions', query),
 

@@ -43,7 +43,7 @@ export function parseShortcutMessage(
   const isAllowed =
     (ctrlKey && VALID_CTRL_KEYS.has(rawKey)) ||
     (!ctrlKey && !altKey && (rawKey === "f5" || rawKey === "escape")) ||
-    (!ctrlKey && altKey && (rawKey === "arrowleft" || rawKey === "arrowright"));
+    (!ctrlKey && altKey && (rawKey === "arrowleft" || rawKey === "arrowright" || rawKey === "z"));
 
   if (!isAllowed) return null;
 
@@ -91,11 +91,114 @@ export const WEBVIEW_SHORTCUTS_SCRIPT = `
       return;
     }
 
-    if (!mod && event.altKey && (key === 'arrowleft' || key === 'arrowright')) {
+    if (!mod && event.altKey && (key === 'arrowleft' || key === 'arrowright' || key === 'z')) {
       event.preventDefault();
       event.stopPropagation();
       console.log('AXIOM_KEY:' + ctrl + shift + alt + key);
     }
+  }, true);
+})();
+`;
+
+const SELECTION_PREFIX = "AXIOM_SEL:";
+const SELECTION_CLEAR_TOKEN = "AXIOM_SEL_CLEAR";
+
+export interface SelectionPayload {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Decode selection floating-toolbar messages emitted by WEBVIEW_SELECTION_SCRIPT. */
+export function parseSelectionMessage(
+  message: string,
+): { clear: true } | { clear: false; payload: SelectionPayload } | null {
+  if (message.indexOf(SELECTION_CLEAR_TOKEN) !== -1) {
+    return { clear: true };
+  }
+  const index = message.indexOf(SELECTION_PREFIX);
+  if (index === -1) return null;
+  try {
+    const parsed = JSON.parse(message.slice(index + SELECTION_PREFIX.length)) as Partial<SelectionPayload>;
+    if (
+      typeof parsed.text !== "string" ||
+      typeof parsed.x !== "number" ||
+      typeof parsed.y !== "number" ||
+      typeof parsed.width !== "number" ||
+      typeof parsed.height !== "number"
+    ) {
+      return null;
+    }
+    return {
+      clear: false,
+      payload: {
+        text: parsed.text,
+        x: parsed.x,
+        y: parsed.y,
+        width: parsed.width,
+        height: parsed.height,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const WEBVIEW_SELECTION_SCRIPT = `
+(function () {
+  if (window.__axiomSelection) return;
+  window.__axiomSelection = true;
+  var timer = null;
+  var lastText = '';
+
+  function clearSel() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (lastText) {
+      lastText = '';
+      console.log('AXIOM_SEL_CLEAR');
+    }
+  }
+
+  function emitSel() {
+    var sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      clearSel();
+      return;
+    }
+    var text = String(sel.toString() || '').trim();
+    if (text.length < 3 || text.length > 1200) {
+      clearSel();
+      return;
+    }
+    var rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      clearSel();
+      return;
+    }
+    lastText = text;
+    console.log('AXIOM_SEL:' + JSON.stringify({
+      text: text,
+      x: Math.round(rect.left + rect.width / 2),
+      y: Math.round(rect.top),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height)
+    }));
+  }
+
+  function scheduleEmit() {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(emitSel, 140);
+  }
+
+  document.addEventListener('mouseup', scheduleEmit, true);
+  document.addEventListener('keyup', scheduleEmit, true);
+  document.addEventListener('mousedown', clearSel, true);
+  document.addEventListener('scroll', clearSel, true);
+  document.addEventListener('selectionchange', function () {
+    var sel = window.getSelection();
+    if (!sel || sel.isCollapsed) clearSel();
   }, true);
 })();
 `;
