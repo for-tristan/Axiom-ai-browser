@@ -387,6 +387,7 @@ function App() {
     isDark,
     tabBarColor,
     bgImage,
+    bgIsDark,
     setCustomBg,
     resetBackground,
     brandAccentId,
@@ -1618,6 +1619,8 @@ function App() {
           setAddOpen(true);
         }}
         bookmarks={bookmarks}
+        hasWallpaper={Boolean(bgImage)}
+        bgIsDark={bgIsDark}
       />
     );
   }

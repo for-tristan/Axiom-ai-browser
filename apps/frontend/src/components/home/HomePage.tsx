@@ -22,6 +22,8 @@ export interface HomePageProps {
   onRemoveShortcut: (id: string) => void;
   onOpenAddShortcut: () => void;
   bookmarks: BookmarkEntry[];
+  hasWallpaper?: boolean;
+  bgIsDark?: boolean;
 }
 
 function getGreeting(): string {
@@ -55,20 +57,29 @@ export function HomePage({
   onRemoveShortcut,
   onOpenAddShortcut,
   bookmarks,
+  hasWallpaper = false,
 }: HomePageProps) {
   const continueItems = bookmarks.slice(0, 3);
 
   return (
     <main
-      className="canvas-ambient ws-view-fade flex-1 min-w-0 flex flex-col items-center px-gutter-xl py-section-sm overflow-y-auto transition-all duration-300"
+      className={`${hasWallpaper ? "" : "canvas-ambient "}ws-view-fade flex-1 min-w-0 flex flex-col items-center px-gutter-xl py-section-sm overflow-y-auto transition-all duration-300`}
       style={{
-        backgroundImage: `radial-gradient(640px 260px at 50% 0%, ${activeWorkspace.color}14, transparent 70%)`,
+        backgroundImage: hasWallpaper
+          ? "linear-gradient(180deg, rgba(8, 10, 16, 0.52) 0%, rgba(8, 10, 16, 0.28) 44%, rgba(8, 10, 16, 0.58) 100%)"
+          : `radial-gradient(640px 260px at 50% 0%, ${activeWorkspace.color}14, transparent 70%)`,
       }}
     >
       <div className="w-full max-w-3xl flex flex-col items-center gap-section-sm my-auto">
         {/* Workspace badge & greeting */}
         <header className="flex flex-col items-center text-center gap-gutter-md">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container/80 border border-outline-subtle/70 font-label text-label-sm text-on-surface-variant">
+          <div
+            className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border font-label text-label-sm ${
+              hasWallpaper
+                ? "bg-black/45 backdrop-blur-md border-white/15 text-white/95 shadow-sm"
+                : "bg-surface-container/80 border-outline-subtle/70 text-on-surface-variant"
+            }`}
+          >
             <span
               className="w-2 h-2 rounded-full shrink-0"
               style={{ backgroundColor: activeWorkspace.color }}
@@ -79,10 +90,28 @@ export function HomePage({
             </span>
           </div>
           <div className="flex flex-col gap-gutter-xs">
-            <h1 className="font-display text-display-lg-mobile md:text-display-lg text-on-surface tracking-tight">
+            <h1
+              className={`font-display text-display-lg-mobile md:text-display-lg tracking-tight ${
+                hasWallpaper ? "text-white" : "text-on-surface"
+              }`}
+              style={
+                hasWallpaper
+                  ? { textShadow: "0 2px 18px rgba(0, 0, 0, 0.62), 0 1px 3px rgba(0, 0, 0, 0.78)" }
+                  : undefined
+              }
+            >
               {getGreeting()}
             </h1>
-            <p className="font-body text-body-md text-on-surface-variant">
+            <p
+              className={`font-body text-body-md ${
+                hasWallpaper ? "text-white/90" : "text-on-surface-variant"
+              }`}
+              style={
+                hasWallpaper
+                  ? { textShadow: "0 1px 12px rgba(0, 0, 0, 0.68), 0 1px 2px rgba(0, 0, 0, 0.82)" }
+                  : undefined
+              }
+            >
               What would you like to explore today?
             </p>
           </div>
@@ -104,7 +133,17 @@ export function HomePage({
 
         {/* Quick Access */}
         <section aria-labelledby="quick-access-heading" className="w-full flex flex-col gap-gutter-md">
-          <h2 id="quick-access-heading" className="font-label text-label-md text-on-surface-variant">
+          <h2
+            id="quick-access-heading"
+            className={`font-label text-label-md ${
+              hasWallpaper ? "text-white/90" : "text-on-surface-variant"
+            }`}
+            style={
+              hasWallpaper
+                ? { textShadow: "0 1px 10px rgba(0, 0, 0, 0.72)" }
+                : undefined
+            }
+          >
             Quick Access
           </h2>
           <ShortcutsGrid
@@ -118,7 +157,17 @@ export function HomePage({
         {/* Continue Browsing */}
         {continueItems.length > 0 && (
           <section aria-labelledby="continue-browsing-heading" className="w-full flex flex-col gap-gutter-md">
-            <h2 id="continue-browsing-heading" className="font-label text-label-md text-on-surface-variant">
+            <h2
+              id="continue-browsing-heading"
+              className={`font-label text-label-md ${
+                hasWallpaper ? "text-white/90" : "text-on-surface-variant"
+              }`}
+              style={
+                hasWallpaper
+                  ? { textShadow: "0 1px 10px rgba(0, 0, 0, 0.72)" }
+                  : undefined
+              }
+            >
               Continue Browsing
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
