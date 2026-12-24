@@ -36,6 +36,8 @@ interface NavigationBarProps {
   onForward: () => void;
   onReload: () => void;
   onStop: () => void;
+  onHome?: () => void;
+  isOnHome?: boolean;
   onAddressSearch: (text?: string) => void;
   setAddressQuery: (query: string) => void;
   setAiOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
@@ -82,6 +84,8 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onForward,
   onReload,
   onStop,
+  onHome,
+  isOnHome = false,
   onAddressSearch,
   setAddressQuery,
   setAiOpen,
@@ -286,10 +290,12 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   const winBtn =
     "w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift";
 
+  const canReload = Boolean(activeTab?.loading || (activeTab?.initialUrl && !activeTab?.internalPage));
+
   return (
     <nav
       aria-label="Browser navigation"
-      className="chrome-drag relative z-30 w-full bg-surface-container-low border-b border-outline-subtle px-gutter-md py-gutter-sm flex items-center gap-gutter-md"
+      className={`${unifiedTopBar ? "chrome-drag " : ""}relative z-30 w-full bg-surface-container-low border-b border-outline-subtle px-gutter-md py-gutter-sm flex items-center gap-gutter-md`}
     >
       {unifiedTopBar && (
         <div
@@ -344,15 +350,30 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         </button>
         <button
           type="button"
-          className={`nav-btn-reload ${navBtn} ${activeTab?.loading ? "is-spinning" : ""} text-on-surface-variant hover:text-on-surface`}
+          className={`nav-btn-reload ${navBtn} ${activeTab?.loading ? "is-spinning" : ""} ${canReload ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
           title={activeTab?.loading ? "Stop loading (Esc)" : "Reload (Ctrl+R)"}
           aria-label={activeTab?.loading ? "Stop loading" : "Reload page"}
           onClick={activeTab?.loading ? onStop : onReload}
+          disabled={!canReload}
         >
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
             {activeTab?.loading ? "close" : "refresh"}
           </span>
         </button>
+        {onHome && (
+          <button
+            type="button"
+            className={`${navBtn} ${!isOnHome ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
+            title="Home"
+            aria-label="Home"
+            onClick={onHome}
+            disabled={isOnHome}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              home
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Address + search form */}

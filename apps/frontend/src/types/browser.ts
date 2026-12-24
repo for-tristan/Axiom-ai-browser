@@ -26,6 +26,16 @@ export interface TabFolder {
   createdAt: number;
 }
 
+export interface TabHomeForwardState {
+  title: string;
+  url: string;
+  initialUrl?: string;
+  favicon?: string;
+  internalPage?: InternalPageId;
+  pdfPath?: string;
+  error?: string;
+}
+
 export interface Tab {
   id: number;
   title: string;
@@ -45,6 +55,12 @@ export interface Tab {
   pinned?: boolean;
   /** Optional folder inside the tab's workspace. */
   folderId?: string;
+  /** Keeps the <webview> mounted in the background when the user navigates Back to Homepage. */
+  mountedWebviewUrl?: string;
+  /** Incremented when navigating to a new site from Homepage after going Back, replacing discarded forward history. */
+  webviewInstanceId?: number;
+  /** Saved forward entry so pressing Forward from Homepage restores the page instantly without reload. */
+  homeForwardState?: TabHomeForwardState;
   /** Absolute local path of a PDF opened in-app (only when internalPage === "pdf").
       The PDF is rendered by the in-app PdfViewer (via a file:// webview) and its
       text is extracted for the AI exactly like a normal web page. */

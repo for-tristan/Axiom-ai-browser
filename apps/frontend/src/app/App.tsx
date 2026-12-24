@@ -358,7 +358,6 @@ function App() {
 
   const webviewRefs = useRef(new Map<number, ElectronWebviewElement>());
 
-  const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
   const [aiOpen, setAiOpen] = useState(() => localStorage.getItem(AI_OPEN_KEY) !== "0");
   const [pendingAiPrompt, setPendingAiPrompt] = useState<{ id: number; text: string } | null>(null);
@@ -414,6 +413,8 @@ function App() {
   const zoomLevel = zoomByTab[activeTabId] ?? 100;
 
   const activeTabIdRef = useRef(activeTabId);
+  const tabsRef = useRef(tabs);
+  useEffect(() => { tabsRef.current = tabs; }, [tabs]);
   const tabsCountRef = useRef(tabs.length);
   useEffect(() => { tabsCountRef.current = tabs.length; }, [tabs.length]);
   const selectTabRef = useRef(selectTab);
@@ -528,9 +529,14 @@ function App() {
   // Keep Back/Forward buttons synced when switching active tab or split pane.
   useEffect(() => {
     const wv = webviewRefs.current.get(activeTabId);
-    setCanGoBack(wv?.canGoBack?.() ?? false);
     setCanGoForward(wv?.canGoForward?.() ?? false);
-  }, [activeTabId]);
+  }, [activeTabId, activeTab?.initialUrl, activeTab?.internalPage]);
+
+  const isActiveTabOnHome = !activeTab || (!activeTab.initialUrl && !activeTab.internalPage);
+  const effectiveCanGoBack = !isActiveTabOnHome;
+  const effectiveCanGoForward = isActiveTabOnHome
+    ? Boolean(activeTab?.homeForwardState)
+    : Boolean(!activeTab?.internalPage && canGoForward);
   // closing a tab leaves the old URL in the address bar because the
   // onSelectTab handler (which updates addressQuery) doesn't fire on
   // close — closeTab switches the active tab internally.
@@ -578,20 +584,47 @@ function App() {
 
   function getWebviewRef(id: number, initialUrl: string) {
     const fallbackTitle = hostnameOf(initialUrl);
-  return (element: ElectronWebviewElement | null) => {
+    let boundElement: ElectronWebviewElement | null = null;
+    const isParkedAtHome = () => {
+      const t = tabsRef.current.find((x) => x.id === id);
+      return Boolean(t && !t.initialUrl && t.homeForwardState);
+    };
+    return (element: ElectronWebviewElement | null) => {
       if (!element) {
-        webviewRefs.current.delete(id);
+        if (boundElement && webviewRefs.current.get(id) === boundElement) {
+          webviewRefs.current.delete(id);
+        }
         return;
       }
+      boundElement = element;
       webviewRefs.current.set(id, element);
       if (element.dataset.axiomBound === "1") return;
       element.dataset.axiomBound = "1";
 
-      element.addEventListener("did-start-loading", () => updateTab(id, { loading: true, error: undefined }));
-      element.addEventListener("did-stop-loading", () => updateTab(id, { loading: false }));
+      element.addEventListener("did-start-loading", () => {
+        if (isParkedAtHome()) return;
+        updateTab(id, { loading: true, error: undefined });
+      });
+      element.addEventListener("did-stop-loading", () => {
+        if (activeTabIdRef.current === id && !isParkedAtHome()) {
+          setCanGoForward(element.canGoForward());
+        }
+        if (isParkedAtHome()) return;
+        updateTab(id, { loading: false });
+      });
       element.addEventListener("page-favicon-updated", (event) => {
         const { favicons } = event as FaviconEvent;
         if (favicons?.[0]) {
+          if (isParkedAtHome()) {
+            setTabs((prev) =>
+              prev.map((t) =>
+                t.id === id && t.homeForwardState
+                  ? { ...t, homeForwardState: { ...t.homeForwardState, favicon: favicons[0] } }
+                  : t,
+              ),
+            );
+            return;
+          }
           updateTab(id, { favicon: favicons[0] });
           addHistoryEntry(element.getTitle() || fallbackTitle, element.getURL() || initialUrl, favicons[0]);
         }
@@ -599,9 +632,18 @@ function App() {
 
       const updateNavigation = (event: Event) => {
         const { url } = event as NavigationEvent;
+        if (isParkedAtHome()) {
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === id && t.homeForwardState
+                ? { ...t, homeForwardState: { ...t.homeForwardState, url, error: undefined } }
+                : t,
+            ),
+          );
+          return;
+        }
         if (activeTabIdRef.current === id) {
           setAddressQuery(url);
-          setCanGoBack(element.canGoBack());
           setCanGoForward(element.canGoForward());
         }
         updateTab(id, { url, error: undefined });
@@ -613,13 +655,34 @@ function App() {
       element.addEventListener("page-title-updated", (event) => {
         const e = event as PageTitleEvent;
         const newTitle = e.title.trim() || fallbackTitle;
+        if (isParkedAtHome()) {
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === id && t.homeForwardState
+                ? { ...t, homeForwardState: { ...t.homeForwardState, title: newTitle } }
+                : t,
+            ),
+          );
+          return;
+        }
         updateTab(id, { title: newTitle });
         addHistoryEntry(newTitle, element.getURL() || initialUrl);
       });
       element.addEventListener("did-fail-load", (event) => {
         const e = event as LoadFailureEvent;
         if (!e.isMainFrame || e.errorCode === -3) return;
-        updateTab(id, { error: describeLoadError(e.errorDescription) });
+        const message = describeLoadError(e.errorDescription);
+        if (isParkedAtHome()) {
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === id && t.homeForwardState
+                ? { ...t, homeForwardState: { ...t.homeForwardState, error: message } }
+                : t,
+            ),
+          );
+          return;
+        }
+        updateTab(id, { error: message });
       });
       
       const allowWebNavigation = (event: Event) => {
@@ -644,6 +707,9 @@ function App() {
         const savedZoom = zoomByTabRef.current[id] ?? 100;
         if (savedZoom !== 100) {
           element.setZoomFactor?.(savedZoom / 100);
+        }
+        if (activeTabIdRef.current === id && !isParkedAtHome()) {
+          setCanGoForward(element.canGoForward());
         }
       });
 
@@ -692,6 +758,9 @@ function App() {
         url: meta.url,
         internalPage: page,
         initialUrl: undefined,
+        mountedWebviewUrl: undefined,
+        homeForwardState: undefined,
+        pdfPath: undefined,
         error: undefined,
         loading: false,
       });
@@ -759,19 +828,108 @@ function App() {
     const activeId = activeTab.id;
     const currentWebview = webviewRefs.current.get(activeId);
     const title = hostnameOf(url);
+    const hadParkedWebview = !activeTab.initialUrl && Boolean(activeTab.mountedWebviewUrl);
+    const nextInstanceId = hadParkedWebview
+      ? (activeTab.webviewInstanceId ?? 0) + 1
+      : (activeTab.webviewInstanceId ?? 0);
+    const nextSeedUrl = activeTab.initialUrl ?? url;
 
     updateTab(activeId, {
       title: activeTab.initialUrl ? activeTab.title : title,
       url,
-      initialUrl: activeTab.initialUrl ?? url,
+      initialUrl: nextSeedUrl,
+      mountedWebviewUrl: nextSeedUrl,
+      webviewInstanceId: nextInstanceId,
+      homeForwardState: undefined,
       internalPage: undefined,
+      pdfPath: undefined,
       error: undefined,
     });
 
     addHistoryEntry(title, url);
+    setAddressQuery(url);
 
-    if (currentWebview) currentWebview.loadURL(url).catch(console.error);
+    if (!hadParkedWebview && activeTab.initialUrl && currentWebview) {
+      currentWebview.loadURL(url).catch(console.error);
+    }
     setQuery("");
+  }
+
+  function transitionTabToHome(tab: Tab) {
+    if (!tab.initialUrl && !tab.internalPage) return;
+    updateTab(tab.id, {
+      homeForwardState: {
+        title: tab.title,
+        url: tab.url || tab.initialUrl || "",
+        initialUrl: tab.initialUrl,
+        favicon: tab.favicon,
+        internalPage: tab.internalPage,
+        pdfPath: tab.pdfPath,
+        error: tab.error,
+      },
+      mountedWebviewUrl: tab.mountedWebviewUrl ?? tab.initialUrl,
+      initialUrl: undefined,
+      internalPage: undefined,
+      pdfPath: undefined,
+      url: "",
+      title: "New Tab",
+      favicon: undefined,
+      loading: false,
+      error: undefined,
+    });
+    if (tab.id === activeTabIdRef.current) {
+      setAddressQuery("");
+      if (findOpen) handleFindClose();
+    }
+  }
+
+  function handleGoBack() {
+    if (!activeTab) return;
+    if (!activeTab.initialUrl && !activeTab.internalPage) return;
+    const wv = webviewRefs.current.get(activeTab.id);
+    if (activeTab.initialUrl && !activeTab.internalPage && wv?.canGoBack?.()) {
+      wv.goBack();
+      return;
+    }
+    transitionTabToHome(activeTab);
+  }
+
+  function handleGoForward() {
+    if (!activeTab) return;
+    const onHome = !activeTab.initialUrl && !activeTab.internalPage;
+    if (onHome) {
+      const fwd = activeTab.homeForwardState;
+      if (!fwd) return;
+      updateTab(activeTab.id, {
+        title: fwd.title,
+        url: fwd.url,
+        initialUrl: fwd.initialUrl,
+        favicon: fwd.favicon,
+        internalPage: fwd.internalPage,
+        pdfPath: fwd.pdfPath,
+        error: fwd.error,
+        loading: false,
+        homeForwardState: undefined,
+      });
+      setAddressQuery(fwd.url);
+      const wv = webviewRefs.current.get(activeTab.id);
+      setCanGoForward(wv?.canGoForward?.() ?? false);
+      return;
+    }
+    const wv = webviewRefs.current.get(activeTab.id);
+    if (activeTab.initialUrl && !activeTab.internalPage && wv?.canGoForward?.()) {
+      wv.goForward();
+    }
+  }
+
+  function handleGoHome() {
+    if (!activeTab) return;
+    const configured = (localStorage.getItem("axiom-homepage-url") ?? "axiom://home").trim();
+    if (!configured || /^(axiom|browser):\/\/home$/i.test(configured)) {
+      transitionTabToHome(activeTab);
+      return;
+    }
+    navigateTo(configured);
   }
 
   // ── Control center (main menu) actions ──────────────────────────────────
@@ -1033,6 +1191,8 @@ function App() {
     handleFindClose,
     findOpen,
     handleToggleSplitView,
+    handleGoBack,
+    handleGoForward,
     commandPaletteOpen,
     toggleCommandPalette: () => setCommandPaletteOpen((v) => !v),
     closeCommandPalette: () => setCommandPaletteOpen(false),
@@ -1061,6 +1221,8 @@ function App() {
       handleFindClose,
       findOpen,
       handleToggleSplitView,
+      handleGoBack,
+      handleGoForward,
       commandPaletteOpen,
       toggleCommandPalette: () => setCommandPaletteOpen((v) => !v),
       closeCommandPalette: () => setCommandPaletteOpen(false),
@@ -1114,7 +1276,13 @@ function App() {
       if (mod && key === "b") { event.preventDefault(); s.openInternalPage("bookmarks"); return; }
       if (mod && key === "j") { event.preventDefault(); s.openInternalPage("downloads"); return; }
       if (mod && key === ",") { event.preventDefault(); s.openInternalPage("settings"); return; }
-      if ((mod && key === "r") || event.key === "F5") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.reload(); return; }
+      if ((mod && key === "r") || event.key === "F5") {
+        event.preventDefault();
+        if (s.activeTab?.initialUrl && !s.activeTab.internalPage) {
+          webviewRefs.current.get(s.activeTabId)?.reload();
+        }
+        return;
+      }
       if (mod && event.key === "Tab") { event.preventDefault(); s.stepTab(event.shiftKey ? -1 : 1); return; }
       if (mod && /^[1-9]$/.test(event.key)) {
         event.preventDefault();
@@ -1122,8 +1290,16 @@ function App() {
         if (s.tabs[index]) s.selectTab(s.tabs[index].id);
         return;
       }
-      if (event.altKey && event.key === "ArrowLeft") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.goBack(); return; }
-      if (event.altKey && event.key === "ArrowRight") { event.preventDefault(); webviewRefs.current.get(s.activeTabId)?.goForward(); return; }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === "ArrowLeft") {
+        event.preventDefault();
+        s.handleGoBack();
+        return;
+      }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === "ArrowRight") {
+        event.preventDefault();
+        s.handleGoForward();
+        return;
+      }
       if (event.key === "Escape") {
         if (s.commandPaletteOpen) { event.preventDefault(); s.closeCommandPalette(); return; }
         if (s.findOpen) { event.preventDefault(); s.handleFindClose(); return; }
@@ -1403,8 +1579,8 @@ function App() {
 
       <NavigationBar
         activeTab={activeTab}
-        canGoBack={canGoBack}
-        canGoForward={canGoForward}
+        canGoBack={effectiveCanGoBack}
+        canGoForward={effectiveCanGoForward}
         addressQuery={addressQuery}
         aiOpen={aiOpen}
         isCurrentBookmarked={isBookmarked(activeTab?.url)}
@@ -1413,10 +1589,16 @@ function App() {
         bookmarks={bookmarks}
         shortcuts={shortcuts}
         searchEngineId={searchEngineId}
-        onBack={() => webviewRefs.current.get(activeTabId)?.goBack()}
-        onForward={() => webviewRefs.current.get(activeTabId)?.goForward()}
-        onReload={() => webviewRefs.current.get(activeTabId)?.reload()}
+        onBack={handleGoBack}
+        onForward={handleGoForward}
+        onReload={() => {
+          if (activeTab?.initialUrl && !activeTab.internalPage) {
+            webviewRefs.current.get(activeTabId)?.reload();
+          }
+        }}
         onStop={() => webviewRefs.current.get(activeTabId)?.stop()}
+        onHome={handleGoHome}
+        isOnHome={isActiveTabOnHome}
         onAddressSearch={(text) => navigateTo(text ?? addressQuery)}
         setAddressQuery={setAddressQuery}
         setAiOpen={setAiOpen}
@@ -1545,37 +1727,41 @@ function App() {
               <section
                 className={`webview-host ${showWebviewHost ? "visible" : ""} ${activeSplitPair ? "!absolute !inset-0" : ""} ${isDraggingSplit ? "pointer-events-none" : ""}`}
               >
-                {tabs.filter((t) => t.initialUrl && !t.internalPage).map((tab) => {
+                {tabs.filter((t) => Boolean(t.mountedWebviewUrl || t.initialUrl) && (!t.internalPage || Boolean(t.homeForwardState?.initialUrl))).map((tab) => {
+                  const seedUrl = tab.mountedWebviewUrl || tab.initialUrl!;
+                  const tabShowsWebview = Boolean(tab.initialUrl && !tab.internalPage && !tab.error);
                   let isVisible = false;
                   let style: React.CSSProperties | undefined;
 
-                  if (activeSplitPair) {
-                    if (tab.id === leftTab?.id && !tab.error) {
+                  if (tabShowsWebview) {
+                    if (activeSplitPair) {
+                      if (tab.id === leftTab?.id) {
+                        isVisible = true;
+                        style = {
+                          left: 0,
+                          width: `calc(${splitRatio * 100}% - 3px)`,
+                          top: "30px",
+                          height: "calc(100% - 30px)",
+                        };
+                      } else if (tab.id === rightTab?.id) {
+                        isVisible = true;
+                        style = {
+                          left: `calc(${splitRatio * 100}% + 3px)`,
+                          width: `calc(${(1 - splitRatio) * 100}% - 3px)`,
+                          top: "30px",
+                          height: "calc(100% - 30px)",
+                        };
+                      }
+                    } else if (tab.id === activeTabId) {
                       isVisible = true;
-                      style = {
-                        left: 0,
-                        width: `calc(${splitRatio * 100}% - 3px)`,
-                        top: "30px",
-                        height: "calc(100% - 30px)",
-                      };
-                    } else if (tab.id === rightTab?.id && !tab.error) {
-                      isVisible = true;
-                      style = {
-                        left: `calc(${splitRatio * 100}% + 3px)`,
-                        width: `calc(${(1 - splitRatio) * 100}% - 3px)`,
-                        top: "30px",
-                        height: "calc(100% - 30px)",
-                      };
                     }
-                  } else if (tab.id === activeTabId && !tab.error) {
-                    isVisible = true;
                   }
 
                   return (
                     <webview
-                      key={tab.id}
-                      ref={getWebviewRef(tab.id, tab.initialUrl!)}
-                      src={tab.initialUrl}
+                      key={`${tab.id}-${tab.webviewInstanceId ?? 0}`}
+                      ref={getWebviewRef(tab.id, seedUrl)}
+                      src={seedUrl}
                       webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"
                       className={`browser-webview ${isVisible ? "active" : ""}`}
                       style={style}
