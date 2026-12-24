@@ -274,6 +274,16 @@ export function WorkspaceOverview({
             Active
           </span>
 
+          {activeWorkspace.isolatedSession && (
+            <span
+              title="Separate cookies and logins for this workspace"
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-container-low border border-outline-subtle/70 text-[11px] font-label text-on-surface-variant"
+            >
+              <span className="material-symbols-outlined text-[13px] text-primary" aria-hidden="true">shield_person</span>
+              Isolated
+            </span>
+          )}
+
           {webTabCount >= 2 && (
             <button
               type="button"

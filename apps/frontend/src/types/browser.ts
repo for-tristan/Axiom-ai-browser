@@ -16,6 +16,8 @@ export interface Workspace {
   icon: string;
   color: string;
   createdAt: number;
+  /** When true, tabs in this workspace use an isolated Electron session partition (separate cookies/logins). */
+  isolatedSession?: boolean;
 }
 
 export interface TabFolder {

@@ -73,7 +73,10 @@ function loadWorkspaces(): Workspace[] {
         typeof ws.icon === "string" &&
         typeof ws.color === "string"
       );
-    });
+    }).map((ws) => ({
+      ...ws,
+      ...(typeof ws.isolatedSession === "boolean" ? { isolatedSession: ws.isolatedSession } : {}),
+    }));
     return valid.length > 0 ? valid : DEFAULT_WORKSPACES;
   } catch {
     return DEFAULT_WORKSPACES;
@@ -130,13 +133,19 @@ export function useWorkspaces() {
     }
   }
 
-  function createWorkspace(name: string, icon: string, color: string): Workspace {
+  function createWorkspace(
+    name: string,
+    icon: string,
+    color: string,
+    isolatedSession = false,
+  ): Workspace {
     const ws: Workspace = {
       id: `ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: name.trim(),
       icon,
       color,
       createdAt: Date.now(),
+      isolatedSession,
     };
     setWorkspaces((prev) => [...prev, ws]);
     return ws;
@@ -144,7 +153,7 @@ export function useWorkspaces() {
 
   function updateWorkspace(
     id: string,
-    updates: Partial<Pick<Workspace, "name" | "icon" | "color">>,
+    updates: Partial<Pick<Workspace, "name" | "icon" | "color" | "isolatedSession">>,
   ) {
     setWorkspaces((prev) =>
       prev.map((ws) =>

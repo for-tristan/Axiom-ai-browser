@@ -1,24 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import AIChat from "../features/assistant/AIChat";
 import { TabBar } from "../components/layout/TabBar";
 import { VerticalTabBar } from "../components/layout/VerticalTabBar";
 import { NavigationBar } from "../components/layout/NavigationBar";
 import { FindInPageBar } from "../components/search/FindInPageBar";
-import { CommandPalette, type CommandActionId } from "../components/search/CommandPalette";
+import type { CommandActionId } from "../components/search/CommandPalette";
 import { SplitPaneHeader } from "../components/split/SplitPaneHeader";
 import { SplitPanePicker } from "../components/split/SplitPanePicker";
-import { HistoryPage } from "../components/history/HistoryPage";
-import { BookmarksPage } from "../components/bookmarks/BookmarksPage";
-import { SettingsPage } from "../components/settings/SettingsPage";
-import { DownloadsPanel } from "../components/downloads/DownloadsPanel";
-import { PdfViewer } from "../components/pdf/PdfViewer";
 import { Toast, type ToastData } from "../components/common/Toast";
+import { LazyFallback } from "../components/common/LazyFallback";
 import { WorkspaceModal } from "../components/workspaces/WorkspaceModal";
 import { WorkspaceOverview } from "../components/workspaces/WorkspaceOverview";
 import { SelectionToolbar, type SelectionToolbarAction } from "../components/webview/SelectionToolbar";
 import { WebviewContextMenu, type WebviewMenuState } from "../components/webview/WebviewContextMenu";
-import { ReadingModeOverlay, type ReaderArticle } from "../components/reader/ReadingModeOverlay";
+import {
+  LazyAIChat,
+  LazyBookmarksPage,
+  LazyCommandPalette,
+  LazyDownloadsPanel,
+  LazyHistoryPage,
+  LazyPdfViewer,
+  LazyReadingModeOverlay,
+  LazySettingsPage,
+} from "./lazyPages";
 import type { WebviewAudioStatePayload, WebviewContextMenuPayload } from "../types/electron";
 import { useTabs } from "../hooks/useTabs";
 import { useWorkspaces } from "../hooks/useWorkspaces";
@@ -28,13 +32,11 @@ import { useHistory } from "../hooks/useHistory";
 import { useBookmarks } from "../hooks/useBookmarks";
 import { useDownloads } from "../hooks/useDownloads";
 import { useSearchEngine, buildSearchUrl } from "../hooks/useSearchEngine";
+import { useSplitView } from "../hooks/useSplitView";
+import { useReadingMode } from "../hooks/useReadingMode";
+import { useFindInPage } from "../hooks/useFindInPage";
+import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import type { InternalPageId, Tab, Workspace } from "../types/browser";
-import {
-  parseShortcutMessage,
-  parseSelectionMessage,
-  WEBVIEW_SHORTCUTS_SCRIPT,
-  WEBVIEW_SELECTION_SCRIPT,
-} from "../features/webviewShortcuts";
 import "./App.css";
 
 const AI_OPEN_KEY = "axiom-ai-open";
@@ -134,14 +136,6 @@ function safeCanGoForward(wv: ElectronWebviewElement | undefined): boolean {
   }
 }
 
-function safeStopFindInPage(wv: ElectronWebviewElement | undefined) {
-  try {
-    wv?.stopFindInPage?.("clearSelection");
-  } catch {
-    // Ignore if webview is not yet dom-ready
-  }
-}
-
 function safeReloadWebview(wv: ElectronWebviewElement | undefined) {
   try {
     wv?.reload?.();
@@ -193,7 +187,7 @@ type LoadFailureEvent = Event & {
   errorDescription: string;
 };
 type NavigationEvent = Event & { url: string };
-type ConsoleMessageEvent = Event & { message?: string };
+type IpcMessageEvent = Event & { channel?: string; args?: unknown[] };
 type FoundInPageEvent = Event & {
   result?: { activeMatchOrdinal: number; matches: number; finalUpdate: boolean };
 };
@@ -273,8 +267,8 @@ function App() {
     showToast(`Switched to ${ws.name}`, ws.icon);
   }
 
-  function handleCreateWorkspaceSubmit(data: { name: string; icon: string; color: string }) {
-    const created = createWorkspace(data.name, data.icon, data.color);
+  function handleCreateWorkspaceSubmit(data: { name: string; icon: string; color: string; isolatedSession: boolean }) {
+    const created = createWorkspace(data.name, data.icon, data.color, data.isolatedSession);
     setWorkspaceModal({ open: false, mode: "create" });
     setActiveWorkspaceId(created.id);
     switchWorkspace(created.id);
@@ -282,7 +276,7 @@ function App() {
     showToast(`Created "${created.name}" workspace`, created.icon);
   }
 
-  function handleEditWorkspaceSubmit(data: { name: string; icon: string; color: string }) {
+  function handleEditWorkspaceSubmit(data: { name: string; icon: string; color: string; isolatedSession: boolean }) {
     if (!workspaceModal.target) return;
     updateWorkspace(workspaceModal.target.id, data);
     setWorkspaceModal({ open: false, mode: "create" });
@@ -307,10 +301,13 @@ function App() {
     showToast("Folder removed", "folder_off");
   }
 
+  const eventIdRef = useRef(0);
+  const nextEventId = () => ++eventIdRef.current;
+
   function handleSummarizeWorkspace() {
     setAiOpen(true);
     setPendingAiPrompt({
-      id: Date.now(),
+      id: nextEventId(),
       text: `Summarize the key topics and main points across all open tabs in the ${activeWorkspace.name} workspace.`,
     });
   }
@@ -344,49 +341,6 @@ function App() {
     return parts.join("\n\n").slice(0, 15000);
   }
 
-  // Silent workspace keyboard shortcuts: Alt+1..9 and Ctrl+Alt+Left/Right.
-  // Uses event.code for Digit1..Digit9 so shortcuts work in Arabic & English layouts.
-  const workspaceShortcutRef = useRef({
-    workspaces,
-    activeWorkspaceId,
-    handleSwitchWorkspace,
-  });
-  useEffect(() => {
-    workspaceShortcutRef.current = {
-      workspaces,
-      activeWorkspaceId,
-      handleSwitchWorkspace,
-    };
-  });
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const { workspaces: wsList, activeWorkspaceId: currentId, handleSwitchWorkspace: switchWs } =
-        workspaceShortcutRef.current;
-      if (wsList.length <= 1) return;
-
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-        const m = event.code.match(/^Digit([1-9])$/);
-        if (m) {
-          const idx = Number(m[1]) - 1;
-          const target = wsList[idx];
-          if (target) {
-            event.preventDefault();
-            switchWs(target.id);
-          }
-        }
-      } else if (event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey) {
-        if (event.code === "ArrowRight" || event.code === "ArrowLeft") {
-          event.preventDefault();
-          const currentIdx = Math.max(0, wsList.findIndex((w) => w.id === currentId));
-          const delta = event.code === "ArrowRight" ? 1 : -1;
-          const nextIdx = (currentIdx + delta + wsList.length) % wsList.length;
-          switchWs(wsList[nextIdx].id);
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
   const { shortcuts, addShortcut, removeShortcut } = useShortcuts();
   const {
     setThemeMode,
@@ -441,12 +395,6 @@ function App() {
   const [aiOpen, setAiOpen] = useState(() => localStorage.getItem(AI_OPEN_KEY) !== "0");
   const [pendingAiPrompt, setPendingAiPrompt] = useState<{ id: number; text: string } | null>(null);
 
-  const [findOpen, setFindOpen] = useState(false);
-  const [findQuery, setFindQuery] = useState("");
-  const [findMatchCase, setFindMatchCase] = useState(false);
-  const [findResult, setFindResult] = useState({ active: 0, total: 0 });
-  const findInputRef = useRef<HTMLInputElement>(null);
-
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [zenMode, setZenMode] = useState(() => localStorage.getItem("axiom-zen-mode") === "1");
   const [zenTopReveal, setZenTopReveal] = useState(false);
@@ -470,7 +418,6 @@ function App() {
     tabId: number;
   } | null>(null);
   const [contextMenu, setContextMenu] = useState<WebviewMenuState | null>(null);
-  const [readingArticleByTab, setReadingArticleByTab] = useState<Record<number, ReaderArticle | undefined>>({});
   const thumbnailTimerRef = useRef<number | null>(null);
   const [verticalTabs, setVerticalTabs] = useState(() => localStorage.getItem("axiom-vertical-tabs") !== "0");
   const [verticalCollapsed, setVerticalCollapsed] = useState(() => localStorage.getItem("axiom-vertical-collapsed") === "1");
@@ -496,7 +443,7 @@ function App() {
 
   function showToast(message: string, icon?: string) {
     if (toastTimerRef.current != null) window.clearTimeout(toastTimerRef.current);
-    setToast({ id: Date.now(), message, icon });
+    setToast({ id: nextEventId(), message, icon });
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
       toastTimerRef.current = null;
@@ -522,15 +469,6 @@ function App() {
   useEffect(() => { tabsCountRef.current = tabs.length; }, [tabs.length]);
   const selectTabRef = useRef(selectTab);
   useEffect(() => { selectTabRef.current = selectTab; }, [selectTab]);
-
-  // Split View state: pairs of { leftId, rightId }. When rightId is null, the
-  // right pane shows SplitPanePicker. Pairs survive switching to a third tab.
-  const [splitPairs, setSplitPairs] = useState<Array<{ leftId: number; rightId: number | null }>>([]);
-  const [splitRatio, setSplitRatio] = useState(0.5);
-  const [isDraggingSplit, setIsDraggingSplit] = useState(false);
-  const splitContainerRef = useRef<HTMLDivElement>(null);
-  const splitRafRef = useRef<number | null>(null);
-  const pendingSplitRatioRef = useRef(0.5);
 
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -567,8 +505,10 @@ function App() {
   }, [clearHistory, clearCompletedDownloads]);
 
   // Apply General → Spellcheck & Startup Behavior once on mount.
-  const startupActionsRef = useRef({ reopenClosedTab, navigateTo });
-  useEffect(() => { startupActionsRef.current = { reopenClosedTab, navigateTo }; });
+  const startupActionsRef = useRef<{ reopenClosedTab: () => void; navigateTo: (text: string) => void }>({
+    reopenClosedTab: () => {},
+    navigateTo: () => {},
+  });
   useEffect(() => {
     document.documentElement.spellcheck = localStorage.getItem("axiom-spellcheck") !== "0";
     const mode = localStorage.getItem("axiom-startup-mode");
@@ -600,34 +540,6 @@ function App() {
       tabBarColor,
     });
   }, [isDark, tabBarColor]);
-
-  const activeSplitPair = useMemo(() => {
-    const pair = splitPairs.find((p) => p.leftId === activeTabId || p.rightId === activeTabId);
-    if (!pair) return undefined;
-    const left = tabs.find((t) => t.id === pair.leftId && !t.closing);
-    if (!left) return undefined;
-    if (pair.rightId !== null) {
-      const right = tabs.find((t) => t.id === pair.rightId && !t.closing);
-      if (!right) return undefined;
-    }
-    return pair;
-  }, [splitPairs, activeTabId, tabs]);
-
-  const leftTab = activeSplitPair ? tabs.find((t) => t.id === activeSplitPair.leftId && !t.closing) : undefined;
-  const rightTab = activeSplitPair?.rightId != null ? tabs.find((t) => t.id === activeSplitPair.rightId && !t.closing) : undefined;
-
-  const splitTabIds = useMemo(() => {
-    const ids = new Set<number>();
-    for (const p of splitPairs) {
-      const leftOk = tabs.some((t) => t.id === p.leftId && !t.closing);
-      const rightOk = p.rightId === null || tabs.some((t) => t.id === p.rightId && !t.closing);
-      if (leftOk && rightOk) {
-        ids.add(p.leftId);
-        if (p.rightId !== null) ids.add(p.rightId);
-      }
-    }
-    return ids;
-  }, [splitPairs, tabs]);
 
   // Keep Back/Forward buttons synced when switching active tab or split pane.
   useEffect(() => {
@@ -674,53 +586,7 @@ function App() {
             ? `Translate this to Arabic (or English if it is already Arabic):\n\n"${text}"`
             : `About this excerpt:\n\n"${text}"\n\n`;
     setAiOpen(true);
-    setPendingAiPrompt({ id: Date.now(), text: prompt });
-  }
-
-  async function handleToggleReadingMode() {
-    if (!activeTab || !activeTab.initialUrl || activeTab.internalPage) return;
-    if (readingArticleByTab[activeTab.id]) {
-      setReadingArticleByTab((prev) => ({ ...prev, [activeTab.id]: undefined }));
-      return;
-    }
-    const wv = webviewRefs.current.get(activeTab.id);
-    if (!wv) return;
-    const script = `
-      (function () {
-        var root = document.querySelector('article, main, [role="main"]') || document.body;
-        var titleEl = document.querySelector('h1') || document.querySelector('title');
-        var title = (titleEl && titleEl.innerText ? titleEl.innerText : document.title || '').trim();
-        var siteMeta = document.querySelector('meta[property="og:site_name"]');
-        var bylineEl = document.querySelector('[rel="author"], .byline, .author');
-        var blocks = [];
-        var nodes = root.querySelectorAll('h2, h3, p, blockquote, pre, li');
-        for (var i = 0; i < nodes.length && blocks.length < 180; i++) {
-          var el = nodes[i];
-          var tag = el.tagName.toLowerCase();
-          var txt = (el.innerText || el.textContent || '').trim();
-          if (!txt || txt.length < 2) continue;
-          if ((tag === 'p' || tag === 'li') && txt.length < 12) continue;
-          blocks.push({ type: tag, text: txt.slice(0, 4000) });
-        }
-        return {
-          title: title || document.title || location.hostname,
-          siteName: siteMeta ? siteMeta.content : location.hostname.replace(/^www\\./, ''),
-          byline: bylineEl ? (bylineEl.innerText || '').trim().slice(0, 120) : undefined,
-          url: location.href,
-          blocks: blocks
-        };
-      })()
-    `;
-    try {
-      const result = await wv.executeJavaScript(script) as ReaderArticle | null;
-      if (result && Array.isArray(result.blocks) && result.blocks.length > 0) {
-        setReadingArticleByTab((prev) => ({ ...prev, [activeTab.id]: result }));
-      } else {
-        showToast("Couldn't extract article for Reading Mode", "menu_book");
-      }
-    } catch {
-      showToast("Couldn't open Reading Mode on this page", "menu_book");
-    }
+    setPendingAiPrompt({ id: nextEventId(), text: prompt });
   }
 
   // Subscribe to Electron webview context-menu & audio-state IPC events.
@@ -775,6 +641,7 @@ function App() {
   }, [updateTab]);
 
   // Auto-sleep inactive tabs after 30 minutes when enabled in Settings.
+  const splitTabIdsRef = useRef<Set<number>>(new Set());
   useEffect(() => {
     const SLEEP_AFTER_MS = 30 * 60 * 1000;
     const interval = window.setInterval(() => {
@@ -788,7 +655,7 @@ function App() {
           t.sleeping ||
           !t.initialUrl ||
           t.internalPage ||
-          splitTabIds.has(t.id)
+          splitTabIdsRef.current.has(t.id)
         ) {
           continue;
         }
@@ -987,8 +854,6 @@ function App() {
       // page's scrollbars. The site-color sampler (SITE_THEME_SCRIPT) is
       // intentionally NOT injected anymore — color shifts are removed.
       element.addEventListener("dom-ready", () => {
-        element.executeJavaScript(WEBVIEW_SHORTCUTS_SCRIPT).catch(() => {});
-        element.executeJavaScript(WEBVIEW_SELECTION_SCRIPT).catch(() => {});
         // Hide the page's scrollbars so loaded sites render without the
         // browser scrollbar gutter (matches the app's chrome-less feel).
         element.insertCSS(HIDE_SCROLLBAR_CSS).catch(() => {});
@@ -1003,27 +868,29 @@ function App() {
         }
       });
 
-      // The injected shortcut & selection scripts report through console.log.
-      element.addEventListener("console-message", ((event: ConsoleMessageEvent) => {
-        if (!event.message) return;
-        const shortcut = parseShortcutMessage(event.message);
-        if (shortcut) {
-          window.dispatchEvent(new KeyboardEvent("keydown", { ...shortcut, bubbles: true, cancelable: true }));
+      // Native IPC messages emitted by desktop/webview-preload.js via sendToHost().
+      element.addEventListener("ipc-message", ((event: IpcMessageEvent) => {
+        const channel = event.channel;
+        const payload = event.args?.[0];
+        if (channel === "axiom-key" && payload && typeof payload === "object") {
+          const k = payload as { key: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean };
+          window.dispatchEvent(new KeyboardEvent("keydown", { ...k, bubbles: true, cancelable: true }));
           return;
         }
-        const sel = parseSelectionMessage(event.message);
-        if (sel && activeTabIdRef.current === id) {
-          if (sel.clear === true) {
-            setSelectionToolbar(null);
-          } else {
-            const rect = element.getBoundingClientRect();
-            setSelectionToolbar({
-              text: sel.payload.text,
-              x: rect.left + sel.payload.x,
-              y: rect.top + sel.payload.y,
-              tabId: id,
-            });
-          }
+        if (activeTabIdRef.current !== id) return;
+        if (channel === "axiom-selection-clear") {
+          setSelectionToolbar(null);
+          return;
+        }
+        if (channel === "axiom-selection" && payload && typeof payload === "object") {
+          const s = payload as { text: string; x: number; y: number };
+          const rect = element.getBoundingClientRect();
+          setSelectionToolbar({
+            text: s.text,
+            x: rect.left + s.x,
+            y: rect.top + s.y,
+            tabId: id,
+          });
         }
       }) as EventListener);
 
@@ -1157,11 +1024,12 @@ function App() {
     }
     setQuery("");
   }
+  useEffect(() => { startupActionsRef.current = { reopenClosedTab, navigateTo }; });
 
   function transitionTabToHome(tab: Tab) {
     if (!tab.initialUrl && !tab.internalPage) return;
     if (tab.initialUrl && !tab.internalPage) captureTabThumbnail(tab.id);
-    setReadingArticleByTab((prev) => ({ ...prev, [tab.id]: undefined }));
+    clearReadingMode(tab.id);
     updateTab(tab.id, {
       homeForwardState: {
         title: tab.title,
@@ -1307,168 +1175,10 @@ function App() {
     });
   }, []);
 
-  function handleToggleSplitView() {
-    if (activeSplitPair) {
-      setSplitPairs((prev) => prev.filter((p) => p !== activeSplitPair));
-      return;
-    }
-    setSplitPairs((prev) => [...prev, { leftId: activeTabId, rightId: null }]);
-  }
-
-  function handleSplitWithTab(targetId: number) {
-    if (targetId === activeTabId) {
-      if (!activeSplitPair) {
-        setSplitPairs((prev) => [...prev, { leftId: activeTabId, rightId: null }]);
-      }
-      return;
-    }
-    setSplitPairs((prev) => [
-      ...prev.filter((p) => p.leftId !== activeTabId && p.rightId !== activeTabId && p.leftId !== targetId && p.rightId !== targetId),
-      { leftId: activeTabId, rightId: targetId },
-    ]);
-    selectTab(targetId);
-  }
-
-  function handlePickSplitTab(tabId: number) {
-    if (!activeSplitPair) return;
-    setSplitPairs((prev) =>
-      prev
-        .filter((p) => p === activeSplitPair || (p.leftId !== tabId && p.rightId !== tabId))
-        .map((p) => (p === activeSplitPair ? { ...p, rightId: tabId } : p)),
-    );
-    selectTab(tabId);
-  }
-
-  function handlePickSplitUrl(input: string) {
-    if (!activeSplitPair) return;
-    const url = getSearchUrl(input);
-    if (!url) return;
-    const leftId = activeSplitPair.leftId;
-    const newId = addTab(url, hostnameOf(url));
-    setSplitPairs((prev) =>
-      prev.map((p) => (p.leftId === leftId && p.rightId === null ? { ...p, rightId: newId } : p)),
-    );
-  }
-
-  function handleSwapSplitPanes() {
-    if (!activeSplitPair || activeSplitPair.rightId === null) return;
-    setSplitPairs((prev) =>
-      prev.map((p) => (p === activeSplitPair ? { leftId: p.rightId!, rightId: p.leftId } : p)),
-    );
-  }
-
-  function handleExitSplitToTab(keepTabId: number) {
-    if (!activeSplitPair) return;
-    setSplitPairs((prev) => prev.filter((p) => p !== activeSplitPair));
-    selectTab(keepTabId);
-  }
-
-  function handleCloseSplitPane(side: "left" | "right") {
-    if (!activeSplitPair) return;
-    if (side === "right" && activeSplitPair.rightId === null) {
-      setSplitPairs((prev) => prev.filter((p) => p !== activeSplitPair));
-      return;
-    }
-    const closingId = side === "left" ? activeSplitPair.leftId : activeSplitPair.rightId!;
-    const survivingId = side === "left" ? activeSplitPair.rightId : activeSplitPair.leftId;
-    setSplitPairs((prev) => prev.filter((p) => p !== activeSplitPair));
-    if (survivingId != null) selectTab(survivingId);
-    if (tabs.length > 1) closeTab(closingId);
-  }
-
-  function handleSplitDividerPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    e.preventDefault();
-    const divider = e.currentTarget;
-    divider.setPointerCapture(e.pointerId);
-    setIsDraggingSplit(true);
-
-    const onMove = (ev: PointerEvent) => {
-      const container = splitContainerRef.current;
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const raw = (ev.clientX - rect.left) / rect.width;
-      pendingSplitRatioRef.current = Math.max(0.25, Math.min(0.75, raw));
-      if (splitRafRef.current == null) {
-        splitRafRef.current = requestAnimationFrame(() => {
-          splitRafRef.current = null;
-          setSplitRatio(pendingSplitRatioRef.current);
-        });
-      }
-    };
-
-    const onUp = (ev: PointerEvent) => {
-      if (splitRafRef.current != null) {
-        cancelAnimationFrame(splitRafRef.current);
-        splitRafRef.current = null;
-      }
-      setSplitRatio(pendingSplitRatioRef.current);
-      setIsDraggingSplit(false);
-      divider.removeEventListener("pointermove", onMove);
-      divider.removeEventListener("pointerup", onUp);
-      divider.removeEventListener("pointercancel", onUp);
-      try { divider.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
-    };
-
-    divider.addEventListener("pointermove", onMove);
-    divider.addEventListener("pointerup", onUp);
-    divider.addEventListener("pointercancel", onUp);
-  }
-
   // Print the active page through the page's own window.print().
   function handlePrint() {
     webviewRefs.current.get(activeTabId)?.executeJavaScript?.("window.print()").catch(() => {});
   }
-
-  function handleFindInPage() {
-    if (!activeTab?.initialUrl || activeTab.internalPage) return;
-    setFindOpen(true);
-    requestAnimationFrame(() => {
-      findInputRef.current?.focus();
-      findInputRef.current?.select();
-    });
-  }
-
-  function handleFindClose() {
-    setFindOpen(false);
-    setFindResult({ active: 0, total: 0 });
-    safeStopFindInPage(webviewRefs.current.get(activeTabIdRef.current));
-  }
-
-  function handleFindNext(forward: boolean) {
-    if (!findQuery.trim()) return;
-    webviewRefs.current.get(activeTabIdRef.current)?.findInPage?.(findQuery, {
-      forward,
-      findNext: true,
-      matchCase: findMatchCase,
-    });
-  }
-
-  useEffect(() => {
-    if (!findOpen) return;
-    const wv = webviewRefs.current.get(activeTabId);
-    if (!wv) return;
-    if (!findQuery.trim()) {
-      safeStopFindInPage(wv);
-      queueMicrotask(() => setFindResult({ active: 0, total: 0 }));
-      return;
-    }
-    wv.findInPage?.(findQuery, {
-      forward: true,
-      findNext: false,
-      matchCase: findMatchCase,
-    });
-  }, [findOpen, findQuery, findMatchCase, activeTabId]);
-
-  const prevFindTabIdRef = useRef(activeTabId);
-  useEffect(() => {
-    if (prevFindTabIdRef.current !== activeTabId) {
-      safeStopFindInPage(webviewRefs.current.get(prevFindTabIdRef.current));
-      prevFindTabIdRef.current = activeTabId;
-      setFindOpen(false);
-      setFindResult({ active: 0, total: 0 });
-    }
-  }, [activeTabId]);
 
   function stepTab(delta: number) {
     const currentIndex = tabs.findIndex((tab) => tab.active);
@@ -1477,11 +1187,72 @@ function App() {
     selectTab(tabs[nextIndex].id);
   }
 
-  // Keep a ref to the latest keyboard-action handlers so the global
-  // keydown listener can be registered once (on mount) yet always act on
-  // up-to-date state. Re-registering on every tab/activeTab change is
-  // wasteful and was triggering a react-hooks/exhaustive-deps warning.
-  const shortcutsRef = useRef({
+  // Use native preload IPC for shortcuts and selection.
+  const {
+    readingArticleByTab,
+    clearReadingMode,
+    handleToggleReadingMode,
+  } = useReadingMode({
+    activeTab,
+    activeTabId,
+    webviewRefs,
+    showToast,
+  });
+
+  const {
+    findOpen,
+    findQuery,
+    setFindQuery,
+    findMatchCase,
+    setFindMatchCase,
+    findResult,
+    setFindResult,
+    findInputRef,
+    handleFindInPage,
+    handleFindClose,
+    handleFindNext,
+  } = useFindInPage({
+    activeTab,
+    activeTabId,
+    activeTabIdRef,
+    webviewRefs,
+  });
+
+  const {
+    splitRatio,
+    setSplitRatio,
+    isDraggingSplit,
+    splitContainerRef,
+    activeSplitPair,
+    leftTab,
+    rightTab,
+    splitTabIds,
+    handleToggleSplitView,
+    handleSplitWithTab,
+    handlePickSplitTab,
+    handlePickSplitUrl,
+    handleSwapSplitPanes,
+    handleExitSplitToTab,
+    handleCloseSplitPane,
+    handleSplitDividerPointerDown,
+  } = useSplitView({
+    tabs,
+    activeTabId,
+    selectTab,
+    closeTab,
+    addTab,
+    getSearchUrl,
+    hostnameOf,
+  });
+
+  useEffect(() => {
+    splitTabIdsRef.current = splitTabIds;
+  }, [splitTabIds]);
+
+  useKeyboardShortcuts({
+    workspaces,
+    activeWorkspaceId,
+    handleSwitchWorkspace,
     reopenClosedTab,
     addTab,
     closeTab,
@@ -1506,136 +1277,15 @@ function App() {
     handleToggleSplitView,
     handleGoBack,
     handleGoForward,
+    handleToggleZenMode,
     commandPaletteOpen,
     toggleCommandPalette: () => setCommandPaletteOpen((v) => !v),
     closeCommandPalette: () => setCommandPaletteOpen(false),
+    homeSearchInputRef,
+    addressInputRef,
+    webviewRefs,
+    setAiOpen,
   });
-  useEffect(() => {
-    shortcutsRef.current = {
-      reopenClosedTab,
-      addTab,
-      closeTab,
-      selectTab,
-      stepTab,
-      duplicateTab,
-      tabs,
-      activeTab,
-      activeTabId,
-      openInternalPage,
-      toggleBookmark: handleToggleBookmark,
-      handleNewWindow,
-      handleNewIncognitoWindow,
-      handlePrint,
-      handleClearBrowsingData,
-      handleZoomIn,
-      handleZoomOut,
-      handleZoomReset,
-      handleFindInPage,
-      handleFindClose,
-      findOpen,
-      handleToggleSplitView,
-      handleGoBack,
-      handleGoForward,
-      commandPaletteOpen,
-      toggleCommandPalette: () => setCommandPaletteOpen((v) => !v),
-      closeCommandPalette: () => setCommandPaletteOpen(false),
-    };
-  });
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const mod = event.ctrlKey || event.metaKey;
-      const key = event.key.toLowerCase();
-      const s = shortcutsRef.current;
-
-      // Settings → Shortcuts: if the user disabled keyboard shortcuts, let
-      // everything fall through to the page/webview (no browser intercepts).
-      if (localStorage.getItem("axiom-shortcuts-enabled") === "0") return;
-
-      if (mod && event.shiftKey && key === "t") { event.preventDefault(); s.reopenClosedTab(); return; }
-      if (mod && !event.shiftKey && key === "t") { event.preventDefault(); s.addTab(); return; }
-      if (mod && key === "w") { event.preventDefault(); if (s.activeTab && s.tabs.length > 1) s.closeTab(s.activeTab.id); return; }
-      if (mod && event.shiftKey && key === "d") { event.preventDefault(); if (s.activeTab) s.duplicateTab(s.activeTab.id); return; }
-      if (mod && !event.shiftKey && key === "d") {
-        event.preventDefault();
-        if (s.activeTab?.url && /^https?:\/\//i.test(s.activeTab.url)) {
-          s.toggleBookmark(s.activeTab.title || s.activeTab.url, s.activeTab.url, s.activeTab.favicon);
-        }
-        return;
-      }
-      if (mod && event.shiftKey && key === "n") { event.preventDefault(); s.handleNewIncognitoWindow(); return; }
-      if (mod && !event.shiftKey && key === "n") { event.preventDefault(); s.handleNewWindow(); return; }
-      if (mod && event.shiftKey && (key === "p" || event.code === "KeyP")) { event.preventDefault(); s.toggleCommandPalette(); return; }
-      if (mod && !event.shiftKey && key === "p") { event.preventDefault(); s.handlePrint(); return; }
-      if (mod && key === "f") { event.preventDefault(); s.handleFindInPage(); return; }
-      if (mod && event.key === "\\") { event.preventDefault(); s.handleToggleSplitView(); return; }
-      if (mod && event.shiftKey && (key === "delete" || key === "backspace")) { event.preventDefault(); void s.handleClearBrowsingData(); return; }
-      if (mod && (key === "=" || key === "+")) { event.preventDefault(); s.handleZoomIn(); return; }
-      if (mod && (key === "-" || key === "_")) { event.preventDefault(); s.handleZoomOut(); return; }
-      if (mod && key === "0") { event.preventDefault(); s.handleZoomReset(); return; }
-      if (mod && key === "k") {
-        event.preventDefault();
-        const isHome = !s.activeTab?.initialUrl && !s.activeTab?.internalPage;
-        if (isHome && homeSearchInputRef.current) {
-          homeSearchInputRef.current.focus();
-          homeSearchInputRef.current.select();
-        } else {
-          setAiOpen(true);
-        }
-        return;
-      }
-      if (mod && key === "l") { event.preventDefault(); addressInputRef.current?.focus(); addressInputRef.current?.select(); return; }
-      if (mod && key === "h") { event.preventDefault(); s.openInternalPage("history"); return; }
-      if (mod && key === "b") { event.preventDefault(); s.openInternalPage("bookmarks"); return; }
-      if (mod && key === "j") { event.preventDefault(); s.openInternalPage("downloads"); return; }
-      if (mod && key === ",") { event.preventDefault(); s.openInternalPage("settings"); return; }
-      if ((mod && key === "r") || event.key === "F5") {
-        event.preventDefault();
-        if (s.activeTab?.initialUrl && !s.activeTab.internalPage) {
-          safeReloadWebview(webviewRefs.current.get(s.activeTabId));
-        }
-        return;
-      }
-      if (mod && event.key === "Tab") { event.preventDefault(); s.stepTab(event.shiftKey ? -1 : 1); return; }
-      if (mod && /^[1-9]$/.test(event.key)) {
-        event.preventDefault();
-        const index = event.key === "9" ? s.tabs.length - 1 : Number(event.key) - 1;
-        if (s.tabs[index]) s.selectTab(s.tabs[index].id);
-        return;
-      }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === "ArrowLeft") {
-        event.preventDefault();
-        s.handleGoBack();
-        return;
-      }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === "ArrowRight") {
-        event.preventDefault();
-        s.handleGoForward();
-        return;
-      }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && key === "z") {
-        event.preventDefault();
-        setZenMode((prev) => {
-          const next = !prev;
-          try { localStorage.setItem("axiom-zen-mode", next ? "1" : "0"); } catch { /* ignore */ }
-          if (!next) {
-            setZenTopReveal(false);
-            setZenSidebarReveal(false);
-          }
-          return next;
-        });
-        return;
-      }
-      if (event.key === "Escape") {
-        if (s.commandPaletteOpen) { event.preventDefault(); s.closeCommandPalette(); return; }
-        if (s.findOpen) { event.preventDefault(); s.handleFindClose(); return; }
-        if (s.activeTab?.loading) safeStopWebview(webviewRefs.current.get(s.activeTabId));
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-  return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   function handleOpenHomepage(url: string) {
     const trimmed = url.trim();
@@ -1670,7 +1320,8 @@ function App() {
 
     if (tab.internalPage === "settings") {
       return (
-        <SettingsPage
+        <Suspense fallback={<LazyFallback />}>
+        <LazySettingsPage
           isDark={isDark}
           onToggleDarkMode={() => setThemeMode(isDark ? "light" : "dark")}
           bgImage={bgImage}
@@ -1688,12 +1339,14 @@ function App() {
           zenMode={zenMode}
           onToggleZenMode={handleToggleZenMode}
         />
+        </Suspense>
       );
     }
 
     if (tab.internalPage === "bookmarks") {
       return (
-        <BookmarksPage
+        <Suspense fallback={<LazyFallback />}>
+        <LazyBookmarksPage
           bookmarks={bookmarks}
           folders={bookmarkFolders}
           onNavigate={(url: string) => navigateTo(url)}
@@ -1705,23 +1358,27 @@ function App() {
           onMoveBookmark={moveBookmark}
           onReorderFolders={reorderFolders}
         />
+        </Suspense>
       );
     }
 
     if (tab.internalPage === "history") {
       return (
-        <HistoryPage
+        <Suspense fallback={<LazyFallback />}>
+        <LazyHistoryPage
           entries={historyEntries}
           onOpen={(url: string) => navigateTo(url)}
           onRemove={removeHistoryEntries}
           onClearAll={clearHistory}
         />
+        </Suspense>
       );
     }
 
     if (tab.internalPage === "downloads") {
       return (
-        <DownloadsPanel
+        <Suspense fallback={<LazyFallback />}>
+        <LazyDownloadsPanel
           downloads={downloads}
           onRemove={removeDownload}
           onClearCompleted={clearCompletedDownloads}
@@ -1736,11 +1393,16 @@ function App() {
           }}
           onShowInFolder={showDownloadedInFolder}
         />
+        </Suspense>
       );
     }
 
     if (tab.internalPage === "pdf" && tab.pdfPath) {
-      return <PdfViewer pdfPath={tab.pdfPath} title={tab.title} />;
+      return (
+        <Suspense fallback={<LazyFallback />}>
+          <LazyPdfViewer pdfPath={tab.pdfPath} title={tab.title} />
+        </Suspense>
+      );
     }
 
     return (
@@ -2141,11 +1803,14 @@ function App() {
                     }
                   }
 
+                  const tabWs = workspaces.find((w) => w.id === (tab.workspaceId ?? activeWorkspaceId));
+                  const partition = tabWs?.isolatedSession ? `persist:ws-${tabWs.id}` : undefined;
                   return (
                     <webview
-                      key={`${tab.id}-${tab.webviewInstanceId ?? 0}`}
+                      key={`${tab.id}-${tab.webviewInstanceId ?? 0}-${partition ?? "default"}`}
                       ref={getWebviewRef(tab.id, seedUrl)}
                       src={seedUrl}
+                      partition={partition}
                       webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"
                       className={`browser-webview ${isVisible ? "active" : ""}`}
                       style={style}
@@ -2234,7 +1899,8 @@ function App() {
             <>
               {/* Internal axiom:// pages — normal single-pane mode */}
           {activeTab?.internalPage === "settings" && (
-            <SettingsPage
+            <Suspense fallback={<LazyFallback />}>
+            <LazySettingsPage
               isDark={isDark}
               onToggleDarkMode={() => setThemeMode(isDark ? "light" : "dark")}
               bgImage={bgImage}
@@ -2252,10 +1918,12 @@ function App() {
               zenMode={zenMode}
               onToggleZenMode={handleToggleZenMode}
             />
+            </Suspense>
           )}
 
           {activeTab?.internalPage === "bookmarks" && (
-            <BookmarksPage
+            <Suspense fallback={<LazyFallback />}>
+            <LazyBookmarksPage
               bookmarks={bookmarks}
               folders={bookmarkFolders}
               onNavigate={(url: string) => navigateTo(url)}
@@ -2267,19 +1935,23 @@ function App() {
               onMoveBookmark={moveBookmark}
               onReorderFolders={reorderFolders}
             />
+            </Suspense>
           )}
 
           {activeTab?.internalPage === "history" && (
-            <HistoryPage
+            <Suspense fallback={<LazyFallback />}>
+            <LazyHistoryPage
               entries={historyEntries}
               onOpen={(url: string) => navigateTo(url)}
               onRemove={removeHistoryEntries}
               onClearAll={clearHistory}
             />
+            </Suspense>
           )}
 
           {activeTab?.internalPage === "downloads" && (
-            <DownloadsPanel
+            <Suspense fallback={<LazyFallback />}>
+            <LazyDownloadsPanel
               downloads={downloads}
               onRemove={removeDownload}
               onClearCompleted={clearCompletedDownloads}
@@ -2297,10 +1969,13 @@ function App() {
               }}
               onShowInFolder={showDownloadedInFolder}
             />
+            </Suspense>
           )}
 
           {activeTab?.internalPage === "pdf" && activeTab?.pdfPath && (
-            <PdfViewer pdfPath={activeTab.pdfPath} title={activeTab.title} />
+            <Suspense fallback={<LazyFallback />}>
+              <LazyPdfViewer pdfPath={activeTab.pdfPath} title={activeTab.title} />
+            </Suspense>
           )}
 
           {!activeTab?.initialUrl && !activeTab?.internalPage && (
@@ -2342,9 +2017,10 @@ function App() {
             />
           )}
           {readingArticleByTab[activeTabId] && (
-            <ReadingModeOverlay
+            <Suspense fallback={<LazyFallback />}>
+            <LazyReadingModeOverlay
               article={readingArticleByTab[activeTabId] ?? null}
-              onClose={() => setReadingArticleByTab((prev) => ({ ...prev, [activeTabId]: undefined }))}
+              onClose={() => clearReadingMode(activeTabId)}
               onSummarize={() => {
                 const art = readingArticleByTab[activeTabId];
                 if (!art) return;
@@ -2355,13 +2031,15 @@ function App() {
                 });
               }}
             />
+            </Suspense>
           )}
             </>
           )}
         </div>
 
         {/* Floating Robot Mascot & AI Chat */}
-        <AIChat
+        <Suspense fallback={null}>
+        <LazyAIChat
           isOpen={aiOpen}
           onClose={() => setAiOpen(false)}
           onOpen={() => setAiOpen(true)}
@@ -2394,8 +2072,11 @@ function App() {
             return extractSingleTabContent(activeTab);
           }}
         />
+        </Suspense>
       </div>
-      <CommandPalette
+      {commandPaletteOpen && (
+        <Suspense fallback={null}>
+        <LazyCommandPalette
         isOpen={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
         tabs={tabs}
@@ -2431,6 +2112,8 @@ function App() {
           }
         }}
       />
+        </Suspense>
+      )}
       <SelectionToolbar
         selection={selectionToolbar}
         onAction={handleSelectionAction}

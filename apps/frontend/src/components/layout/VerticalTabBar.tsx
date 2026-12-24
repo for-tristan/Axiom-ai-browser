@@ -724,6 +724,22 @@ export function VerticalTabBar({
                       aria-hidden="true"
                     />
                   )}
+                  {(tab.audible || tab.muted) && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleMuteTab?.(tab.id);
+                      }}
+                      title={tab.muted ? "Unmute tab" : "Mute tab"}
+                      aria-label={tab.muted ? `Unmute ${tab.title}` : `Mute ${tab.title}`}
+                      className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-surface-container/95 border border-outline-subtle/70 inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                        {tab.muted ? "volume_off" : "volume_up"}
+                      </span>
+                    </button>
+                  )}
                 </div>
               );
             })}

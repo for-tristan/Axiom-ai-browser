@@ -128,6 +128,10 @@ function createWindow({ incognito = false } = {}) {
 
   win.once('ready-to-show', () => win.show())
 
+  win.webContents.on('will-attach-webview', (_event, webPreferences) => {
+    webPreferences.preload = path.join(__dirname, 'webview-preload.js')
+  })
+
   // Show the window if the Vite dev server isn't up yet, so users see the
   // retry screen instead of a blank white frame.
   win.webContents.on('did-fail-load', (_e, _code, description, url) => {

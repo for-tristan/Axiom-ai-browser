@@ -8,7 +8,7 @@ interface WorkspaceModalProps {
   mode: "create" | "edit";
   initialWorkspace?: Workspace;
   onClose: () => void;
-  onSubmit: (data: { name: string; icon: string; color: string }) => void;
+  onSubmit: (data: { name: string; icon: string; color: string; isolatedSession: boolean }) => void;
 }
 
 function WorkspaceModalContent({
@@ -20,6 +20,9 @@ function WorkspaceModalContent({
   const [name, setName] = useState(initialWorkspace?.name ?? "");
   const [icon, setIcon] = useState<string>(initialWorkspace?.icon ?? WORKSPACE_ICONS[0]);
   const [color, setColor] = useState<string>(initialWorkspace?.color ?? WORKSPACE_COLORS[0]);
+  const [isolatedSession, setIsolatedSession] = useState<boolean>(
+    Boolean(initialWorkspace?.isolatedSession),
+  );
   const [error, setError] = useState("");
 
   function handleSubmit(e: FormEvent) {
@@ -29,7 +32,7 @@ function WorkspaceModalContent({
       setError("Please enter a workspace name.");
       return;
     }
-    onSubmit({ name: trimmed, icon, color });
+    onSubmit({ name: trimmed, icon, color, isolatedSession });
   }
 
   return (
@@ -133,6 +136,45 @@ function WorkspaceModalContent({
               );
             })}
           </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-lg bg-surface border border-outline-subtle/70 px-3 py-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className="w-7 h-7 rounded-md bg-surface-container-low border border-outline-subtle/60 flex items-center justify-center shrink-0 text-primary"
+              aria-hidden="true"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                shield_person
+              </span>
+            </span>
+            <div className="flex flex-col min-w-0">
+              <span className="font-label text-label-sm text-on-surface">
+                Isolate cookies &amp; logins
+              </span>
+              <span className="font-body text-[11px] leading-4 text-on-surface-variant">
+                Keep separate accounts and cookies in this workspace
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isolatedSession}
+            aria-label="Isolate cookies and logins"
+            onClick={() => setIsolatedSession((v) => !v)}
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+              isolatedSession
+                ? "bg-primary border-primary"
+                : "bg-surface-container-high border-outline-subtle"
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-3.5 w-3.5 rounded-full bg-on-primary shadow-sm transition-transform ${
+                isolatedSession ? "translate-x-[18px]" : "translate-x-[2px]"
+              }`}
+            />
+          </button>
         </div>
 
         <div className="flex items-center justify-end gap-2 pt-1">

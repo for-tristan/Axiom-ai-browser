@@ -251,7 +251,18 @@ export function WorkspaceSwitcher({
                       {ws.icon}
                     </span>
                   </span>
-                  <span className="font-label text-label-sm truncate flex-1">{ws.name}</span>
+                  <span className="font-label text-label-sm truncate flex-1 flex items-center gap-1 min-w-0">
+                    <span className="truncate">{ws.name}</span>
+                    {ws.isolatedSession && (
+                      <span
+                        className="material-symbols-outlined text-[13px] text-on-surface-variant/80 shrink-0"
+                        title="Isolated session"
+                        aria-label="Isolated session"
+                      >
+                        shield_person
+                      </span>
+                    )}
+                  </span>
 
                   <div className="flex items-center gap-0.5 shrink-0">
                     <span className="font-label text-[11px] text-on-surface-variant tabular-nums px-1 group-hover:hidden">

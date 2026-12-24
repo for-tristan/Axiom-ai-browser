@@ -45,6 +45,7 @@ declare module "react" {
       > & {
         src: string;
         webpreferences?: string;
+        partition?: string;
       };
     }
   }
