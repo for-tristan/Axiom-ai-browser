@@ -127,8 +127,14 @@ function createWindow({ incognito = false } = {}) {
   })
 
   win.once('ready-to-show', () => win.show())
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
+  })
 
   win.webContents.on('will-attach-webview', (_event, webPreferences) => {
+    webPreferences.nodeIntegration = false
+    webPreferences.contextIsolation = true
+    webPreferences.sandbox = true
     webPreferences.preload = path.join(__dirname, 'webview-preload.js')
   })
 
@@ -151,7 +157,7 @@ function createWindow({ incognito = false } = {}) {
     win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(errorHtml)}`)
   })
 
-  win.loadURL(DEV_URL)
+  win.loadURL(incognito ? `${DEV_URL}?incognito=1` : DEV_URL)
   mainWindow = win
   return win
 }
@@ -182,15 +188,19 @@ ipcMain.on('window-new', () => createWindow())
 ipcMain.on('window-new-incognito', () => createWindow({ incognito: true }))
 
 // Control center → Clear Browsing Data. Clears network cache, cookies and
-// service workers for the default session. The renderer separately clears its
-// own localStorage-backed history/downloads lists. localStorage is intentionally
-// NOT cleared here — it holds the app's bookmarks/history/settings.
+// service workers for the default session and all tracked sessions. The
+// renderer separately clears its own localStorage-backed history/downloads
+// lists. localStorage is intentionally NOT cleared here — it holds the app's
+// bookmarks/history/settings.
 ipcMain.handle('clear-browsing-data', async () => {
   try {
-    await session.defaultSession.clearCache()
-    await session.defaultSession.clearStorageData({
-      storages: ['cookies', 'serviceworkers', 'cachestorage', 'shadercache'],
-    })
+    const sessions = [session.defaultSession, ...trackedSessions]
+    await Promise.all(sessions.map(async (sess) => {
+      await sess.clearCache()
+      await sess.clearStorageData({
+        storages: ['cookies', 'serviceworkers', 'cachestorage', 'shadercache'],
+      })
+    }))
     return true
   } catch (err) {
     console.error('clear-browsing-data failed:', err)
@@ -198,21 +208,48 @@ ipcMain.handle('clear-browsing-data', async () => {
   }
 })
 
+ipcMain.handle('workspace:clear-session', async (_e, workspaceId) => {
+  if (!workspaceId || typeof workspaceId !== 'string') return false
+  try {
+    const sess = session.fromPartition(`persist:ws-${workspaceId}`)
+    await sess.clearCache()
+    await sess.clearStorageData({
+      storages: ['cookies', 'serviceworkers', 'cachestorage', 'shadercache', 'localstorage', 'indexdb'],
+    })
+    return true
+  } catch {
+    return false
+  }
+})
+
 // Settings → Privacy: toggle the Do Not Track header (+ Sec-GPC) on every
-// outgoing request for the default session. Removing the handler restores the
-// browser default (no DNT header).
-function applyDnt(enabled) {
+// outgoing request for the default session and all tracked sessions. Removing
+// the handler restores the browser default (no DNT header).
+let dntEnabled = false
+const trackedSessions = new Set()
+const downloadAttachedSessions = new WeakSet()
+const allowedPdfPaths = new Set()
+
+function applyDntToSession(sess, enabled) {
   if (enabled) {
-    session.defaultSession.webRequest.onBeforeSendHeaders((details, cb) => {
+    sess.webRequest.onBeforeSendHeaders((details, cb) => {
       const headers = { ...(details.requestHeaders || {}), DNT: '1', 'Sec-GPC': '1' }
       cb({ requestHeaders: headers })
     })
   } else {
-    session.defaultSession.webRequest.onBeforeSendHeaders(null)
+    sess.webRequest.onBeforeSendHeaders(null)
   }
 }
 ipcMain.on('set-dnt', (_e, enabled) => {
-  try { applyDnt(Boolean(enabled)) } catch (err) { console.warn('set-dnt failed:', err) }
+  dntEnabled = Boolean(enabled)
+  try {
+    applyDntToSession(session.defaultSession, dntEnabled)
+    for (const sess of trackedSessions) {
+      applyDntToSession(sess, dntEnabled)
+    }
+  } catch (err) {
+    console.warn('set-dnt failed:', err)
+  }
 })
 
 // Settings → Downloads: toggle the save dialog. When off, downloads save
@@ -294,16 +331,22 @@ const activeDownloads = new Map()
 // Downloads folder without a save dialog. Flipped from the renderer via IPC.
 let alwaysAskDownloads = true
 
-function sendToRenderer(channel, payload) {
-  const w = getTargetWindow()
-  if (w && !w.isDestroyed()) w.webContents.send(channel, payload)
+function sendToWindow(win, channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
 }
 
-// Register the will-download listener. Must be called after app is ready.
-function setupDownloads() {
+function sendToRenderer(channel, payload) {
+  sendToWindow(getTargetWindow(), channel, payload)
+}
+
+// Register the will-download listener on a session (idempotent via WeakSet).
+function attachDownloadsToSession(sess) {
+  if (!sess || downloadAttachedSessions.has(sess)) return
+  downloadAttachedSessions.add(sess)
+
   // Prompt the user for a save location, then let the download proceed.
   // If the user cancels the dialog, the download is cancelled.
-  session.defaultSession.on('will-download', (_event, item) => {
+  sess.on('will-download', (_event, item) => {
     const id = nextDownloadId++
     const fileName = item.getFilename()
     const totalBytes = item.getTotalBytes()
@@ -370,9 +413,13 @@ function setupDownloads() {
     item.once('done', (_e, state) => {
       activeDownloads.delete(id)
       if (state === 'completed') {
+        const savedPath = item.getSavePath()
+        if (savedPath && /\.pdf$/i.test(savedPath)) {
+          allowedPdfPaths.add(path.resolve(savedPath))
+        }
         sendToRenderer('download-update', {
           id, state: 'completed', fileName,
-          savePath: item.getSavePath(),
+          savePath: savedPath,
           receivedBytes: item.getReceivedBytes(),
           totalBytes: item.getTotalBytes(),
           url: item.getURL(),
@@ -387,6 +434,10 @@ function setupDownloads() {
       }
     })
   })
+}
+
+function setupDownloads() {
+  attachDownloadsToSession(session.defaultSession)
 }
 
 // Open a downloaded file in the OS default app.
@@ -408,10 +459,12 @@ ipcMain.handle('pdf:read-bytes', async (_e, filePath) => {
   if (!filePath || typeof filePath !== 'string') {
     throw new Error('No file path provided.')
   }
+  const resolved = path.resolve(filePath)
+  if (!allowedPdfPaths.has(resolved)) {
+    throw new Error('Access denied: PDF path is not allowlisted.')
+  }
   const fs = require('fs/promises')
-  // Guard against path traversal / non-pdf extensions is not needed here:
-  // the path comes from the user's own drop or download and is opened in-app.
-  const buf = await fs.readFile(filePath)
+  const buf = await fs.readFile(resolved)
   return buf
 })
 
@@ -422,12 +475,13 @@ ipcMain.handle('pdf:read-bytes', async (_e, filePath) => {
 ipcMain.handle('pdf:save-dropped', async (_e, name, bytes) => {
   const fs = require('fs/promises')
   const os = require('os')
-  const safe = (typeof name === 'string' && name) ? name.replace(/[\\/]+/g, '_') : 'dropped.pdf'
+  let safe = (typeof name === 'string' && name) ? name.replace(/[\\/]+/g, '_') : 'dropped.pdf'
   if (!/\.pdf$/i.test(safe)) safe = safe + '.pdf'
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'axiom-pdf-'))
   const filePath = path.join(dir, safe)
   const data = Buffer.from(bytes)
   await fs.writeFile(filePath, data)
+  allowedPdfPaths.add(path.resolve(filePath))
   return filePath
 })
 
@@ -513,25 +567,38 @@ ipcMain.on('theme-changed', (_e, payload) => {
 
   try {
     const w = getTargetWindow()
-    if (w && typeof w.setTitleBarOverlay === 'function') {
-      w.setTitleBarOverlay({
-        color: tabBarColor,
-        symbolColor: isDark ? '#cbd5e1' : '#4a5568',
-        height: 40,
-      })
+    if (w && !w.isDestroyed()) {
+      w.setBackgroundColor(tabBarColor)
     }
   } catch (err) {
-    console.warn('Failed to update titleBarOverlay:', err)
+    console.warn('Failed to update window background color:', err)
   }
 })
 
 // ── App lifecycle ──────────────────────────────────────────────────────
 app.whenReady().then(() => {
+  app.on('session-created', (sess) => {
+    trackedSessions.add(sess)
+    attachDownloadsToSession(sess)
+    if (dntEnabled) applyDntToSession(sess, true)
+  })
+
   app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() !== 'webview') return
+    contents.setWindowOpenHandler(({ url, disposition }) => {
+      if (/^https?:\/\//i.test(url)) {
+        const hostWin = (contents.hostWebContents && BrowserWindow.fromWebContents(contents.hostWebContents)) || getTargetWindow()
+        sendToWindow(hostWin, 'webview-open-url', {
+          url,
+          background: disposition === 'background-tab',
+        })
+      }
+      return { action: 'deny' }
+    })
     contents.on('context-menu', (event, params) => {
       event.preventDefault()
-      sendToRenderer('webview-context-menu', {
+      const hostWin = (contents.hostWebContents && BrowserWindow.fromWebContents(contents.hostWebContents)) || getTargetWindow()
+      sendToWindow(hostWin, 'webview-context-menu', {
         webContentsId: contents.id,
         x: params.x,
         y: params.y,
@@ -547,7 +614,8 @@ app.whenReady().then(() => {
       const audible = typeof event?.audible === 'boolean'
         ? event.audible
         : contents.isCurrentlyAudible()
-      sendToRenderer('webview-audio-state', {
+      const hostWin = (contents.hostWebContents && BrowserWindow.fromWebContents(contents.hostWebContents)) || getTargetWindow()
+      sendToWindow(hostWin, 'webview-audio-state', {
         webContentsId: contents.id,
         audible: Boolean(audible),
       })

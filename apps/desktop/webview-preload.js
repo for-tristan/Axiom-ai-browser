@@ -21,6 +21,21 @@ const { ipcRenderer } = require('electron')
     sendToHost('axiom-selection-clear')
   }
 
+  function isEditableTarget(target) {
+    if (!target || typeof target !== 'object') return false
+    const tag = target.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+    if (target.isContentEditable) return true
+    if (typeof target.closest === 'function') {
+      return Boolean(target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'))
+    }
+    return false
+  }
+
+  const EDITABLE_CTRL_PROTECTED = new Set([
+    'b', 'k', 'd', 'p', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'delete', 'backspace',
+  ])
+
   const CTRL_KEYS = new Set([
     't', 'w', 'l', 'h', 'b', 'j', ',', 'r', 'tab', 'd', 'n', 'p', 'f', 'k',
     '\\', '=', '+', '-', '_', '0',
@@ -48,7 +63,12 @@ const { ipcRenderer } = require('electron')
     let handled = false
     let shouldPrevent = true
 
+    const editable = isEditableTarget(event.target)
+
     if (ctrlOrCmd && !altKey) {
+      if (editable && EDITABLE_CTRL_PROTECTED.has(lower)) {
+        return
+      }
       if (CTRL_KEYS.has(lower)) {
         handled = true
       } else if ((lower === 'delete' || lower === 'backspace') && shiftKey) {

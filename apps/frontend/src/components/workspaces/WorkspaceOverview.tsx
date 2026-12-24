@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { SiteFavicon } from "../common/SiteFavicon";
 import type {
@@ -29,6 +29,8 @@ export interface WorkspaceOverviewProps {
   tabCountByWorkspace?: Record<string, number>;
   onSelectWorkspace?: (id: string) => void;
   onCreateWorkspace?: () => void;
+  onMoveTabToWorkspace?: (tabId: number, workspaceId: string) => void;
+  onMoveTabToFolder?: (tabId: number, folderId: string | undefined) => void;
   embeddedSidebar?: ReactNode;
 }
 
@@ -211,9 +213,34 @@ export function WorkspaceOverview({
   tabCountByWorkspace,
   onSelectWorkspace,
   onCreateWorkspace,
+  onMoveTabToWorkspace,
+  onMoveTabToFolder,
   embeddedSidebar,
 }: WorkspaceOverviewProps) {
   const [activeFilter, setActiveFilter] = useState<string>("all");
+  const [openMenuTabId, setOpenMenuTabId] = useState<number | null>(null);
+  const openMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (openMenuTabId === null) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!openMenuRef.current?.contains(event.target as Node)) {
+        setOpenMenuTabId(null);
+      }
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setOpenMenuTabId(null);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [openMenuTabId]);
 
   const activeTabs = useMemo(
     () => workspaceTabs.filter((t) => !t.closing),
@@ -835,6 +862,131 @@ export function WorkspaceOverview({
                                 keep
                               </span>
                             </button>
+
+                            {(onMoveTabToFolder || onMoveTabToWorkspace) && (
+                              <div
+                                ref={openMenuTabId === tab.id ? openMenuRef : undefined}
+                                className="relative"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  aria-label={`More actions for ${tabTitle}`}
+                                  aria-haspopup="menu"
+                                  aria-expanded={openMenuTabId === tab.id}
+                                  title="More actions"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setOpenMenuTabId((prev) => (prev === tab.id ? null : tab.id));
+                                  }}
+                                  className={`w-6 h-6 rounded-md inline-flex items-center justify-center border border-outline-subtle/70 bg-surface-container/90 backdrop-blur-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                                    openMenuTabId === tab.id
+                                      ? "opacity-100"
+                                      : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                                  }`}
+                                >
+                                  <span
+                                    className="material-symbols-outlined text-[13px]"
+                                    aria-hidden="true"
+                                  >
+                                    more_horiz
+                                  </span>
+                                </button>
+
+                                {openMenuTabId === tab.id && (
+                                  <div
+                                    role="menu"
+                                    className="aether-menu-panel absolute right-0 top-full mt-1 z-30 min-w-[180px] rounded-lg bg-surface-container border border-outline-subtle shadow-[0_14px_34px_-10px_rgba(0,0,0,0.65)] py-1 flex flex-col"
+                                  >
+                                    {onMoveTabToFolder &&
+                                      (workspaceFolders.length > 0 || tab.folderId) && (
+                                        <>
+                                          <div className="px-2.5 py-1 font-label text-[10px] uppercase tracking-wider text-on-surface-variant/80">
+                                            Move to Folder
+                                          </div>
+                                          {workspaceFolders
+                                            .filter((f) => f.id !== tab.folderId)
+                                            .map((f) => (
+                                              <button
+                                                key={f.id}
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  onMoveTabToFolder(tab.id, f.id);
+                                                  setOpenMenuTabId(null);
+                                                }}
+                                                className="w-full px-2.5 py-1.5 flex items-center gap-2 text-left font-label text-[12px] text-on-surface hover:bg-surface-container-high transition-colors"
+                                              >
+                                                <span
+                                                  className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0"
+                                                  aria-hidden="true"
+                                                >
+                                                  folder
+                                                </span>
+                                                <span className="truncate">{f.name}</span>
+                                              </button>
+                                            ))}
+                                          {tab.folderId && (
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              onClick={() => {
+                                                onMoveTabToFolder(tab.id, undefined);
+                                                setOpenMenuTabId(null);
+                                              }}
+                                              className="w-full px-2.5 py-1.5 flex items-center gap-2 text-left font-label text-[12px] text-on-surface hover:bg-surface-container-high transition-colors"
+                                            >
+                                              <span
+                                                className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0"
+                                                aria-hidden="true"
+                                              >
+                                                folder_off
+                                              </span>
+                                              <span>Remove from folder</span>
+                                            </button>
+                                          )}
+                                        </>
+                                      )}
+
+                                    {onMoveTabToWorkspace &&
+                                      (workspaces ?? []).some((ws) => ws.id !== activeWorkspace.id) && (
+                                        <>
+                                          {onMoveTabToFolder &&
+                                            (workspaceFolders.length > 0 || tab.folderId) && (
+                                              <div className="my-1 h-px bg-outline-subtle/60" />
+                                            )}
+                                          <div className="px-2.5 py-1 font-label text-[10px] uppercase tracking-wider text-on-surface-variant/80">
+                                            Move to Workspace
+                                          </div>
+                                          {(workspaces ?? [])
+                                            .filter((ws) => ws.id !== activeWorkspace.id)
+                                            .map((ws) => (
+                                              <button
+                                                key={ws.id}
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  onMoveTabToWorkspace(tab.id, ws.id);
+                                                  setOpenMenuTabId(null);
+                                                }}
+                                                className="w-full px-2.5 py-1.5 flex items-center gap-2 text-left font-label text-[12px] text-on-surface hover:bg-surface-container-high transition-colors"
+                                              >
+                                                <span
+                                                  className="material-symbols-outlined text-[14px] shrink-0"
+                                                  style={{ color: ws.color }}
+                                                  aria-hidden="true"
+                                                >
+                                                  {ws.icon}
+                                                </span>
+                                                <span className="truncate">{ws.name}</span>
+                                              </button>
+                                            ))}
+                                        </>
+                                      )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
 
                             <button
                               type="button"

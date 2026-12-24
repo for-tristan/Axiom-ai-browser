@@ -22,12 +22,18 @@ interface SessionTab {
  * into the UI: startup always begins with a single New Tab, like Chrome.
  * Ctrl+Shift+T picks the stashed session up via reopenClosedTab().
  */
+let cachedPendingSession: SessionTab[] | null = null;
+
 function loadPendingSession(): SessionTab[] {
+  if (cachedPendingSession !== null) return cachedPendingSession;
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     localStorage.removeItem(SESSION_KEY);
     const saved: unknown = raw ? JSON.parse(raw) : null;
-    if (!Array.isArray(saved)) return [];
+    if (!Array.isArray(saved)) {
+      cachedPendingSession = [];
+      return cachedPendingSession;
+    }
 
     const session: SessionTab[] = [];
     for (const entry of saved.slice(0, MAX_RESTORED_TABS)) {
@@ -45,9 +51,11 @@ function loadPendingSession(): SessionTab[] {
         ...(typeof folderId === 'string' && pinned !== true ? { folderId } : {}),
       });
     }
-    return session;
+    cachedPendingSession = session;
+    return cachedPendingSession;
   } catch {
-    return [];
+    cachedPendingSession = [];
+    return cachedPendingSession;
   }
 }
 
@@ -95,10 +103,15 @@ export function useTabs(activeWorkspaceId: string) {
     }
   }
 
-  function addTab(url = "", title?: string, workspaceIdOverride?: string) {
+  function addTab(
+    url = "",
+    title?: string,
+    workspaceIdOverride?: string,
+    options?: { background?: boolean },
+  ) {
     const newId = nextTabIdRef.current++;
     const targetWs = workspaceIdOverride ?? activeWorkspaceIdRef.current;
-    const activate = targetWs === activeWorkspaceIdRef.current;
+    const activate = targetWs === activeWorkspaceIdRef.current && !options?.background;
     if (activate) activeTabIdRef.current = newId;
 
     // An axiom:// URL (e.g. "axiom://downloads") is an *internal* page, not a

@@ -7,6 +7,7 @@ import type { SearchEngineId } from '../../hooks/useSearchEngine';
 import { buildAddressSuggestions } from '../../features/addressBar/suggestions';
 import type { AddressSuggestion, SearchSuggestion } from '../../features/addressBar/suggestions';
 import { SiteFavicon } from '../common/SiteFavicon';
+import { SiteInfoPopover } from '../common/SiteInfoPopover';
 
 function splitUrlForDisplay(raw: string): { host: string; rest: string } | null {
   if (!/^https?:\/\//i.test(raw)) return null;
@@ -72,6 +73,9 @@ interface NavigationBarProps {
   onSwitchToTopTabs?: () => void;
   workspaceColor?: string;
   workspaceName?: string;
+  isIncognito?: boolean;
+  isIsolatedWorkspace?: boolean;
+  onClearWorkspaceSession?: () => void;
 }
 
 export const NavigationBar: React.FC<NavigationBarProps> = ({
@@ -125,10 +129,14 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onSwitchToTopTabs,
   workspaceColor,
   workspaceName,
+  isIncognito = false,
+  isIsolatedWorkspace = false,
+  onClearWorkspaceSession,
 }) => {
   const formRef = useRef<HTMLFormElement>(null);
   const [addressFocused, setAddressFocused] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [siteInfoOpen, setSiteInfoOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [webSuggestions, setWebSuggestions] = useState<SearchSuggestion[]>([]);
 
@@ -431,28 +439,54 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onAddressSearch();
         }}
       >
-        <button
-          type="button"
-          title="Site security & permissions"
-          aria-label="Site information"
-          className="w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift shrink-0"
-          tabIndex={-1}
-        >
-          <span
-            className={`material-symbols-outlined text-[15px] ${
-              activeTab?.url?.startsWith("https://") ? "text-emerald-400/85" : ""
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            title={isIsolatedWorkspace ? `Site security & permissions (Isolated: ${workspaceName || 'Workspace'})` : "Site security & permissions"}
+            aria-label="Site information"
+            aria-expanded={siteInfoOpen}
+            onClick={() => {
+              closeSuggestions();
+              setSiteInfoOpen((v) => !v);
+            }}
+            className={`w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift shrink-0 ${
+              isIsolatedWorkspace ? "text-primary" : "text-on-surface-variant"
             }`}
-            aria-hidden="true"
           >
-            {activeTab?.url?.startsWith("https://")
-              ? "lock"
-              : activeTab?.url?.startsWith("axiom://")
-                ? "auto_awesome"
-                : !activeTab?.url
-                  ? "search"
-                  : "public"}
-          </span>
-        </button>
+            <span
+              className={`material-symbols-outlined text-[15px] ${
+                isIsolatedWorkspace
+                  ? "text-primary"
+                  : activeTab?.url?.startsWith("https://")
+                    ? "text-emerald-400/85"
+                    : ""
+              }`}
+              aria-hidden="true"
+            >
+              {isIsolatedWorkspace
+                ? "shield_person"
+                : activeTab?.url?.startsWith("https://")
+                  ? "lock"
+                  : activeTab?.url?.startsWith("axiom://")
+                    ? "auto_awesome"
+                    : !activeTab?.url
+                      ? "search"
+                      : "public"}
+            </span>
+          </button>
+          <SiteInfoPopover
+            isOpen={siteInfoOpen}
+            url={activeTab?.url ?? ""}
+            isIncognito={isIncognito}
+            isIsolatedWorkspace={isIsolatedWorkspace}
+            workspaceName={workspaceName}
+            zoomLevel={zoomLevel}
+            onResetZoom={onZoomReset}
+            onClearWorkspaceSession={onClearWorkspaceSession}
+            onOpenSettings={onOpenSettings}
+            onClose={() => setSiteInfoOpen(false)}
+          />
+        </div>
         <div className="relative flex-1 min-w-0 flex items-center">
           {urlParts && (
             <div
@@ -587,6 +621,17 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           unifiedTopBar ? "flex-1 basis-0 min-w-fit" : "flex-1 min-w-0"
         }`}
       >
+        {isIncognito && (
+          <div
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container border border-outline-subtle text-on-surface-variant font-label text-label-sm shrink-0 mr-1"
+            title="Private Window"
+          >
+            <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
+              visibility_off
+            </span>
+            <span>Private</span>
+          </div>
+        )}
         {onToggleSplitView && (
           <button
             type="button"

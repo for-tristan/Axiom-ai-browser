@@ -1272,6 +1272,84 @@ html:not(.theme-dark) .composer-frame:focus-within {
 html:not(.theme-dark) .settings-card-row:hover {
   background-color: rgba(15, 23, 42, 0.03);
 }
+html:not(.theme-dark) .bookmark-card {
+  background: rgb(var(--c-surface-container));
+  border: 1px solid rgb(var(--c-outline-subtle));
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+html:not(.theme-dark) .bookmark-card:hover {
+  background: rgb(var(--c-surface-container));
+  border-color: rgb(var(--c-primary) / 0.35);
+  box-shadow:
+    0 8px 22px -12px rgba(15, 23, 42, 0.14),
+    0 0 18px -8px rgb(var(--c-primary) / 0.16);
+}
+html:not(.theme-dark) .bookmark-card.is-selected {
+  border-color: rgb(var(--c-primary) / 0.55);
+  background: rgb(var(--c-accent-purple-soft) / 0.55);
+  box-shadow: 0 0 0 1px rgb(var(--c-primary) / 0.22);
+}
+html:not(.theme-dark) .folder-nav-btn.is-active {
+  background-color: rgb(var(--c-primary) / 0.12);
+  color: rgb(var(--c-on-surface));
+  border-color: rgb(var(--c-primary) / 0.28);
+}
+html:not(.theme-dark) .folder-nav-btn.is-drop-target {
+  background-color: rgb(var(--c-primary) / 0.18);
+  border-color: rgb(var(--c-primary));
+  color: rgb(var(--c-on-surface));
+}
+html:not(.theme-dark) .popover-menu {
+  background: rgb(var(--c-surface-container));
+  border: 1px solid rgb(var(--c-outline-subtle));
+  box-shadow:
+    0 18px 40px -12px rgba(15, 23, 42, 0.16),
+    0 4px 12px -4px rgba(15, 23, 42, 0.08);
+}
+html:not(.theme-dark) .modal-panel {
+  background: rgb(var(--c-surface-container));
+  border: 1px solid rgb(var(--c-outline-subtle));
+  box-shadow:
+    0 24px 56px -14px rgba(15, 23, 42, 0.20),
+    0 0 40px -14px rgb(var(--c-primary) / 0.18);
+}
+html:not(.theme-dark) .history-nav-btn.is-active {
+  background-color: rgb(var(--c-primary) / 0.12);
+  color: rgb(var(--c-on-surface));
+  border-color: rgb(var(--c-primary) / 0.28);
+}
+html:not(.theme-dark) .history-group-card {
+  background: rgb(var(--c-surface-container));
+  border: 1px solid rgb(var(--c-outline-subtle));
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+html:not(.theme-dark) .history-row:hover {
+  background-color: rgb(var(--c-surface-container-low));
+}
+html:not(.theme-dark) .history-row.is-selected {
+  background-color: rgb(var(--c-accent-purple-soft) / 0.55);
+}
+html:not(.theme-dark) .download-card {
+  background: rgb(var(--c-surface-container));
+  border: 1px solid rgb(var(--c-outline-subtle));
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+html:not(.theme-dark) .download-card:hover {
+  background: rgb(var(--c-surface-container));
+  border-color: rgb(var(--c-primary) / 0.35);
+  box-shadow: 0 8px 22px -12px rgba(15, 23, 42, 0.14);
+}
+html:not(.theme-dark) .progress-track {
+  background-color: rgb(var(--c-surface-container-high));
+}
+html:not(.theme-dark) .filter-pill.is-active {
+  background-color: rgb(var(--c-primary) / 0.12);
+  border-color: rgb(var(--c-primary) / 0.32);
+  color: rgb(var(--c-on-surface));
+}
+html:not(.theme-dark) .empty-glow {
+  background: radial-gradient(60% 60% at 50% 50%, rgb(var(--c-primary) / 0.12) 0%, rgba(247, 248, 250, 0) 75%);
+}
 
 /* =========================================================================
    Morphing Bento Grid — Workspaces toolbar button micro-animation

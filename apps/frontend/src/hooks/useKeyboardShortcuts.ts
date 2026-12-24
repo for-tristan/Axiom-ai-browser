@@ -13,6 +13,7 @@ export interface UseKeyboardShortcutsParams {
   stepTab: (delta: number) => void;
   duplicateTab: (id: number) => void;
   tabs: Tab[];
+  workspaceTabs?: Tab[];
   activeTab: Tab | undefined;
   activeTabId: number;
   openInternalPage: (page: InternalPageId) => void;
@@ -121,7 +122,12 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
 
       if (mod && event.shiftKey && key === "t") { event.preventDefault(); s.reopenClosedTab(); return; }
       if (mod && !event.shiftKey && key === "t") { event.preventDefault(); s.addTab(); return; }
-      if (mod && key === "w") { event.preventDefault(); if (s.activeTab && s.tabs.length > 1) s.closeTab(s.activeTab.id); return; }
+      if (mod && key === "w") {
+        event.preventDefault();
+        const wsTabs = s.workspaceTabs ?? s.tabs;
+        if (s.activeTab && wsTabs.length > 1) s.closeTab(s.activeTab.id);
+        return;
+      }
       if (mod && event.shiftKey && key === "d") { event.preventDefault(); if (s.activeTab) s.duplicateTab(s.activeTab.id); return; }
       if (mod && !event.shiftKey && key === "d") {
         event.preventDefault();
@@ -166,8 +172,9 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       if (mod && event.key === "Tab") { event.preventDefault(); s.stepTab(event.shiftKey ? -1 : 1); return; }
       if (mod && /^[1-9]$/.test(event.key)) {
         event.preventDefault();
-        const index = event.key === "9" ? s.tabs.length - 1 : Number(event.key) - 1;
-        if (s.tabs[index]) s.selectTab(s.tabs[index].id);
+        const wsTabs = s.workspaceTabs ?? s.tabs;
+        const index = event.key === "9" ? wsTabs.length - 1 : Number(event.key) - 1;
+        if (wsTabs[index]) s.selectTab(wsTabs[index].id);
         return;
       }
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === "ArrowLeft") {

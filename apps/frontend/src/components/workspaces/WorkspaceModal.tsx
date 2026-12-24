@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { Workspace } from "../../types/browser";
 import { WORKSPACE_COLORS, WORKSPACE_ICONS } from "../../hooks/useWorkspaces";
@@ -9,6 +9,7 @@ interface WorkspaceModalProps {
   initialWorkspace?: Workspace;
   onClose: () => void;
   onSubmit: (data: { name: string; icon: string; color: string; isolatedSession: boolean }) => void;
+  onClearWorkspaceSession?: (workspaceId: string) => void | Promise<void>;
 }
 
 function WorkspaceModalContent({
@@ -16,6 +17,7 @@ function WorkspaceModalContent({
   initialWorkspace,
   onClose,
   onSubmit,
+  onClearWorkspaceSession,
 }: Omit<WorkspaceModalProps, "isOpen">) {
   const [name, setName] = useState(initialWorkspace?.name ?? "");
   const [icon, setIcon] = useState<string>(initialWorkspace?.icon ?? WORKSPACE_ICONS[0]);
@@ -24,6 +26,25 @@ function WorkspaceModalContent({
     Boolean(initialWorkspace?.isolatedSession),
   );
   const [error, setError] = useState("");
+  const [sessionCleared, setSessionCleared] = useState(false);
+  const clearTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (clearTimerRef.current != null) window.clearTimeout(clearTimerRef.current);
+    };
+  }, []);
+
+  async function handleClearSession() {
+    if (!initialWorkspace || !onClearWorkspaceSession) return;
+    await onClearWorkspaceSession(initialWorkspace.id);
+    setSessionCleared(true);
+    if (clearTimerRef.current != null) window.clearTimeout(clearTimerRef.current);
+    clearTimerRef.current = window.setTimeout(() => {
+      setSessionCleared(false);
+      clearTimerRef.current = null;
+    }, 2500);
+  }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -176,6 +197,23 @@ function WorkspaceModalContent({
             />
           </button>
         </div>
+
+        {mode === "edit" && initialWorkspace?.isolatedSession && onClearWorkspaceSession && (
+          <button
+            type="button"
+            onClick={handleClearSession}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface hover:bg-surface-container-low border border-outline-subtle/70 font-label text-label-sm text-on-surface-variant hover:text-on-surface transition-colors"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
+                {sessionCleared ? "check_circle" : "delete_sweep"}
+              </span>
+              <span className="truncate">
+                {sessionCleared ? "Cleared" : "Clear workspace cookies & logins"}
+              </span>
+            </span>
+          </button>
+        )}
 
         <div className="flex items-center justify-end gap-2 pt-1">
           <button

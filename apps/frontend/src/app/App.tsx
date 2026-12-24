@@ -13,6 +13,7 @@ import { WorkspaceModal } from "../components/workspaces/WorkspaceModal";
 import { HomePage } from "../components/home/HomePage";
 import { SelectionToolbar, type SelectionToolbarAction } from "../components/webview/SelectionToolbar";
 import { WebviewContextMenu, type WebviewMenuState } from "../components/webview/WebviewContextMenu";
+import { StatusUrlPill } from "../components/common/StatusUrlPill";
 import {
   LazyAIChat,
   LazyBookmarksPage,
@@ -24,7 +25,11 @@ import {
   LazySettingsPage,
   LazyWorkspaceOverview,
 } from "./lazyPages";
-import type { WebviewAudioStatePayload, WebviewContextMenuPayload } from "../types/electron";
+import type {
+  WebviewAudioStatePayload,
+  WebviewContextMenuPayload,
+  WebviewOpenUrlPayload,
+} from "../types/electron";
 import { useTabs } from "../hooks/useTabs";
 import { useWorkspaces } from "../hooks/useWorkspaces";
 import { useShortcuts } from "../hooks/useShortcuts";
@@ -431,6 +436,15 @@ function App() {
   const [pendingAiPrompt, setPendingAiPrompt] = useState<{ id: number; text: string } | null>(null);
 
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [isIncognito] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("incognito") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [hoverTargetUrl, setHoverTargetUrl] = useState("");
+  const [htmlFullscreen, setHtmlFullscreen] = useState(false);
   const [zenMode, setZenMode] = useState(() => localStorage.getItem("axiom-zen-mode") === "1");
   const [zenTopReveal, setZenTopReveal] = useState(false);
   const [zenSidebarReveal, setZenSidebarReveal] = useState(false);
@@ -631,14 +645,25 @@ function App() {
     const offContext = api.on("webview-context-menu", (raw) => {
       const payload = raw as WebviewContextMenuPayload;
       if (!payload || typeof payload.webContentsId !== "number") return;
-      // Electron's context-menu params.x / params.y are already BrowserWindow
-      // viewport coordinates, so pass them straight through without adding rect.left/top.
+      // Electron's context-menu params.x / params.y are BrowserWindow viewport coordinates
+      // (used directly for popup placement), while inspectElement/copyImageAt need
+      // webview-local coordinates (subtract rect.left / rect.top).
+      let localX = payload.x;
+      let localY = payload.y;
+      for (const [, wv] of webviewRefs.current.entries()) {
+        if (safeGetWebContentsId(wv) === payload.webContentsId) {
+          const rect = wv.getBoundingClientRect();
+          localX = Math.round(payload.x - rect.left);
+          localY = Math.round(payload.y - rect.top);
+          break;
+        }
+      }
       setSelectionToolbar(null);
       setContextMenu({
         x: payload.x,
         y: payload.y,
-        localX: payload.x,
-        localY: payload.y,
+        localX,
+        localY,
         webContentsId: payload.webContentsId,
         linkURL: payload.linkURL || "",
         srcURL: payload.srcURL || "",
@@ -646,6 +671,14 @@ function App() {
         selectionText: payload.selectionText || "",
         pageURL: payload.pageURL || "",
       });
+    });
+    const offOpenUrl = api.on("webview-open-url", (raw) => {
+      const payload = raw as WebviewOpenUrlPayload;
+      if (!payload || typeof payload.url !== "string") return;
+      const openInBg = Boolean(
+        payload.background || localStorage.getItem("axiom-open-external-bg") === "1",
+      );
+      addTab(payload.url, undefined, undefined, { background: openInBg });
     });
     const offAudio = api.on("webview-audio-state", (raw) => {
       const payload = raw as WebviewAudioStatePayload;
@@ -663,12 +696,17 @@ function App() {
     });
     return () => {
       offContext();
+      offOpenUrl();
       offAudio();
     };
-  }, [updateTab]);
+  }, [updateTab, addTab]);
 
   // Auto-sleep inactive tabs after 30 minutes when enabled in Settings.
   const splitTabIdsRef = useRef<Set<number>>(new Set());
+  const autoSleepActionsRef = useRef({ captureTabThumbnail, sleepTab });
+  useEffect(() => {
+    autoSleepActionsRef.current = { captureTabThumbnail, sleepTab };
+  });
   useEffect(() => {
     const SLEEP_AFTER_MS = 30 * 60 * 1000;
     const interval = window.setInterval(() => {
@@ -687,13 +725,13 @@ function App() {
           continue;
         }
         if (t.lastActiveAt && now - t.lastActiveAt >= SLEEP_AFTER_MS) {
-          captureTabThumbnail(t.id);
-          sleepTab(t.id);
+          autoSleepActionsRef.current.captureTabThumbnail(t.id);
+          autoSleepActionsRef.current.sleepTab(t.id);
         }
       }
     }, 60_000);
     return () => window.clearInterval(interval);
-  });
+  }, []);
 
   const isActiveTabOnHome = !activeTab || (!activeTab.initialUrl && !activeTab.internalPage);
   const effectiveCanGoBack = !isActiveTabOnHome;
@@ -934,6 +972,19 @@ function App() {
           selectTabRef.current(id);
         }
       });
+
+      element.addEventListener("update-target-url", ((event: Event & { url?: string }) => {
+        if (activeTabIdRef.current === id) {
+          setHoverTargetUrl(event.url || "");
+        }
+      }) as EventListener);
+
+      element.addEventListener("enter-html-full-screen", () => {
+        setHtmlFullscreen(true);
+      });
+      element.addEventListener("leave-html-full-screen", () => {
+        setHtmlFullscreen(false);
+      });
     };
   }
 
@@ -1010,17 +1061,19 @@ function App() {
   };
 
   function navigateTo(text: string) {
-    const url = getSearchUrl(text);
-    if (!url || !activeTab) return;
+    if (!activeTab) return;
 
     // Typing an axiom:// address (e.g. "axiom://history") opens the matching
-    // internal page instead of a webview.
-    const internalMatch = url.match(/^axiom:\/\/(settings|history|bookmarks|downloads|workspaces)$/i);
+    // internal page instead of being rewritten into a Google search URL.
+    const internalMatch = text.trim().match(/^axiom:\/\/(settings|history|bookmarks|downloads|workspaces)$/i);
     if (internalMatch) {
       openInternalPage(internalMatch[1].toLowerCase() as InternalPageId);
       setQuery("");
       return;
     }
+
+    const url = getSearchUrl(text);
+    if (!url) return;
 
     const activeId = activeTab.id;
     const currentWebview = webviewRefs.current.get(activeId);
@@ -1208,10 +1261,12 @@ function App() {
   }
 
   function stepTab(delta: number) {
-    const currentIndex = tabs.findIndex((tab) => tab.active);
+    const wsTabs = workspaceTabs.filter((tab) => !tab.closing);
+    if (wsTabs.length <= 1) return;
+    const currentIndex = wsTabs.findIndex((tab) => tab.active);
     if (currentIndex < 0) return;
-    const nextIndex = (currentIndex + delta + tabs.length) % tabs.length;
-    selectTab(tabs[nextIndex].id);
+    const nextIndex = (currentIndex + delta + wsTabs.length) % wsTabs.length;
+    selectTab(wsTabs[nextIndex].id);
   }
 
   // Use native preload IPC for shortcuts and selection.
@@ -1287,6 +1342,7 @@ function App() {
     stepTab,
     duplicateTab,
     tabs,
+    workspaceTabs: workspaceTabs.filter((t) => !t.closing),
     activeTab,
     activeTabId,
     openInternalPage,
@@ -1419,6 +1475,10 @@ function App() {
           onOpenUrl={(url) => addTab(getSearchUrl(url))}
           onAddTab={() => addTab()}
           onSplitTab={handleSplitWithTab}
+          onMoveTabToFolder={moveTabToFolder}
+          onMoveTabToWorkspace={(tabId, wsId) => {
+            moveTabToWorkspace(tabId, wsId);
+          }}
           onSelectTab={(id) => {
             selectTab(id);
             setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
@@ -1652,11 +1712,13 @@ function App() {
       <div
         onMouseLeave={() => { if (zenMode) setZenTopReveal(false); }}
         className={
-          zenMode
-            ? `fixed top-0 left-0 right-0 z-50 shadow-2xl transition-transform duration-200 ${
-                zenTopReveal ? "translate-y-0" : "-translate-y-full pointer-events-none"
-              }`
-            : ""
+          htmlFullscreen
+            ? "hidden"
+            : zenMode
+              ? `fixed top-0 left-0 right-0 z-50 shadow-2xl transition-transform duration-200 ${
+                  zenTopReveal ? "translate-y-0" : "-translate-y-full pointer-events-none"
+                }`
+              : ""
         }
       >
       <TabBar
@@ -1781,6 +1843,13 @@ function App() {
         onSwitchToTopTabs={handleToggleVerticalTabs}
         workspaceColor={activeWorkspace.color}
         workspaceName={activeWorkspace.name}
+        isIncognito={isIncognito}
+        isIsolatedWorkspace={Boolean(activeWorkspace.isolatedSession)}
+        onClearWorkspaceSession={() => {
+          void window.electronAPI?.clearWorkspaceSession?.(activeWorkspace.id).then((ok) => {
+            showToast(ok ? "Workspace session cleared" : "Couldn't clear workspace session", ok ? "delete_sweep" : "error");
+          });
+        }}
       />
       </div>
 
@@ -1796,7 +1865,7 @@ function App() {
             onMouseEnter={() => setZenSidebarReveal(true)}
           />
         )}
-        {verticalTabs && (
+        {verticalTabs && !htmlFullscreen && (
           <div
             onMouseLeave={() => { if (zenMode) setZenSidebarReveal(false); }}
             className={
@@ -1940,7 +2009,11 @@ function App() {
                   }
 
                   const tabWs = workspaces.find((w) => w.id === (tab.workspaceId ?? activeWorkspaceId));
-                  const partition = tabWs?.isolatedSession ? `persist:ws-${tabWs.id}` : undefined;
+                  const partition = isIncognito
+                    ? "temp:incognito"
+                    : tabWs?.isolatedSession
+                      ? `persist:ws-${tabWs.id}`
+                      : undefined;
                   return (
                     <webview
                       key={`${tab.id}-${tab.webviewInstanceId ?? 0}-${partition ?? "default"}`}
@@ -2258,7 +2331,12 @@ function App() {
         initialWorkspace={workspaceModal.target}
         onClose={() => setWorkspaceModal({ open: false, mode: "create" })}
         onSubmit={workspaceModal.mode === "edit" ? handleEditWorkspaceSubmit : handleCreateWorkspaceSubmit}
+        onClearWorkspaceSession={async (wsId) => {
+          const ok = await window.electronAPI?.clearWorkspaceSession?.(wsId);
+          showToast(ok ? "Workspace session cleared" : "Couldn't clear workspace session", ok ? "delete_sweep" : "error");
+        }}
       />
+      <StatusUrlPill url={hoverTargetUrl} />
       {addOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onMouseDown={() => setAddOpen(false)}>
           <form

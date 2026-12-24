@@ -30,6 +30,12 @@ export interface WebviewAudioStatePayload {
   audible: boolean;
 }
 
+/** Payload emitted by main process when a <webview> requests opening a URL (target=_blank / window.open). */
+export interface WebviewOpenUrlPayload {
+  url: string;
+  background: boolean;
+}
+
 export interface IElectronAPI {
   minimize: () => void;
   maximize: () => void;
@@ -40,6 +46,8 @@ export interface IElectronAPI {
   newIncognitoWindow: () => void;
   /** Control center → Clear Browsing Data (cache + cookies + service workers). */
   clearBrowsingData: () => Promise<boolean>;
+  /** Workspace → clear isolated partition cache and storage. */
+  clearWorkspaceSession: (workspaceId: string) => Promise<boolean>;
   /** Settings → Privacy: toggle the Do Not Track header on outgoing requests. */
   setDnt: (enabled: boolean) => void;
   /** Settings → Downloads: toggle the save dialog (off = auto-save to Downloads). */
@@ -48,7 +56,6 @@ export interface IElectronAPI {
   openDownloadsFolder: () => Promise<void>;
   on: (channel: string, callback: (...args: unknown[]) => void) => () => void;
   send: (channel: string, data?: unknown) => void;
-  invoke: (channel: string, data?: unknown) => Promise<unknown>;
   /** Toggle DevTools (F12 / Ctrl+Shift+I). */
   toggleDevTools: () => void;
   /** Open DevTools Inspector at webview-local coordinates (x, y). */
