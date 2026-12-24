@@ -179,12 +179,21 @@ export function WebviewContextMenu({
   };
 
   return (
-    <div
-      ref={menuRef}
-      role="menu"
-      style={{ left: `${coords.left}px`, top: `${coords.top}px` }}
-      className="fixed z-50 aether-menu-panel rounded-xl py-1.5 min-w-[216px] max-w-[280px] select-none"
-    >
+    <>
+      <div
+        className="fixed inset-0 z-40"
+        onMouseDown={onClose}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          onClose();
+        }}
+      />
+      <div
+        ref={menuRef}
+        role="menu"
+        style={{ left: `${coords.left}px`, top: `${coords.top}px` }}
+        className="fixed z-50 aether-menu-panel rounded-xl py-1.5 min-w-[216px] max-w-[280px] select-none"
+      >
       {hasLink && (
         <>
           <MenuItem
@@ -304,6 +313,7 @@ export function WebviewContextMenu({
           onInspect(menu.webContentsId, menu.localX, menu.localY),
         )}
       />
-    </div>
+      </div>
+    </>
   );
 }

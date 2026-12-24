@@ -61,8 +61,6 @@ interface NavigationBarProps {
   onOpenCommandPalette?: () => void;
   isSplitView?: boolean;
   onToggleSplitView?: () => void;
-  isZenMode?: boolean;
-  onToggleZenMode?: () => void;
   isReadingMode?: boolean;
   canReadingMode?: boolean;
   onToggleReadingMode?: () => void;
@@ -113,8 +111,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onOpenCommandPalette,
   isSplitView = false,
   onToggleSplitView,
-  isZenMode = false,
-  onToggleZenMode,
   isReadingMode = false,
   canReadingMode = false,
   onToggleReadingMode,
@@ -569,18 +565,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             onClick={onToggleSplitView}
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">vertical_split</span>
-          </button>
-        )}
-        {onToggleZenMode && (
-          <button
-            type="button"
-            title="Focus Mode"
-            aria-label="Toggle Focus Mode"
-            aria-pressed={isZenMode}
-            className={`${toolBtn} ${isZenMode ? "nav-btn-active" : ""}`}
-            onClick={onToggleZenMode}
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">center_focus_weak</span>
           </button>
         )}
         {!unifiedTopBar && (

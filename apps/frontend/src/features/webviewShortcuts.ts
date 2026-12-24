@@ -155,10 +155,8 @@ export const WEBVIEW_SELECTION_SCRIPT = `
 
   function clearSel() {
     if (timer) { clearTimeout(timer); timer = null; }
-    if (lastText) {
-      lastText = '';
-      console.log('AXIOM_SEL_CLEAR');
-    }
+    lastText = '';
+    console.log('AXIOM_SEL_CLEAR');
   }
 
   function emitSel() {

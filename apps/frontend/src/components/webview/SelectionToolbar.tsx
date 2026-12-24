@@ -34,8 +34,17 @@ export function SelectionToolbar({
         onDismiss();
       }
     };
+    const handleMouseDown = (e: MouseEvent) => {
+      if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
+        onDismiss();
+      }
+    };
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleMouseDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleMouseDown);
+    };
   }, [selection, onDismiss]);
 
   useLayoutEffect(() => {
@@ -79,7 +88,7 @@ export function SelectionToolbar({
       role="toolbar"
       aria-label="Selection actions"
       style={{ left: `${coords.left}px`, top: `${coords.top}px` }}
-      className="aether-menu-panel fixed z-50 flex items-center gap-0.5 px-1.5 py-1 rounded-full"
+      className="fixed z-50 w-max max-w-[92vw] flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-surface-container/95 backdrop-blur-xl border border-outline-subtle shadow-[0_14px_34px_-8px_rgba(0,0,0,0.55)]"
     >
       {actions.map((item) => (
         <button
@@ -111,6 +120,18 @@ export function SelectionToolbar({
           content_copy
         </span>
         <span>Copy</span>
+      </button>
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={onDismiss}
+        title="Dismiss"
+        aria-label="Dismiss selection toolbar"
+        className="w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors cursor-pointer shrink-0"
+      >
+        <span className="material-symbols-outlined text-[14px] leading-none" aria-hidden="true">
+          close
+        </span>
       </button>
     </div>
   );

@@ -21,6 +21,9 @@ interface SettingsPageProps {
   /** Appearance → vertical tabs sidebar toggle. */
   verticalTabs?: boolean;
   onToggleVerticalTabs?: () => void;
+  /** General → Focus mode toggle (auto-hide tabs & toolbar). */
+  zenMode?: boolean;
+  onToggleZenMode?: () => void;
 }
 
 type SettingsSectionTab =
@@ -132,6 +135,8 @@ export function SettingsPage({
   onOpenHomepage,
   verticalTabs = false,
   onToggleVerticalTabs,
+  zenMode = false,
+  onToggleZenMode,
 }: SettingsPageProps) {
   const [activeTab, setActiveTabState] = useState<SettingsSectionTab>(() => {
     try {
@@ -492,6 +497,21 @@ export function SettingsPage({
                       label="Sleep inactive tabs"
                     />
                   </div>
+                  {onToggleZenMode && (
+                    <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                      <div className="flex flex-col gap-gutter-xs">
+                        <span className="font-title text-title-md text-on-surface">Focus mode</span>
+                        <span className="font-body text-body-sm text-on-surface-variant">
+                          Auto-hide tabs and toolbar. Move your cursor to the top or left edge to reveal them.
+                        </span>
+                      </div>
+                      <Toggle
+                        checked={zenMode}
+                        onToggle={onToggleZenMode}
+                        label="Focus mode"
+                      />
+                    </div>
+                  )}
                 </div>
               </section>
 

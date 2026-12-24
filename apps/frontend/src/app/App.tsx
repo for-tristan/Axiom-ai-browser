@@ -448,8 +448,21 @@ function App() {
   const findInputRef = useRef<HTMLInputElement>(null);
 
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [zenMode, setZenMode] = useState(false);
-  const [zenReveal, setZenReveal] = useState(false);
+  const [zenMode, setZenMode] = useState(() => localStorage.getItem("axiom-zen-mode") === "1");
+  const [zenTopReveal, setZenTopReveal] = useState(false);
+  const [zenSidebarReveal, setZenSidebarReveal] = useState(false);
+
+  function handleToggleZenMode() {
+    setZenMode((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("axiom-zen-mode", next ? "1" : "0"); } catch { /* ignore */ }
+      if (!next) {
+        setZenTopReveal(false);
+        setZenSidebarReveal(false);
+      }
+      return next;
+    });
+  }
   const [selectionToolbar, setSelectionToolbar] = useState<{
     text: string;
     x: number;
@@ -1602,7 +1615,15 @@ function App() {
       }
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && key === "z") {
         event.preventDefault();
-        setZenMode((prev) => !prev);
+        setZenMode((prev) => {
+          const next = !prev;
+          try { localStorage.setItem("axiom-zen-mode", next ? "1" : "0"); } catch { /* ignore */ }
+          if (!next) {
+            setZenTopReveal(false);
+            setZenSidebarReveal(false);
+          }
+          return next;
+        });
         return;
       }
       if (event.key === "Escape") {
@@ -1664,6 +1685,8 @@ function App() {
           onOpenHomepage={handleOpenHomepage}
           verticalTabs={verticalTabs}
           onToggleVerticalTabs={handleToggleVerticalTabs}
+          zenMode={zenMode}
+          onToggleZenMode={handleToggleZenMode}
         />
       );
     }
@@ -1824,25 +1847,23 @@ function App() {
       onDragOver={handleDragOver}
     >
       {zenMode && (
-        <>
-          <div
-            aria-hidden="true"
-            className="fixed top-0 left-0 right-0 h-2 z-50"
-            onMouseEnter={() => setZenReveal(true)}
-          />
-          <button
-            type="button"
-            onMouseLeave={() => setZenReveal(false)}
-            onClick={() => { setZenMode(false); setZenReveal(false); }}
-            className={`zen-exit-pill ${zenReveal ? "is-visible" : ""} tactile-press inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface-container/90 backdrop-blur-md border border-outline-subtle shadow-lg font-label text-label-sm text-on-surface`}
-          >
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">fullscreen_exit</span>
-            Exit Focus Mode
-          </button>
-        </>
+        <div
+          aria-hidden="true"
+          className="fixed top-0 left-0 right-0 h-2 z-50"
+          onMouseEnter={() => setZenTopReveal(true)}
+        />
       )}
 
-      {!zenMode && (
+      <div
+        onMouseLeave={() => { if (zenMode) setZenTopReveal(false); }}
+        className={
+          zenMode
+            ? `fixed top-0 left-0 right-0 z-50 shadow-2xl transition-transform duration-200 ${
+                zenTopReveal ? "translate-y-0" : "-translate-y-full pointer-events-none"
+              }`
+            : ""
+        }
+      >
       <TabBar
         tabs={workspaceTabs}
         activeTabId={activeTabId}
@@ -1909,9 +1930,7 @@ function App() {
         verticalTabs={verticalTabs}
         onToggleVerticalTabs={handleToggleVerticalTabs}
       />
-      )}
 
-      {!zenMode && (
       <NavigationBar
         activeTab={activeTab}
         canGoBack={effectiveCanGoBack}
@@ -1956,8 +1975,6 @@ function App() {
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         isSplitView={Boolean(activeSplitPair)}
         onToggleSplitView={handleToggleSplitView}
-        isZenMode={zenMode}
-        onToggleZenMode={() => setZenMode((v) => !v)}
         canReadingMode={Boolean(activeTab?.initialUrl && !activeTab?.internalPage)}
         isReadingMode={Boolean(readingArticleByTab[activeTabId])}
         onToggleReadingMode={() => void handleToggleReadingMode()}
@@ -1967,14 +1984,31 @@ function App() {
         onSwitchToTopTabs={handleToggleVerticalTabs}
         workspaceColor={activeWorkspace.color}
       />
-      )}
+      </div>
 
       <div className={`h-[1.5px] w-full bg-transparent overflow-hidden relative transition-opacity duration-focus-glow ${activeTab?.loading ? "opacity-100" : "opacity-0"}`}>
         {activeTab?.loading && <div className="loading-sweep-bar h-full w-2/5" />}
       </div>
 
       <div className="flex-1 flex min-h-0 relative">
-        {verticalTabs && !zenMode && (
+        {verticalTabs && zenMode && (
+          <div
+            aria-hidden="true"
+            className="fixed top-0 bottom-0 left-0 w-2 z-50"
+            onMouseEnter={() => setZenSidebarReveal(true)}
+          />
+        )}
+        {verticalTabs && (
+          <div
+            onMouseLeave={() => { if (zenMode) setZenSidebarReveal(false); }}
+            className={
+              zenMode
+                ? `fixed top-0 bottom-0 left-0 z-50 flex shadow-2xl transition-transform duration-200 ${
+                    zenSidebarReveal ? "translate-x-0" : "-translate-x-full pointer-events-none"
+                  }`
+                : "flex min-h-0"
+            }
+          >
           <VerticalTabBar
             tabs={workspaceTabs}
             activeTabId={activeTabId}
@@ -2044,6 +2078,7 @@ function App() {
             setDragOverTabId={setDragOverTabId}
             setDraggedTabId={setDraggedTabId}
           />
+          </div>
         )}
         <div
           ref={splitContainerRef}
@@ -2214,6 +2249,8 @@ function App() {
               onOpenHomepage={handleOpenHomepage}
               verticalTabs={verticalTabs}
               onToggleVerticalTabs={handleToggleVerticalTabs}
+              zenMode={zenMode}
+              onToggleZenMode={handleToggleZenMode}
             />
           )}
 
@@ -2388,7 +2425,7 @@ function App() {
             case "find": handleFindInPage(); break;
             case "zoom-reset": handleZoomReset(); break;
             case "clear-data": void handleClearBrowsingData(); break;
-            case "zen-mode": setZenMode((v) => !v); break;
+            case "zen-mode": handleToggleZenMode(); break;
             case "reading-mode": void handleToggleReadingMode(); break;
             case "mute-tab": handleToggleMuteTab(activeTabId); break;
           }
