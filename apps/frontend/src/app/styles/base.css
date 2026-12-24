@@ -12,9 +12,9 @@
   --border: rgba(255, 255, 255, 0.08);
   --text-main: #F5F5F7;
   --text-muted: #92939F;
-  --accent-purple: #8B7CFF;
-  --accent-light: #C7BFFF;
-  --accent-glow: rgba(139, 124, 255, 0.35);
+  --accent-purple: rgb(var(--c-primary));
+  --accent-light: rgb(var(--c-accent-purple-soft));
+  --accent-glow: rgb(var(--c-primary) / 0.28);
   --radius: 16px;
   --tab-bar-bg: #191A20;
   --surface: #191A20;
@@ -63,13 +63,10 @@ html.theme-dark {
   --chrome-border: rgba(255, 255, 255, 0.08);
   --chrome-fg: var(--text-main);
   --chrome-muted: var(--text-muted);
-  /* Accent is white in dark mode (was purple). Filled accent buttons get a
-     separate light-surface treatment via .theme-dark overrides so their text
-     stays legible (see the filled-button overrides at the bottom of this
-     file). */
-  --accent-purple: #ffffff;
-  --accent-light: rgba(255, 255, 255, 0.12);
-  --accent-glow: rgba(255, 255, 255, 0.45);
+  /* Brand accent tracks semantic --c-* tokens so presets work in both themes. */
+  --accent-purple: rgb(var(--c-primary));
+  --accent-light: rgb(var(--c-accent-purple-soft));
+  --accent-glow: rgb(var(--c-primary) / 0.35);
   --ai-bg: rgba(20, 22, 25, 0.9);
   --ai-surface: #1e2024;
   --ai-subtle: rgba(255, 255, 255, 0.05);
@@ -90,10 +87,8 @@ html, body, #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--text-main);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .browser-window {
@@ -149,13 +144,8 @@ html, body, #root {
 }
 
 /* ── Dark mode: filled accent buttons ──────────────────────────────────
-   In dark mode --accent-purple becomes white (sparkles/focus/glow stay
-   white). But the filled purple buttons (submit, send, active toggle, add-
-   tab badge, retry, modal-save) carry white text, so a white background
-   would make them white-on-white. Here they flip to a light surface with
-   dark text so they read as a clear "negative" button in dark mode. The
-   non-filled accent usages (sparkles, focus rings, glows, icons) keep using
-   var(--accent-purple) directly and become white as intended. */
+   Use semantic --c-primary / --c-on-primary tokens so brandAccentId presets
+   (Violet, Cobalt, Jade, Ember) stay consistent across both themes. */
 html.theme-dark .icon-button.submit-btn,
 html.theme-dark .modal-save,
 html.theme-dark .address-ai-btn.active,
@@ -165,9 +155,9 @@ html.theme-dark .ai-notes-gen-save,
 html.theme-dark .ai-sidebar-inner .ai-bottom-web-search-btn.active,
 html.theme-dark .ai-suggestion-chip:not(.ghost),
 html.theme-dark .ai-pdf-chip-solid {
-  background: #e8eaee;
-  color: #1a1a1a;
-  border-color: #e8eaee;
+  background: rgb(var(--c-primary));
+  color: rgb(var(--c-on-primary));
+  border-color: rgb(var(--c-primary));
 }
 
 html.theme-dark .icon-button.submit-btn:hover,
@@ -176,8 +166,8 @@ html.theme-dark .error-retry-btn:hover,
 html.theme-dark .ai-send-btn.can-send:hover,
 html.theme-dark .ai-notes-gen-save:hover:not(:disabled),
 html.theme-dark .ai-pdf-chip-solid:hover {
-  background: #ffffff;
-  color: #1a1a1a;
+  background: color-mix(in srgb, rgb(var(--c-primary)) 88%, #ffffff);
+  color: rgb(var(--c-on-primary));
 }
 
 /* The user's own chat bubble: keep it visually distinct from the assistant
@@ -188,11 +178,11 @@ html.theme-dark .ai-message-row.user .ai-message-bubble {
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-/* The new-tab "+" badge and other small accent fills: light pill, dark text. */
+/* The new-tab "+" badge and other small accent fills. */
 html.theme-dark .add-tab-badge,
 html.theme-dark .tab-count-badge {
-  background: #e8eaee;
-  color: #1a1a1a;
+  background: rgb(var(--c-primary));
+  color: rgb(var(--c-on-primary));
 }
 
 /* ── .internal-page-route ──────────────────────────────────────────────

@@ -3,6 +3,7 @@ import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { DragEvent as ReactDragEvent } from 'react';
 import type { Tab, TabFolder, Workspace } from '../../types/browser';
 import { SiteFavicon } from '../common/SiteFavicon';
+import { AxiomAiIcon } from '../common/AxiomAiIcon';
 
 interface TabBarProps {
   tabs: Tab[];
@@ -39,6 +40,7 @@ interface TabBarProps {
   onSplitTab?: (id: number) => void;
   verticalTabs?: boolean;
   onToggleVerticalTabs?: () => void;
+  isMaximized?: boolean;
 }
 
 interface ContextMenuState {
@@ -80,6 +82,7 @@ export const TabBar: React.FC<TabBarProps> = ({
   onSplitTab,
   verticalTabs = false,
   onToggleVerticalTabs,
+  isMaximized = false,
 }) => {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [highlighted, setHighlighted] = useState(0);
@@ -342,6 +345,28 @@ export const TabBar: React.FC<TabBarProps> = ({
                   onCloseTab(event as unknown as MouseEvent, tab.id);
                 }
               }}
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  cancelHoverPreview();
+                  onSelectTab(tab.id);
+                  return;
+                }
+                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  event.preventDefault();
+                  const tablist = event.currentTarget.parentElement;
+                  if (!tablist) return;
+                  const items = Array.from(
+                    tablist.querySelectorAll<HTMLElement>('[role="tab"]'),
+                  );
+                  const currentIndex = items.indexOf(event.currentTarget);
+                  if (currentIndex === -1) return;
+                  const step = event.key === "ArrowRight" ? 1 : -1;
+                  const nextIndex = (currentIndex + step + items.length) % items.length;
+                  items[nextIndex]?.focus();
+                }
+              }}
               role="tab"
               aria-selected={isActive}
               aria-haspopup="menu"
@@ -380,9 +405,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                   public
                 </span>
               ) : (
-                <span className="material-symbols-outlined text-primary text-[15px] shrink-0" aria-hidden="true">
-                  auto_awesome
-                </span>
+                <AxiomAiIcon size={15} className="text-primary shrink-0" />
               )}
               <span className="font-label text-label-sm truncate">{tab.title}</span>
               {tab.sleeping && (
@@ -467,17 +490,25 @@ export const TabBar: React.FC<TabBarProps> = ({
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">view_sidebar</span>
           </button>
         )}
-        <button type="button" aria-label="Minimize window" className={winBtn} onClick={() => window.electronAPI.minimize()}>
+        <button type="button" aria-label="Minimize window" className={winBtn} onClick={() => window.electronAPI?.minimize?.()}>
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">remove</span>
         </button>
-        <button type="button" aria-label="Maximize window" className={winBtn} onClick={() => window.electronAPI.maximize()}>
-          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">crop_square</span>
+        <button
+          type="button"
+          title={isMaximized ? "Restore window" : "Maximize window"}
+          aria-label={isMaximized ? "Restore window" : "Maximize window"}
+          className={winBtn}
+          onClick={() => window.electronAPI?.maximize?.()}
+        >
+          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+            {isMaximized ? "filter_none" : "crop_square"}
+          </span>
         </button>
         <button
           type="button"
           aria-label="Close window"
           className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-red-500/85 hover:text-white transition-colors duration-hover-shift"
-          onClick={() => window.electronAPI.close()}
+          onClick={() => window.electronAPI?.close?.()}
         >
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
         </button>
@@ -509,9 +540,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                   iconClassName="text-[14px]"
                 />
               ) : (
-                <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
-                  auto_awesome
-                </span>
+                <AxiomAiIcon size={14} className="text-primary shrink-0" />
               )}
             </span>
             <span className="min-w-0 flex-1 flex flex-col gap-0.5">

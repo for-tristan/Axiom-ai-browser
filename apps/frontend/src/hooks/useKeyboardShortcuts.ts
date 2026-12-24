@@ -29,6 +29,8 @@ export interface UseKeyboardShortcutsParams {
   handleFindClose: () => void;
   findOpen: boolean;
   handleToggleSplitView: () => void;
+  handleToggleBookmarksBar?: () => void;
+  handleFocusOtherPane?: () => void;
   handleGoBack: () => void;
   handleGoForward: () => void;
   handleToggleZenMode: () => void;
@@ -146,20 +148,16 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       if (mod && (key === "=" || key === "+")) { event.preventDefault(); s.handleZoomIn(); return; }
       if (mod && (key === "-" || key === "_")) { event.preventDefault(); s.handleZoomOut(); return; }
       if (mod && key === "0") { event.preventDefault(); s.handleZoomReset(); return; }
-      if (mod && key === "k") {
+      if (mod && !event.shiftKey && key === "k") {
         event.preventDefault();
-        const isHome = !s.activeTab?.initialUrl && !s.activeTab?.internalPage;
-        if (isHome && s.homeSearchInputRef.current) {
-          s.homeSearchInputRef.current.focus();
-          s.homeSearchInputRef.current.select();
-        } else {
-          s.setAiOpen(true);
-        }
+        s.toggleCommandPalette();
         return;
       }
       if (mod && key === "l") { event.preventDefault(); s.addressInputRef.current?.focus(); s.addressInputRef.current?.select(); return; }
       if (mod && key === "h") { event.preventDefault(); s.openInternalPage("history"); return; }
-      if (mod && key === "b") { event.preventDefault(); s.openInternalPage("bookmarks"); return; }
+      if (mod && event.shiftKey && key === "b") { event.preventDefault(); s.handleToggleBookmarksBar?.(); return; }
+      if (mod && !event.shiftKey && key === "b") { event.preventDefault(); s.openInternalPage("bookmarks"); return; }
+      if (mod && !event.altKey && event.shiftKey && key === "o") { event.preventDefault(); s.handleFocusOtherPane?.(); return; }
       if (mod && key === "j") { event.preventDefault(); s.openInternalPage("downloads"); return; }
       if (mod && key === ",") { event.preventDefault(); s.openInternalPage("settings"); return; }
       if ((mod && key === "r") || event.key === "F5") {
@@ -185,6 +183,11 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === "ArrowRight") {
         event.preventDefault();
         s.handleGoForward();
+        return;
+      }
+      if (event.altKey && !mod && !event.shiftKey && event.key === "\\") {
+        event.preventDefault();
+        s.handleFocusOtherPane?.();
         return;
       }
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && key === "z") {

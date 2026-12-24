@@ -1,8 +1,14 @@
 import { useMemo, useState } from "react";
 import type { DownloadItem } from "../../hooks/useDownloads";
+import { ClearSweepIcon, DownloadsCircleIcon, TrashBinIcon } from "../common/ToolbarIcons";
+
+export type DownloadDisplayItem = DownloadItem & {
+  speedBytesPerSec?: number;
+  etaSeconds?: number;
+};
 
 interface DownloadsPanelProps {
-  downloads: DownloadItem[];
+  downloads: DownloadDisplayItem[];
   onRemove: (id: string | number) => void;
   onClearCompleted: () => void;
   onPause: (id: string | number) => void;
@@ -66,6 +72,23 @@ function formatTime(ts: number): string {
   return new Date(ts).toLocaleDateString();
 }
 
+function formatSpeed(bytesPerSec?: number): string | null {
+  if (bytesPerSec == null || !Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return null;
+  return `${formatBytes(bytesPerSec)}/s`;
+}
+
+function formatEta(seconds?: number): string | null {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return null;
+  const rounded = Math.ceil(seconds);
+  if (rounded < 60) return `${rounded}s left`;
+  const mins = Math.floor(rounded / 60);
+  const secs = rounded % 60;
+  if (mins < 60) return secs > 0 ? `${mins}m ${secs}s left` : `${mins}m left`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? `${hrs}h ${remMins}m left` : `${hrs}h left`;
+}
+
 function stateMeta(state: DownloadItem["state"]): {
   icon: string;
   label: string;
@@ -126,6 +149,19 @@ export function DownloadsPanel({
   const active = filtered.filter((d) => d.state === "progressing");
   const completedList = filtered.filter((d) => d.state !== "progressing");
   const isEmpty = filtered.length === 0;
+  const hasFilters = filter !== "all" || searchQuery.trim().length > 0;
+
+  const hasOnlyFailed =
+    completedList.length > 0 && completedList.every((d) => d.state !== "completed");
+  const hasMixedCompletedAndFailed =
+    completedList.some((d) => d.state === "completed") &&
+    completedList.some((d) => d.state !== "completed");
+  const completedSectionTitle =
+    filter === "failed" || hasOnlyFailed
+      ? "Failed Downloads"
+      : filter === "completed" || !hasMixedCompletedAndFailed
+        ? "Completed Downloads"
+        : "Recent Downloads";
 
   const filters: { key: FilterType; label: string; count: number }[] = [
     { key: "all", label: "All", count: counts.all },
@@ -136,7 +172,7 @@ export function DownloadsPanel({
 
   return (
     <div className="flex-1 w-full flex flex-col min-h-0 bg-surface">
-      <main className="flex-1 w-full bg-surface canvas-ambient px-gutter-xl py-gutter-xl">
+      <main className="flex-1 w-full min-h-0 overflow-y-auto bg-surface canvas-ambient px-gutter-xl py-gutter-xl">
         <div className="max-w-4xl w-full mx-auto flex flex-col gap-gutter-lg">
           <div className="flex flex-wrap items-center justify-between gap-gutter-md pb-gutter-lg border-b border-outline-subtle">
             <div className="flex items-baseline gap-gutter-md">
@@ -173,12 +209,7 @@ export function DownloadsPanel({
                 disabled={!hasCompleted}
                 className="px-gutter-md py-1.5 rounded-md bg-surface-container-low border border-outline-subtle hover:bg-surface-container hover:text-on-surface text-on-surface-variant inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <span
-                  className="material-symbols-outlined icon-sm text-primary-70"
-                  aria-hidden="true"
-                >
-                  clear_all
-                </span>
+                <ClearSweepIcon size={15} className="text-primary shrink-0" />
                 <span className="font-label text-label-sm">Clear download history</span>
               </button>
             </div>
@@ -237,6 +268,8 @@ export function DownloadsPanel({
                     d.totalBytes > 0
                       ? Math.min(100, (d.receivedBytes / d.totalBytes) * 100)
                       : 0;
+                  const speedText = d.isPaused ? null : formatSpeed(d.speedBytesPerSec);
+                  const etaText = d.isPaused ? null : formatEta(d.etaSeconds);
                   return (
                     <div
                       key={d.id}
@@ -279,12 +312,19 @@ export function DownloadsPanel({
                             {Math.round(pct)}%
                           </span>
                         </div>
+                        {(speedText || etaText) && (
+                          <div className="flex items-center gap-gutter-sm font-mono text-mono-sm text-on-surface-variant tabular-nums">
+                            {speedText && <span>{speedText}</span>}
+                            {speedText && etaText && <span aria-hidden="true">·</span>}
+                            {etaText && <span>{etaText}</span>}
+                          </div>
+                        )}
                       </div>
                       <div className="flex items-center gap-gutter-xs shrink-0">
                         <button
                           type="button"
                           title={d.isPaused ? "Resume" : "Pause"}
-                          aria-label={d.isPaused ? "Resume download" : "Pause download"}
+                          aria-label={d.isPaused ? `Resume ${d.fileName}` : `Pause ${d.fileName}`}
                           onClick={() => onPause(d.id)}
                           className="w-8 h-8 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
@@ -298,6 +338,7 @@ export function DownloadsPanel({
                         <button
                           type="button"
                           title="Cancel"
+                          aria-label={`Cancel ${d.fileName}`}
                           onClick={() => onCancel(d.id)}
                           className="w-8 h-8 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
@@ -323,7 +364,7 @@ export function DownloadsPanel({
                   id="completed-section-title"
                   className="font-label text-label-md text-on-surface-variant"
                 >
-                  Completed Downloads
+                  {completedSectionTitle}
                 </h2>
                 <span
                   id="completed-section-count"
@@ -384,6 +425,7 @@ export function DownloadsPanel({
                             <button
                               type="button"
                               title="Open"
+                              aria-label={`Open ${d.fileName}`}
                               onClick={() => onOpenFile(d.savePath!)}
                               className="w-8 h-8 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             >
@@ -397,6 +439,7 @@ export function DownloadsPanel({
                             <button
                               type="button"
                               title="Show in folder"
+                              aria-label={`Show ${d.fileName} in folder`}
                               onClick={() => onShowInFolder(d.savePath!)}
                               className="w-8 h-8 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             >
@@ -412,15 +455,11 @@ export function DownloadsPanel({
                         <button
                           type="button"
                           title="Remove from list"
+                          aria-label={`Remove ${d.fileName} from list`}
                           onClick={() => onRemove(d.id)}
                           className="w-8 h-8 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
-                          <span
-                            className="material-symbols-outlined text-[18px]"
-                            aria-hidden="true"
-                          >
-                            delete
-                          </span>
+                          <TrashBinIcon size={16} />
                         </button>
                       </div>
                     </div>
@@ -440,32 +479,34 @@ export function DownloadsPanel({
                 aria-hidden="true"
               />
               <div className="relative z-10 w-14 h-14 rounded-2xl bg-primary/10 border border-primary/25 flex items-center justify-center text-primary">
-                <span className="material-symbols-outlined text-[28px]" aria-hidden="true">download</span>
+                <DownloadsCircleIcon size={28} />
               </div>
               <div className="relative z-10 flex flex-col gap-gutter-xs max-w-sm">
                 <h2 className="font-title text-title-md text-on-surface">No downloads found</h2>
                 <p className="font-body text-body-sm text-on-surface-variant text-pretty">
-                  Files you download in Browser will appear here with live progress, speed, and
+                  Files you download in Axiom will appear here with live progress, speed, and
                   quick folder access.
                 </p>
               </div>
-              <button
-                id="empty-reset-btn"
-                type="button"
-                onClick={() => {
-                  setFilter("all");
-                  setSearchQuery("");
-                }}
-                className="relative z-10 mt-gutter-xs px-gutter-lg py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <span
-                  className="material-symbols-outlined icon-sm text-primary-70"
-                  aria-hidden="true"
+              {(downloads.length > 0 || hasFilters) && (
+                <button
+                  id="empty-reset-btn"
+                  type="button"
+                  onClick={() => {
+                    setFilter("all");
+                    setSearchQuery("");
+                  }}
+                  className="relative z-10 mt-gutter-xs px-gutter-lg py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  restart_alt
-                </span>
-                <span className="font-label text-label-md">Show All Downloads</span>
-              </button>
+                  <span
+                    className="material-symbols-outlined icon-sm text-primary"
+                    aria-hidden="true"
+                  >
+                    restart_alt
+                  </span>
+                  <span className="font-label text-label-md">Show All Downloads</span>
+                </button>
+              )}
             </div>
           )}
         </div>

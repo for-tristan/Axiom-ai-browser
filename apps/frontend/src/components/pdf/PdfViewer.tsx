@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AxiomAiIcon } from "../common/AxiomAiIcon";
 import "./PdfViewer.css";
 
 interface PdfViewerProps {
@@ -6,6 +7,8 @@ interface PdfViewerProps {
   pdfPath: string;
   /** Title shown in the viewer header (usually the file name). */
   title: string;
+  /** Optional callback to open the AI assistant scoped to this PDF. */
+  onAskAi?: (pdfPath: string, pdfTitle: string) => void;
 }
 
 /**
@@ -16,19 +19,21 @@ interface PdfViewerProps {
  * browser uses for web pages, so it gets the same security defaults
  * (contextIsolation, no node integration, sandboxed).
  */
-export function PdfViewer({ pdfPath, title }: PdfViewerProps) {
+export function PdfViewer({ pdfPath, title, onAskAi }: PdfViewerProps) {
   const webviewRef = useRef<ElectronWebviewElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // file:// URL of the PDF. encodeURIComponent on each segment keeps spaces,
-  // '#', '?', and other special chars in the path from breaking the URL while
-  // preserving Windows drive letters (e.g. "C:").
-  const fileUrl = `file://${pdfPath
-    .replace(/\\/g, "/")
+  // Format local path as a file:/// URL, preserving Windows drive letters
+  // and encoding spaces / special characters (#, ?, &, etc.) per segment.
+  const normalized = pdfPath.replace(/\\/g, "/");
+  const encodedPath = normalized
     .split("/")
     .map((seg) => (/^[a-zA-Z]:$/.test(seg) ? seg : encodeURIComponent(seg)))
-    .join("/")}`;
+    .join("/");
+  const fileUrl = encodedPath.startsWith("/")
+    ? `file://${encodedPath}`
+    : `file:///${encodedPath}`;
 
   useEffect(() => {
     const wv = webviewRef.current;
@@ -47,11 +52,33 @@ export function PdfViewer({ pdfPath, title }: PdfViewerProps) {
       }
       setLoading(false);
     };
+    const onIpcMessage = (event: Event) => {
+      const ipcEvent = event as unknown as { channel?: string; args?: unknown[] };
+      const channel = ipcEvent.channel;
+      const payload = ipcEvent.args?.[0];
+      if (channel === "axiom-devtools") {
+        window.electronAPI?.toggleDevTools?.();
+        return;
+      }
+      if (channel === "axiom-key" && payload && typeof payload === "object") {
+        const k = payload as {
+          key: string;
+          ctrlKey: boolean;
+          shiftKey: boolean;
+          altKey: boolean;
+        };
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { ...k, bubbles: true, cancelable: true }),
+        );
+      }
+    };
     wv.addEventListener("did-stop-loading", onLoadStop);
     wv.addEventListener("did-fail-load", onDidFail);
+    wv.addEventListener("ipc-message", onIpcMessage);
     return () => {
       wv.removeEventListener("did-stop-loading", onLoadStop);
       wv.removeEventListener("did-fail-load", onDidFail);
+      wv.removeEventListener("ipc-message", onIpcMessage);
     };
   }, [fileUrl]);
 
@@ -62,7 +89,19 @@ export function PdfViewer({ pdfPath, title }: PdfViewerProps) {
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">picture_as_pdf</span>
           <span title={title}>{title}</span>
         </div>
-        <div className="pdf-viewer-path" title={pdfPath}>{pdfPath}</div>
+        <div className="flex items-center gap-3 min-w-0 justify-end">
+          <div className="pdf-viewer-path" title={pdfPath}>{pdfPath}</div>
+          {onAskAi && (
+            <button
+              type="button"
+              onClick={() => onAskAi(pdfPath, title)}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-on-primary font-label text-label-sm hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+            >
+              <AxiomAiIcon size={15} className="shrink-0" />
+              <span>Ask AI</span>
+            </button>
+          )}
+        </div>
       </header>
       <div className="pdf-viewer-host">
         {error ? (

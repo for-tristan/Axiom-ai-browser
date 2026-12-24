@@ -1,12 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { SiteFavicon } from "../common/SiteFavicon";
+import { AxiomAiIcon } from "../common/AxiomAiIcon";
+import { buildSearchUrl } from "../../hooks/useSearchEngine";
+import type { SearchEngineId } from "../../hooks/useSearchEngine";
+import {
+  exportResearchReportMarkdown,
+  useWorkspaceResearch,
+} from "../../hooks/useWorkspaceResearch";
 import type {
   InternalPageId,
   Tab,
   TabFolder,
   Workspace,
 } from "../../types/browser";
+import type { ResearchReport, SavedClip } from "../../types/workspace";
+
+type OmniSearchMode = "tabs" | "web" | "research";
 
 export interface WorkspaceOverviewProps {
   activeWorkspace: Workspace;
@@ -34,6 +44,13 @@ export interface WorkspaceOverviewProps {
   onMoveTabToWorkspace?: (tabId: number, workspaceId: string) => void;
   onMoveTabToFolder?: (tabId: number, folderId: string | undefined) => void;
   embeddedSidebar?: ReactNode;
+  reports?: ResearchReport[];
+  clips?: SavedClip[];
+  onRunDeepResearch?: (query: string) => void;
+  onDeleteReport?: (reportId: string) => void;
+  onExportReport?: (report: ResearchReport) => void;
+  onDeleteClip?: (clipId: string) => void;
+  searchEngineId?: SearchEngineId;
 }
 
 const INTERNAL_PAGE_INFO: Record<
@@ -194,6 +211,150 @@ function CardPreviewWireframe({ variant, color }: { variant: number; color: stri
   );
 }
 
+function formatRelativeTime(timestamp: number): string {
+  const diffMs = Math.max(0, Date.now() - timestamp);
+  const diffMin = Math.floor(diffMs / 60000);
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return new Date(timestamp).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function isUrlLike(value: string): boolean {
+  return /^(https?:\/\/)?(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#]\S*)?$/i.test(
+    value,
+  );
+}
+
+function renderInlineMarkdown(text: string): ReactNode[] {
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  return parts.map((part, index) => {
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code
+          key={index}
+          className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-subtle/70 font-mono text-[12px] text-on-surface"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={index} className="font-semibold text-on-surface">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <span key={index}>{part}</span>;
+  });
+}
+
+function ReportMarkdownBody({ markdown }: { markdown: string }) {
+  const blocks = useMemo(() => markdown.split(/\r?\n/), [markdown]);
+
+  return (
+    <div className="flex flex-col gap-2.5 text-[13.5px] leading-6 text-on-surface/90">
+      {blocks.map((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line) {
+          return <div key={idx} className="h-1" aria-hidden="true" />;
+        }
+        if (line.startsWith("### ")) {
+          return (
+            <h4
+              key={idx}
+              className="font-title text-[14px] font-semibold tracking-[-0.01em] text-on-surface pt-2"
+            >
+              {renderInlineMarkdown(line.slice(4))}
+            </h4>
+          );
+        }
+        if (line.startsWith("## ")) {
+          return (
+            <h3
+              key={idx}
+              className="font-title text-[15.5px] font-semibold tracking-[-0.01em] text-on-surface pt-3"
+            >
+              {renderInlineMarkdown(line.slice(3))}
+            </h3>
+          );
+        }
+        if (line.startsWith("# ")) {
+          return (
+            <h2
+              key={idx}
+              className="font-title text-[17px] font-semibold tracking-[-0.015em] text-on-surface pt-2"
+            >
+              {renderInlineMarkdown(line.slice(2))}
+            </h2>
+          );
+        }
+        if (line.startsWith("> ")) {
+          return (
+            <blockquote
+              key={idx}
+              className="pl-3.5 border-l-2 border-primary/50 text-on-surface-variant italic"
+            >
+              {renderInlineMarkdown(line.slice(2))}
+            </blockquote>
+          );
+        }
+        if (/^[-*]\s+/.test(line)) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span
+                className="mt-[9px] w-1.5 h-1.5 rounded-full bg-primary/70 shrink-0"
+                aria-hidden="true"
+              />
+              <span className="flex-1 min-w-0">
+                {renderInlineMarkdown(line.replace(/^[-*]\s+/, ""))}
+              </span>
+            </div>
+          );
+        }
+        return (
+          <p key={idx} className="text-on-surface/90">
+            {renderInlineMarkdown(line)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+const OMNI_MODES: Array<{
+  id: OmniSearchMode;
+  label: string;
+  icon: string;
+  placeholder: string;
+}> = [
+  {
+    id: "tabs",
+    label: "Ask Tabs",
+    icon: "tab_search",
+    placeholder: "Search tabs or ask Axiom AI...",
+  },
+  {
+    id: "web",
+    label: "Web",
+    icon: "travel_explore",
+    placeholder: "Search the web or enter a URL...",
+  },
+  {
+    id: "research",
+    label: "Deep Research",
+    icon: "axiom-ai",
+    placeholder: "Enter a topic for deep multi-source research...",
+  },
+];
+
 export function WorkspaceOverview({
   activeWorkspace,
   workspaceTabs,
@@ -220,11 +381,49 @@ export function WorkspaceOverview({
   onMoveTabToWorkspace,
   onMoveTabToFolder,
   embeddedSidebar,
+  reports,
+  clips,
+  onRunDeepResearch,
+  onDeleteReport,
+  onExportReport,
+  onDeleteClip,
+  searchEngineId,
 }: WorkspaceOverviewProps) {
   const [activeFilter, setActiveFilter] = useState<string>("all");
+  const [searchMode, setSearchMode] = useState<OmniSearchMode>("tabs");
+  const [activeReport, setActiveReport] = useState<ResearchReport | null>(null);
   const [openMenuTabId, setOpenMenuTabId] = useState<number | null>(null);
   const openMenuRef = useRef<HTMLDivElement | null>(null);
   const snapshotInputRef = useRef<HTMLInputElement | null>(null);
+
+  const researchStore = useWorkspaceResearch();
+  const workspaceReports = useMemo(
+    () => reports ?? researchStore.getWorkspaceReports(activeWorkspace.id),
+    [reports, researchStore, activeWorkspace.id],
+  );
+  const workspaceClips = useMemo(
+    () => clips ?? researchStore.getWorkspaceClips(activeWorkspace.id),
+    [clips, researchStore, activeWorkspace.id],
+  );
+
+  useEffect(() => {
+    if (!activeReport) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setActiveReport(null);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [activeReport]);
+
+  const currentActiveReport = useMemo(() => {
+    if (!activeReport) return null;
+    return workspaceReports.find((r) => r.id === activeReport.id) ?? null;
+  }, [activeReport, workspaceReports]);
 
   useEffect(() => {
     if (openMenuTabId === null) return;
@@ -319,21 +518,81 @@ export function WorkspaceOverview({
     );
   }, [effectiveFilter, openContentTabs, query]);
 
+  function openExternalLink(url: string) {
+    if (onOpenUrl) {
+      onOpenUrl(url);
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  function focusDeepResearchInput() {
+    setSearchMode("research");
+    window.requestAnimationFrame(() => {
+      homeSearchInputRef.current?.focus();
+    });
+  }
+
+  function handleDeleteReport(reportId: string) {
+    if (onDeleteReport) {
+      onDeleteReport(reportId);
+    } else {
+      researchStore.deleteReport(reportId);
+    }
+    setActiveReport((prev) => (prev?.id === reportId ? null : prev));
+  }
+
+  function handleExportReport(report: ResearchReport) {
+    if (onExportReport) {
+      onExportReport(report);
+    } else {
+      exportResearchReportMarkdown(report);
+    }
+  }
+
+  function handleDeleteClip(clipId: string) {
+    if (onDeleteClip) {
+      onDeleteClip(clipId);
+    } else {
+      researchStore.deleteClip(clipId);
+    }
+  }
+
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) return;
+
+    if (searchMode === "research") {
+      if (onRunDeepResearch) {
+        onRunDeepResearch(trimmed);
+      } else {
+        onAskAI(trimmed);
+      }
+      onQueryChange("");
+      return;
+    }
+
+    if (searchMode === "web") {
+      if (onOpenUrl) {
+        if (isUrlLike(trimmed)) {
+          onOpenUrl(trimmed);
+        } else {
+          onOpenUrl(buildSearchUrl(searchEngineId ?? "google", trimmed));
+        }
+      } else {
+        onAskAI(trimmed);
+      }
+      onQueryChange("");
+      return;
+    }
+
     if (filteredTabs.length > 0) {
       onSelectTab(filteredTabs[0].id);
       onQueryChange("");
       return;
     }
-    if (
-      onOpenUrl &&
-      /^(https?:\/\/)?(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#]\S*)?$/i.test(
-        trimmed,
-      )
-    ) {
+    if (onOpenUrl && isUrlLike(trimmed)) {
       onOpenUrl(trimmed);
       onQueryChange("");
       return;
@@ -341,6 +600,8 @@ export function WorkspaceOverview({
     onAskAI(trimmed);
     onQueryChange("");
   }
+
+  const activeOmniMode = OMNI_MODES.find((mode) => mode.id === searchMode) ?? OMNI_MODES[0];
 
   function handleCardKeyDown(e: KeyboardEvent<HTMLDivElement>, tabId: number) {
     if (e.target !== e.currentTarget) return;
@@ -377,12 +638,15 @@ export function WorkspaceOverview({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="inline-flex items-center gap-1.5 bg-surface-container-low border border-outline-subtle/70 rounded-full px-2.5 py-0.5 text-[11px] font-label text-on-surface-variant">
+          <span
+            title="Workspace state is saved locally"
+            className="inline-flex items-center gap-1.5 bg-surface-container-low border border-outline-subtle/70 rounded-full px-2.5 py-0.5 text-[11px] font-label text-on-surface-variant"
+          >
             <span
-              className={`w-1.5 h-1.5 rounded-full ${isDark ? "bg-emerald-400" : "bg-emerald-500"}`}
+              className={`w-1.5 h-1.5 rounded-full ${isDark ? "bg-emerald-400" : "bg-emerald-600"}`}
               aria-hidden="true"
             />
-            Active
+            Saved locally
           </span>
 
           {activeWorkspace.isolatedSession && (
@@ -401,12 +665,7 @@ export function WorkspaceOverview({
               onClick={onSummarizeWorkspace}
               className="tactile-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline-subtle/70 hover:border-outline-focus/40 font-label text-[12px] text-on-surface-variant hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
             >
-              <span
-                className="material-symbols-outlined text-[14px] text-primary"
-                aria-hidden="true"
-              >
-                auto_awesome
-              </span>
+              <AxiomAiIcon size={14} className="text-primary shrink-0" />
               <span>Summarize</span>
             </button>
           )}
@@ -549,54 +808,267 @@ export function WorkspaceOverview({
           }}
         />
 
-        <div className="relative z-10 w-full max-w-4xl flex flex-col gap-8 my-auto">
-          {/* Centered Single-Row Search / Ask AI Bar (Nano Banana 1:1) */}
-          <form
-            role="search"
-            onSubmit={handleSearchSubmit}
-            className="w-full max-w-xl mx-auto flex items-center gap-2.5 h-11 px-4 rounded-xl bg-surface-container-low/90 hover:bg-surface-container border border-outline-subtle/80 focus-within:border-outline-focus focus-within:ring-2 focus-within:ring-outline-focus/20 transition-all shadow-[0_8px_28px_-12px_rgba(0,0,0,0.45)]"
-          >
-            <span className="material-symbols-outlined text-[18px] text-on-surface-variant shrink-0" aria-hidden="true">
-              search
-            </span>
-            <input
-              ref={homeSearchInputRef}
-              type="text"
-              value={query}
-              onChange={(e) => onQueryChange(e.target.value)}
-              placeholder="Search tabs or ask Axiom AI..."
-              aria-label="Search tabs or ask Axiom AI"
-              className="flex-1 min-w-0 bg-transparent border-0 p-0 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:ring-0 focus:outline-none"
-            />
-            {query.trim() && (
+        <div className="relative z-10 w-full max-w-4xl flex flex-col gap-8">
+          {/* Upgraded Omni-Search Bar with Mode Chips */}
+          <section aria-label="Workspace omni-search" className="w-full max-w-2xl mx-auto flex flex-col items-center gap-2.5">
+            <form
+              role="search"
+              onSubmit={handleSearchSubmit}
+              className="w-full flex items-center gap-2.5 h-12 px-4 rounded-2xl bg-surface-container-low/95 hover:bg-surface-container border border-outline-subtle focus-within:border-outline-focus focus-within:ring-2 focus-within:ring-outline-focus/20 transition-all shadow-[0_8px_24px_-14px_rgba(15,23,42,0.22)]"
+            >
+              <span
+                className={`material-symbols-outlined text-[18px] shrink-0 transition-colors ${
+                  searchMode === "research" ? "text-primary" : "text-on-surface-variant"
+                }`}
+                aria-hidden="true"
+              >
+                {activeOmniMode.icon}
+              </span>
+              <input
+                ref={homeSearchInputRef}
+                type="text"
+                value={query}
+                onChange={(e) => onQueryChange(e.target.value)}
+                placeholder={activeOmniMode.placeholder}
+                aria-label={activeOmniMode.placeholder}
+                className="flex-1 min-w-0 bg-transparent border-0 p-0 font-body text-[14px] text-on-surface placeholder:text-on-surface-variant focus:ring-0 focus:outline-none"
+              />
+              {query.trim() && (
+                <button
+                  type="button"
+                  onClick={() => onQueryChange("")}
+                  aria-label="Clear search"
+                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => onQueryChange("")}
-                aria-label="Clear search"
-                className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors shrink-0"
+                onClick={() => {
+                  const trimmed = query.trim();
+                  if (searchMode === "research") {
+                    if (trimmed) {
+                      if (onRunDeepResearch) {
+                        onRunDeepResearch(trimmed);
+                      } else {
+                        onAskAI(trimmed);
+                      }
+                      onQueryChange("");
+                    } else {
+                      focusDeepResearchInput();
+                    }
+                    return;
+                  }
+                  if (searchMode === "web" && trimmed && onOpenUrl) {
+                    onOpenUrl(
+                      isUrlLike(trimmed)
+                        ? trimmed
+                        : buildSearchUrl(searchEngineId ?? "google", trimmed),
+                    );
+                    onQueryChange("");
+                    return;
+                  }
+                  onAskAI(
+                    trimmed ||
+                      `Summarize the key topics and main points across all open tabs in the ${activeWorkspace.name} workspace.`,
+                  );
+                  if (trimmed) onQueryChange("");
+                }}
+                title={
+                  searchMode === "research"
+                    ? "Run Deep Research"
+                    : searchMode === "web"
+                      ? "Search the Web"
+                      : "Ask Axiom AI"
+                }
+                aria-label={
+                  searchMode === "research"
+                    ? "Run Deep Research"
+                    : searchMode === "web"
+                      ? "Search the Web"
+                      : "Ask Axiom AI"
+                }
+                className="tactile-press w-8 h-8 rounded-xl inline-flex items-center justify-center text-primary bg-primary/10 hover:bg-primary/20 border border-primary/20 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
               >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                {searchMode === "research" ? (
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    arrow_forward
+                  </span>
+                ) : (
+                  <AxiomAiIcon size={17} className="shrink-0" />
+                )}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                const trimmed = query.trim();
-                onAskAI(
-                  trimmed ||
-                    `Summarize the key topics and main points across all open tabs in the ${activeWorkspace.name} workspace.`,
-                );
-                if (trimmed) onQueryChange("");
-              }}
-              title="Ask Axiom AI"
-              aria-label="Ask Axiom AI"
-              className="tactile-press w-7 h-7 rounded-lg inline-flex items-center justify-center text-primary hover:bg-primary/15 transition-colors shrink-0"
+            </form>
+
+            <div
+              role="group"
+              aria-label="Search mode"
+              className="flex items-center justify-center gap-1.5 flex-wrap"
             >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                auto_awesome
-              </span>
-            </button>
-          </form>
+              {OMNI_MODES.map((mode) => {
+                const isSelected = searchMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setSearchMode(mode.id);
+                      homeSearchInputRef.current?.focus();
+                    }}
+                    className={`tactile-press inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-label text-[11.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                      isSelected
+                        ? "bg-primary/12 border-primary/40 text-on-surface font-medium"
+                        : "bg-surface-container-low border-outline-subtle text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                    }`}
+                  >
+                    {mode.icon === "axiom-ai" ? (
+                      <AxiomAiIcon
+                        size={14}
+                        className={`shrink-0 ${isSelected ? "text-primary" : "text-on-surface-variant"}`}
+                      />
+                    ) : (
+                      <span
+                        className={`material-symbols-outlined text-[13px] ${
+                          isSelected ? "text-primary" : "text-on-surface-variant"
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {mode.icon}
+                      </span>
+                    )}
+                    <span>{mode.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Research Reports Bento Section */}
+          <section aria-labelledby="research-reports-heading" className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap px-1">
+              <div className="flex items-center gap-2">
+                <AxiomAiIcon size={16} className="text-primary shrink-0" />
+                <h2
+                  id="research-reports-heading"
+                  className="font-label text-label-md text-neutral-90"
+                >
+                  Research Reports
+                </h2>
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-surface-container-low border border-outline-subtle/70 font-label text-[11px] text-on-surface-variant tabular-nums">
+                  {workspaceReports.length}
+                </span>
+              </div>
+
+              {workspaceReports.length > 0 && (
+                <button
+                  type="button"
+                  onClick={focusDeepResearchInput}
+                  className="tactile-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline-subtle hover:border-primary/40 font-label text-[11.5px] text-on-surface-variant hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                >
+                  <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
+                    add
+                  </span>
+                  <span>New Deep Research</span>
+                </button>
+              )}
+            </div>
+
+            {workspaceReports.length === 0 ? (
+              <div className="rounded-xl bg-surface-container-low/75 border border-dashed border-outline-subtle px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0">
+                    <AxiomAiIcon size={20} className="text-primary shrink-0" />
+                  </div>
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <h3 className="font-title text-[13.5px] font-medium text-on-surface">
+                      No research reports saved yet
+                    </h3>
+                    <p className="font-body text-body-sm text-on-surface-variant">
+                      Run a multi-source Deep Research synthesis to save structured reports in this workspace.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={focusDeepResearchInput}
+                  className="tactile-press shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/30 hover:border-primary/50 font-label text-[12px] text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                >
+                  <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
+                    add
+                  </span>
+                  <span>New Deep Research</span>
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {workspaceReports.map((report) => (
+                  <article
+                    key={report.id}
+                    className="group rounded-xl bg-surface-container-low/90 hover:bg-surface-container border border-outline-subtle hover:border-outline-focus/45 p-4 flex flex-col gap-3 transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/12 border border-primary/25 font-label text-[10.5px] font-medium text-primary shrink-0">
+                        <AxiomAiIcon size={12} className="shrink-0" />
+                        Deep Research
+                      </span>
+
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-label text-[11px] text-on-surface-variant truncate tabular-nums">
+                          {report.sources.length} {report.sources.length === 1 ? "source" : "sources"} · {formatRelativeTime(report.updatedAt)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteReport(report.id)}
+                          aria-label={`Delete report ${report.title}`}
+                          title="Delete report"
+                          className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-red-500 hover:bg-surface-container-high opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            delete
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                      <h3 className="font-title text-[14.5px] leading-5 font-medium tracking-[-0.01em] text-on-surface truncate">
+                        {report.title}
+                      </h3>
+                      <p className="font-body text-body-sm text-on-surface-variant line-clamp-2">
+                        {report.summary || "No executive summary available."}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setActiveReport(report)}
+                        className="tactile-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container border border-outline-subtle hover:border-primary/40 hover:bg-surface-container-high font-label text-[12px] text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                      >
+                        <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
+                          menu_book
+                        </span>
+                        <span>Read Report</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleExportReport(report)}
+                        className="tactile-press inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-transparent hover:bg-surface-container-high border border-outline-subtle/80 font-label text-[12px] text-on-surface-variant hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                      >
+                        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                          download
+                        </span>
+                        <span>Export MD</span>
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
 
           {/* Open Tabs Visual Cards Grid */}
           {openContentTabs.length === 0 ? (
@@ -639,12 +1111,7 @@ export function WorkspaceOverview({
                     }
                     className="tactile-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/30 hover:border-primary/50 font-label text-[12px] text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
                   >
-                    <span
-                      className="material-symbols-outlined text-[15px] text-primary"
-                      aria-hidden="true"
-                    >
-                      auto_awesome
-                    </span>
+                    <AxiomAiIcon size={15} className="text-primary shrink-0" />
                     <span>Ask Axiom AI</span>
                   </button>
                 </div>
@@ -1045,7 +1512,7 @@ export function WorkspaceOverview({
                               }}
                               aria-label={`Close ${tabTitle}`}
                               title="Close tab"
-                              className="w-6 h-6 rounded-md inline-flex items-center justify-center border border-outline-subtle/70 bg-surface-container/90 backdrop-blur-sm text-on-surface-variant hover:text-red-400 hover:bg-surface-container-high opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                              className="w-6 h-6 rounded-md inline-flex items-center justify-center border border-outline-subtle/70 bg-surface-container/90 backdrop-blur-sm text-on-surface-variant hover:text-red-600 dark:hover:text-red-400 hover:bg-surface-container-high opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
                             >
                               <span
                                 className="material-symbols-outlined text-[13px]"
@@ -1138,8 +1605,202 @@ export function WorkspaceOverview({
               )}
             </section>
           )}
+
+          {/* Saved Clips Horizontal Strip */}
+          <section aria-labelledby="saved-clips-heading" className="flex flex-col gap-3 pb-4">
+            <div className="flex items-center gap-2 px-1">
+              <span className="material-symbols-outlined text-[15px] text-on-surface-variant" aria-hidden="true">
+                format_quote
+              </span>
+              <h2
+                id="saved-clips-heading"
+                className="font-label text-label-md text-neutral-90"
+              >
+                Saved Clips
+              </h2>
+              <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-surface-container-low border border-outline-subtle/70 font-label text-[11px] text-on-surface-variant tabular-nums">
+                {workspaceClips.length}
+              </span>
+            </div>
+
+            {workspaceClips.length === 0 ? (
+              <div className="rounded-xl bg-surface-container-low/60 border border-outline-subtle/70 px-4 py-3 flex items-center gap-2.5 text-on-surface-variant">
+                <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
+                  bookmark_add
+                </span>
+                <p className="font-body text-body-sm">
+                  No saved clips yet — highlight excerpts from pages to keep them handy in this workspace.
+                </p>
+              </div>
+            ) : (
+              <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
+                {workspaceClips.map((clip) => {
+                  const domain = hostnameOf(clip.sourceUrl);
+                  return (
+                    <article
+                      key={clip.id}
+                      className="group w-[264px] shrink-0 rounded-xl bg-surface-container-low/90 hover:bg-surface-container border border-outline-subtle p-3.5 flex flex-col justify-between gap-3 transition-colors"
+                    >
+                      <blockquote className="font-body text-[12.5px] leading-5 text-on-surface/90 line-clamp-3">
+                        &ldquo;{clip.quote}&rdquo;
+                      </blockquote>
+
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => openExternalLink(clip.sourceUrl)}
+                          title={clip.sourceTitle || clip.sourceUrl}
+                          className="inline-flex items-center gap-1.5 max-w-full px-2 py-0.5 rounded-md bg-surface-container-high border border-outline-subtle/70 font-label text-[11px] text-on-surface-variant hover:text-on-surface transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                        >
+                          <SiteFavicon
+                            url={clip.sourceUrl}
+                            className="w-3.5 h-3.5 rounded-sm object-contain shrink-0"
+                            iconClassName="text-[12px] text-on-surface-variant"
+                          />
+                          <span className="truncate">{domain}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteClip(clip.id)}
+                          aria-label={`Delete clip from ${clip.sourceTitle || domain}`}
+                          title="Delete clip"
+                          className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-red-500 hover:bg-surface-container-high opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                        >
+                          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                            close
+                          </span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
       </div>
+
+      {/* Accessible In-Page Research Report Reader Modal */}
+      {currentActiveReport && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-[2px]"
+          onClick={() => setActiveReport(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-reader-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl max-h-[85vh] rounded-2xl bg-surface-container border border-outline-subtle shadow-[0_24px_64px_-20px_rgba(15,23,42,0.5)] flex flex-col overflow-hidden"
+          >
+            <header className="px-6 py-4 border-b border-outline-subtle flex items-start justify-between gap-4 shrink-0 bg-surface-container-low/70">
+              <div className="flex flex-col gap-1.5 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/12 border border-primary/25 font-label text-[10.5px] font-medium text-primary">
+                    <AxiomAiIcon size={12} className="shrink-0" />
+                    Deep Research
+                  </span>
+                  <span className="font-label text-[11px] text-on-surface-variant tabular-nums">
+                    {currentActiveReport.sources.length} {currentActiveReport.sources.length === 1 ? "source" : "sources"} · Updated {formatRelativeTime(currentActiveReport.updatedAt)}
+                  </span>
+                </div>
+                <h2
+                  id="report-reader-title"
+                  className="font-title text-[18px] leading-6 font-semibold tracking-[-0.015em] text-on-surface"
+                >
+                  {currentActiveReport.title}
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleExportReport(currentActiveReport)}
+                  className="tactile-press inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-subtle font-label text-[12px] text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    download
+                  </span>
+                  <span>Export MD</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveReport(null)}
+                  aria-label="Close report reader"
+                  className="tactile-press w-8 h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent hover:border-outline-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </div>
+            </header>
+
+            <div className="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-5">
+              {currentActiveReport.summary && (
+                <div className="rounded-xl bg-surface-container-low border border-outline-subtle px-4 py-3.5">
+                  <div className="font-label text-[11px] uppercase tracking-wider text-primary mb-1">
+                    Executive Summary
+                  </div>
+                  <p className="font-body text-[13.5px] leading-6 text-on-surface/90">
+                    {currentActiveReport.summary}
+                  </p>
+                </div>
+              )}
+
+              {currentActiveReport.markdown && (
+                <ReportMarkdownBody markdown={currentActiveReport.markdown} />
+              )}
+
+              {currentActiveReport.sources.length > 0 && (
+                <section aria-labelledby="report-sources-heading" className="pt-4 border-t border-outline-subtle flex flex-col gap-2.5">
+                  <h3
+                    id="report-sources-heading"
+                    className="font-label text-[11.5px] uppercase tracking-wider text-on-surface-variant"
+                  >
+                    Sources ({currentActiveReport.sources.length})
+                  </h3>
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {currentActiveReport.sources.map((source) => {
+                      const domain = source.domain || hostnameOf(source.url);
+                      return (
+                        <li key={source.id}>
+                          <button
+                            type="button"
+                            onClick={() => openExternalLink(source.url)}
+                            className="w-full text-left rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-subtle px-3 py-2 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                          >
+                            <SiteFavicon
+                              url={source.url}
+                              className="w-4 h-4 rounded-sm object-contain shrink-0"
+                              iconClassName="text-[14px] text-on-surface-variant"
+                            />
+                            <div className="flex flex-col min-w-0 flex-1">
+                              <span className="font-label text-[12px] text-on-surface truncate">
+                                {source.title || domain}
+                              </span>
+                              <span className="font-body text-[11px] text-on-surface-variant truncate">
+                                {domain}
+                              </span>
+                            </div>
+                            <span
+                              className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0"
+                              aria-hidden="true"
+                            >
+                              open_in_new
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       </main>
     </div>
   );

@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import type { InternalPageId, Tab, StoredTab } from '../types/browser';
+import type { InternalPageId, Tab } from '../types/browser';
+
+interface ClosedTabEntry {
+  url: string;
+  title: string;
+  workspaceId?: string;
+  pinned?: boolean;
+  folderId?: string;
+  favicon?: string;
+  internalPage?: InternalPageId;
+  pdfPath?: string;
+}
 
 const MAX_CLOSED_TABS = 10;
 /** Upper bound on restored tabs, so a corrupted session can't open hundreds of webviews. */
@@ -67,7 +78,7 @@ export function useTabs(activeWorkspaceId: string) {
   const nextTabIdRef = useRef(2);
   const activeWorkspaceIdRef = useRef(activeWorkspaceId);
   const lastActiveTabByWorkspaceRef = useRef<Record<string, number>>({});
-  const closedTabsRef = useRef<StoredTab[]>([]);
+  const closedTabsRef = useRef<ClosedTabEntry[]>([]);
   // The previous run's tabs, held in memory until the user asks for them.
   const pendingSessionRef = useRef<SessionTab[]>(loadPendingSession());
 
@@ -97,7 +108,16 @@ export function useTabs(activeWorkspaceId: string) {
   }, [tabs]);
 
   function rememberClosed(tab: Tab) {
-    closedTabsRef.current.push({ url: tab.url || tab.initialUrl || "", title: tab.title });
+    closedTabsRef.current.push({
+      url: tab.url || tab.initialUrl || "",
+      title: tab.title,
+      workspaceId: tab.workspaceId,
+      pinned: tab.pinned,
+      folderId: tab.folderId,
+      favicon: tab.favicon,
+      internalPage: tab.internalPage,
+      pdfPath: tab.pdfPath,
+    });
     if (closedTabsRef.current.length > MAX_CLOSED_TABS) {
       closedTabsRef.current.shift();
     }
@@ -177,7 +197,9 @@ export function useTabs(activeWorkspaceId: string) {
     const wsTabs = tabs.filter((tab) => (tab.workspaceId ?? activeWorkspaceIdRef.current) === wsId && !tab.closing);
     if (wsTabs.length <= 1) return;
 
-    if (closingTab.initialUrl) rememberClosed(closingTab);
+    if (closingTab.initialUrl || closingTab.internalPage || closingTab.pdfPath) {
+      rememberClosed(closingTab);
+    }
 
     const closedTabWasActive = closingTab.active;
     const wsClosedIndex = wsTabs.findIndex((tab) => tab.id === id);
@@ -228,7 +250,7 @@ export function useTabs(activeWorkspaceId: string) {
     if (targets.length === 0) return;
     const ids = new Set(targets.map((tab) => tab.id));
     for (const tab of targets) {
-      if (tab.initialUrl) rememberClosed(tab);
+      if (tab.initialUrl || tab.internalPage || tab.pdfPath) rememberClosed(tab);
     }
     const activeClosed = targets.some((tab) => tab.active);
     if (activeClosed) activeTabIdRef.current = anchorId;
@@ -419,13 +441,10 @@ export function useTabs(activeWorkspaceId: string) {
   }
 
   function toggleMuteTab(id: number): boolean {
-    let nextMuted = false;
+    const target = tabs.find((t) => t.id === id);
+    const nextMuted = !target?.muted;
     setTabs((prev) =>
-      prev.map((tab) => {
-        if (tab.id !== id) return tab;
-        nextMuted = !tab.muted;
-        return { ...tab, muted: nextMuted };
-      }),
+      prev.map((tab) => (tab.id === id ? { ...tab, muted: nextMuted } : tab)),
     );
     return nextMuted;
   }
@@ -461,12 +480,48 @@ export function useTabs(activeWorkspaceId: string) {
     );
   }
 
-  function reopenClosedTab() {
+  function reopenClosedTab(
+    validWorkspaceIds?: ReadonlyArray<string> | ReadonlySet<string>,
+  ): Tab | undefined {
+    const resolveWorkspaceId = (workspaceId: string | undefined): string => {
+      if (!workspaceId) return activeWorkspaceIdRef.current;
+      if (!validWorkspaceIds) return workspaceId;
+      const exists = Array.isArray(validWorkspaceIds)
+        ? validWorkspaceIds.includes(workspaceId)
+        : (validWorkspaceIds as ReadonlySet<string>).has(workspaceId);
+      return exists ? workspaceId : activeWorkspaceIdRef.current;
+    };
+
     const entry = closedTabsRef.current.pop();
-    if (entry) { addTab(entry.url, entry.title); return; }
+    if (entry) {
+      const targetWs = resolveWorkspaceId(entry.workspaceId);
+      const isInternal = Boolean(entry.internalPage || entry.pdfPath);
+      const newId = nextTabIdRef.current++;
+      activeTabIdRef.current = newId;
+      const reopenedTab: Tab = {
+        id: newId,
+        title: entry.title,
+        active: true,
+        url: entry.url,
+        initialUrl: isInternal ? undefined : entry.url || undefined,
+        mountedWebviewUrl: isInternal ? undefined : entry.url || undefined,
+        internalPage: entry.internalPage,
+        ...(entry.pdfPath ? { pdfPath: entry.pdfPath } : {}),
+        workspaceId: targetWs,
+        ...(entry.pinned ? { pinned: true } : {}),
+        ...(entry.folderId && !entry.pinned ? { folderId: entry.folderId } : {}),
+        ...(entry.favicon ? { favicon: entry.favicon } : {}),
+        lastActiveAt: Date.now(),
+      };
+      setTabs((currentTabs) => [
+        ...currentTabs.map((tab) => ({ ...tab, active: false })),
+        reopenedTab,
+      ]);
+      return reopenedTab;
+    }
 
     const session = pendingSessionRef.current;
-    if (session.length === 0) return;
+    if (session.length === 0) return undefined;
     pendingSessionRef.current = [];
 
     const restored: Tab[] = session.map((item) => {
@@ -478,16 +533,19 @@ export function useTabs(activeWorkspaceId: string) {
         url: item.url,
         initialUrl: item.url,
         mountedWebviewUrl: item.url,
-        workspaceId: item.workspaceId ?? activeWorkspaceIdRef.current,
+        workspaceId: resolveWorkspaceId(item.workspaceId),
         ...(item.pinned ? { pinned: true } : {}),
         ...(item.folderId && !item.pinned ? { folderId: item.folderId } : {}),
         ...(item.favicon ? { favicon: item.favicon } : {}),
       };
     });
-    const activeIndex = session.findIndex((item) => item.active === true);
-    const activeId = restored[Math.max(0, activeIndex)].id;
+    const activeIndex = Math.max(0, session.findIndex((item) => item.active === true));
+    const activeRestored = restored[activeIndex];
+    const activeId = activeRestored.id;
     activeTabIdRef.current = activeId;
-    setTabs(restored.map((tab) => ({ ...tab, active: tab.id === activeId })));
+    const nextTabs = restored.map((tab) => ({ ...tab, active: tab.id === activeId }));
+    setTabs(nextTabs);
+    return nextTabs[activeIndex];
   }
 
   function updateTab(id: number, updates: Partial<Tab>) {

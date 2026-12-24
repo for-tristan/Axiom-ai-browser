@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Workspace } from "../../types/browser";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 
 interface WorkspaceSwitcherProps {
   workspaces: Workspace[];
@@ -32,6 +33,7 @@ export function WorkspaceSwitcher({
 }: WorkspaceSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [dragOverWsId, setDragOverWsId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Workspace | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -224,48 +226,46 @@ export function WorkspaceSwitcher({
               return (
                 <div
                   key={ws.id}
-                  role="menuitem"
-                  tabIndex={0}
-                  onClick={() => {
-                    setOpen(false);
-                    onSelectWorkspace(ws.id);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setOpen(false);
-                      onSelectWorkspace(ws.id);
-                    }
-                  }}
-                  className={`group flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer transition-colors ${
+                  role="none"
+                  className={`group flex items-center gap-1 px-1.5 py-1 rounded-lg transition-colors ${
                     isActive
                       ? "bg-surface-container-high text-on-surface"
                       : "text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
                   }`}
                 >
-                  <span
-                    className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: `${ws.color}22`, color: ws.color }}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpen(false);
+                      onSelectWorkspace(ws.id);
+                    }}
+                    className="flex-1 min-w-0 flex items-center gap-2 px-0.5 py-0.5 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                      {ws.icon}
-                    </span>
-                  </span>
-                  <span className="font-label text-label-sm truncate flex-1 flex items-center gap-1 min-w-0">
-                    <span className="truncate">{ws.name}</span>
-                    {ws.isolatedSession && (
-                      <span
-                        className="material-symbols-outlined text-[13px] text-on-surface-variant/80 shrink-0"
-                        title="Isolated session"
-                        aria-label="Isolated session"
-                      >
-                        shield_person
+                    <span
+                      className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${ws.color}22`, color: ws.color }}
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        {ws.icon}
                       </span>
-                    )}
-                  </span>
+                    </span>
+                    <span className="font-label text-label-sm truncate flex-1 flex items-center gap-1 min-w-0">
+                      <span className="truncate">{ws.name}</span>
+                      {ws.isolatedSession && (
+                        <span
+                          className="material-symbols-outlined text-[13px] text-on-surface-variant/80 shrink-0"
+                          title="Isolated session"
+                          aria-label="Isolated session"
+                        >
+                          shield_person
+                        </span>
+                      )}
+                    </span>
+                  </button>
 
                   <div className="flex items-center gap-0.5 shrink-0">
-                    <span className="font-label text-[11px] text-on-surface-variant tabular-nums px-1 group-hover:hidden">
+                    <span className="font-label text-[11px] text-on-surface-variant tabular-nums px-1 group-hover:hidden group-focus-within:hidden">
                       {count}
                     </span>
                     <button
@@ -277,7 +277,7 @@ export function WorkspaceSwitcher({
                         setOpen(false);
                         onEditWorkspace(ws);
                       }}
-                      className="hidden group-hover:inline-flex w-6 h-6 rounded-md items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+                      className="hidden group-hover:inline-flex group-focus-within:inline-flex w-6 h-6 rounded-md items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                         edit
@@ -291,9 +291,9 @@ export function WorkspaceSwitcher({
                         onClick={(e) => {
                           e.stopPropagation();
                           setOpen(false);
-                          onDeleteWorkspace(ws);
+                          setPendingDelete(ws);
                         }}
-                        className="hidden group-hover:inline-flex w-6 h-6 rounded-md items-center justify-center text-on-surface-variant hover:text-red-400 hover:bg-surface-container transition-colors"
+                        className="hidden group-hover:inline-flex group-focus-within:inline-flex w-6 h-6 rounded-md items-center justify-center text-on-surface-variant hover:text-red-600 dark:hover:text-red-400 hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                           delete
@@ -330,6 +330,22 @@ export function WorkspaceSwitcher({
           </button>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={pendingDelete !== null}
+        title={pendingDelete ? `Delete "${pendingDelete.name}"?` : "Delete workspace?"}
+        description="This workspace will be removed. Its open tabs and folders will be moved to the fallback workspace."
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        destructive
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) {
+            onDeleteWorkspace(pendingDelete);
+          }
+          setPendingDelete(null);
+        }}
+      />
     </div>
   );
 }

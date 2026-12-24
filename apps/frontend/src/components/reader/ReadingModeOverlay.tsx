@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { AxiomAiIcon } from "../common/AxiomAiIcon";
 
 export interface ReaderBlock {
   type: "h2" | "h3" | "p" | "blockquote" | "pre" | "li";
@@ -24,6 +26,8 @@ type ReaderTheme = "dark" | "light" | "sepia";
 const MIN_FONT_SIZE = 15;
 const MAX_FONT_SIZE = 24;
 const DEFAULT_FONT_SIZE = 18;
+const READER_THEME_STORAGE_KEY = "axiom-reader-theme";
+const READER_FONT_SIZE_STORAGE_KEY = "axiom-reader-font-size";
 
 const THEME_STYLES: Record<
   ReaderTheme,
@@ -71,10 +75,33 @@ const THEME_STYLES: Record<
 };
 
 function getInitialTheme(): ReaderTheme {
+  try {
+    const stored = window.localStorage.getItem(READER_THEME_STORAGE_KEY);
+    if (stored === "dark" || stored === "light" || stored === "sepia") {
+      return stored;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
   if (typeof document === "undefined") return "dark";
   return document.documentElement.classList.contains("theme-dark")
     ? "dark"
     : "light";
+}
+
+function getInitialFontSize(): number {
+  try {
+    const raw = window.localStorage.getItem(READER_FONT_SIZE_STORAGE_KEY);
+    if (raw != null) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) {
+        return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(parsed)));
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return DEFAULT_FONT_SIZE;
 }
 
 export function ReadingModeOverlay({
@@ -83,7 +110,38 @@ export function ReadingModeOverlay({
   onSummarize,
 }: ReadingModeOverlayProps) {
   const [theme, setTheme] = useState<ReaderTheme>(getInitialTheme);
-  const [fontSize, setFontSize] = useState<number>(DEFAULT_FONT_SIZE);
+  const [fontSize, setFontSize] = useState<number>(getInitialFontSize);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(READER_THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(READER_FONT_SIZE_STORAGE_KEY, String(fontSize));
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [fontSize]);
+
+  useEffect(() => {
+    if (!article) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [article, onClose]);
 
   if (!article) return null;
 
@@ -93,6 +151,80 @@ export function ReadingModeOverlay({
     setFontSize((prev) => Math.max(MIN_FONT_SIZE, prev - 1));
   const increaseFont = () =>
     setFontSize((prev) => Math.min(MAX_FONT_SIZE, prev + 1));
+
+  const renderedBlocks: ReactNode[] = [];
+  let listItems: ReactNode[] = [];
+
+  const flushList = (keySuffix: number | string) => {
+    if (listItems.length === 0) return;
+    renderedBlocks.push(
+      <ul key={`ul-${keySuffix}`} className="list-disc pl-5 space-y-2">
+        {listItems}
+      </ul>
+    );
+    listItems = [];
+  };
+
+  article.blocks.forEach((block, index) => {
+    if (block.type === "li") {
+      listItems.push(
+        <li key={index} className="pl-1">
+          {block.text}
+        </li>
+      );
+      return;
+    }
+
+    flushList(index);
+
+    switch (block.type) {
+      case "h2":
+        renderedBlocks.push(
+          <h2
+            key={index}
+            className="text-[1.35em] font-semibold leading-[1.35] pt-4"
+          >
+            {block.text}
+          </h2>
+        );
+        break;
+      case "h3":
+        renderedBlocks.push(
+          <h3
+            key={index}
+            className="text-[1.15em] font-semibold leading-[1.4] pt-2"
+          >
+            {block.text}
+          </h3>
+        );
+        break;
+      case "blockquote":
+        renderedBlocks.push(
+          <blockquote
+            key={index}
+            className={`border-l-2 pl-4 italic my-5 ${styles.blockquote}`}
+          >
+            {block.text}
+          </blockquote>
+        );
+        break;
+      case "pre":
+        renderedBlocks.push(
+          <pre
+            key={index}
+            className={`font-mono text-[0.82em] leading-relaxed p-4 rounded-xl overflow-x-auto my-5 ${styles.pre}`}
+          >
+            <code>{block.text}</code>
+          </pre>
+        );
+        break;
+      case "p":
+      default:
+        renderedBlocks.push(<p key={index}>{block.text}</p>);
+        break;
+    }
+  });
+  flushList("end");
 
   return (
     <div
@@ -162,11 +294,9 @@ export function ReadingModeOverlay({
           <button
             type="button"
             onClick={onSummarize}
-            className="tactile-press flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-white hover:opacity-90 transition-opacity cursor-pointer"
+            className="tactile-press flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-on-primary hover:opacity-90 transition-opacity cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[15px] leading-none">
-              auto_awesome
-            </span>
+            <AxiomAiIcon size={15} className="shrink-0" />
             <span>Summarize with AI</span>
           </button>
         </div>
@@ -193,57 +323,7 @@ export function ReadingModeOverlay({
             )}
           </div>
 
-          <div className="space-y-5">
-            {article.blocks.map((block, index) => {
-              switch (block.type) {
-                case "h2":
-                  return (
-                    <h2
-                      key={index}
-                      className="text-[1.35em] font-semibold leading-[1.35] pt-4"
-                    >
-                      {block.text}
-                    </h2>
-                  );
-                case "h3":
-                  return (
-                    <h3
-                      key={index}
-                      className="text-[1.15em] font-semibold leading-[1.4] pt-2"
-                    >
-                      {block.text}
-                    </h3>
-                  );
-                case "blockquote":
-                  return (
-                    <blockquote
-                      key={index}
-                      className={`border-l-2 pl-4 italic my-5 ${styles.blockquote}`}
-                    >
-                      {block.text}
-                    </blockquote>
-                  );
-                case "pre":
-                  return (
-                    <pre
-                      key={index}
-                      className={`font-mono text-[0.82em] leading-relaxed p-4 rounded-xl overflow-x-auto my-5 ${styles.pre}`}
-                    >
-                      <code>{block.text}</code>
-                    </pre>
-                  );
-                case "li":
-                  return (
-                    <li key={index} className="ml-5 list-disc pl-1">
-                      {block.text}
-                    </li>
-                  );
-                case "p":
-                default:
-                  return <p key={index}>{block.text}</p>;
-              }
-            })}
-          </div>
+          <div className="space-y-5">{renderedBlocks}</div>
         </article>
       </div>
     </div>

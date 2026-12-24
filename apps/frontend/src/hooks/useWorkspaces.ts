@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TabFolder, Workspace } from "../types/browser";
 
 const WORKSPACES_KEY = "axiom-workspaces-v1";
@@ -95,6 +95,10 @@ function loadActiveWorkspaceId(workspaces: Workspace[]): string {
 
 export function useWorkspaces() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>(loadWorkspaces);
+  const workspacesRef = useRef<Workspace[]>(workspaces);
+  useEffect(() => {
+    workspacesRef.current = workspaces;
+  }, [workspaces]);
   const [activeWorkspaceId, setActiveWorkspaceIdState] = useState<string>(() =>
     loadActiveWorkspaceId(loadWorkspaces()),
   );
@@ -128,7 +132,7 @@ export function useWorkspaces() {
     workspaces.find((ws) => ws.id === activeWorkspaceId) ?? workspaces[0];
 
   function setActiveWorkspaceId(id: string) {
-    if (workspaces.some((ws) => ws.id === id)) {
+    if (workspacesRef.current.some((ws) => ws.id === id)) {
       setActiveWorkspaceIdState(id);
     }
   }
@@ -147,6 +151,7 @@ export function useWorkspaces() {
       createdAt: Date.now(),
       isolatedSession,
     };
+    workspacesRef.current = [...workspacesRef.current, ws];
     setWorkspaces((prev) => [...prev, ws]);
     return ws;
   }

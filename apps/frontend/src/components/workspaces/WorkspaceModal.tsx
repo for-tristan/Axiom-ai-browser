@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { Workspace } from "../../types/browser";
 import { WORKSPACE_COLORS, WORKSPACE_ICONS } from "../../hooks/useWorkspaces";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 
 interface WorkspaceModalProps {
   isOpen: boolean;
@@ -25,8 +26,10 @@ function WorkspaceModalContent({
   const [isolatedSession, setIsolatedSession] = useState<boolean>(
     Boolean(initialWorkspace?.isolatedSession),
   );
+  const titleId = useId();
   const [error, setError] = useState("");
   const [sessionCleared, setSessionCleared] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
   const clearTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -34,6 +37,21 @@ function WorkspaceModalContent({
       if (clearTimerRef.current != null) window.clearTimeout(clearTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (showClearConfirm) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [onClose, showClearConfirm]);
 
   async function handleClearSession() {
     if (!initialWorkspace || !onClearWorkspaceSession) return;
@@ -59,9 +77,16 @@ function WorkspaceModalContent({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
-      onMouseDown={onClose}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
     >
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         className="w-full max-w-sm mx-4 rounded-xl bg-surface-container border border-outline-subtle shadow-[0_22px_56px_-12px_rgba(0,0,0,0.8)] p-5 flex flex-col gap-4"
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
@@ -76,7 +101,7 @@ function WorkspaceModalContent({
                 {icon}
               </span>
             </span>
-            <h2 className="font-headline text-headline-sm text-on-surface">
+            <h2 id={titleId} className="font-headline text-headline-sm text-on-surface">
               {mode === "create" ? "New Workspace" : "Edit Workspace"}
             </h2>
           </div>
@@ -107,7 +132,7 @@ function WorkspaceModalContent({
             autoFocus
             className="w-full rounded-lg bg-surface border border-outline-subtle px-3 py-2 font-body text-body-md text-on-surface placeholder:text-on-surface-variant/70 focus:border-outline-focus focus:ring-2 focus:ring-outline-focus/25 focus:outline-none"
           />
-          {error && <p className="font-body text-body-sm text-red-400">{error}</p>}
+          {error && <p className="font-body text-body-sm text-red-600 dark:text-red-400">{error}</p>}
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -201,7 +226,7 @@ function WorkspaceModalContent({
         {mode === "edit" && initialWorkspace?.isolatedSession && onClearWorkspaceSession && (
           <button
             type="button"
-            onClick={handleClearSession}
+            onClick={() => setShowClearConfirm(true)}
             className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface hover:bg-surface-container-low border border-outline-subtle/70 font-label text-label-sm text-on-surface-variant hover:text-on-surface transition-colors"
           >
             <span className="inline-flex items-center gap-2 min-w-0">
@@ -231,6 +256,20 @@ function WorkspaceModalContent({
           </button>
         </div>
       </form>
+
+      <ConfirmDialog
+        isOpen={showClearConfirm}
+        title="Clear cookies & logins?"
+        description={`This will sign you out of all accounts and remove stored cookies for "${initialWorkspace?.name ?? "this workspace"}".`}
+        confirmLabel="Clear Data"
+        cancelLabel="Cancel"
+        destructive
+        onCancel={() => setShowClearConfirm(false)}
+        onConfirm={() => {
+          setShowClearConfirm(false);
+          void handleClearSession();
+        }}
+      />
     </div>
   );
 }

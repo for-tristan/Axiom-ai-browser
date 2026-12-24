@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { AxiomAiIcon } from './AxiomAiIcon';
 
 export interface SiteInfoPopoverProps {
   isOpen: boolean;
@@ -67,12 +68,12 @@ export const SiteInfoPopover: React.FC<SiteInfoPopoverProps> = ({
   const isInternal = !url || url.startsWith('axiom://');
   const hostname = getHostname(url);
 
-  const statusIcon = isHttps ? 'lock' : isInternal ? 'auto_awesome' : 'warning';
+  const statusIcon = isHttps ? 'lock' : isInternal ? 'axiom-ai' : 'warning';
   const statusColor = isHttps
-    ? 'text-emerald-400'
+    ? 'text-emerald-600 dark:text-emerald-400'
     : isInternal
       ? 'text-primary'
-      : 'text-amber-400';
+      : 'text-amber-600 dark:text-amber-400';
   const statusLabel = isHttps
     ? 'Connection is secure (HTTPS)'
     : isInternal
@@ -99,12 +100,16 @@ export const SiteInfoPopover: React.FC<SiteInfoPopoverProps> = ({
     >
       {/* Connection status + hostname */}
       <div className="flex items-start gap-2.5 min-w-0">
-        <span
-          className={`material-symbols-outlined text-[18px] shrink-0 mt-0.5 ${statusColor}`}
-          aria-hidden="true"
-        >
-          {statusIcon}
-        </span>
+        {statusIcon === 'axiom-ai' ? (
+          <AxiomAiIcon size={18} className={`shrink-0 mt-0.5 ${statusColor}`} />
+        ) : (
+          <span
+            className={`material-symbols-outlined text-[18px] shrink-0 mt-0.5 ${statusColor}`}
+            aria-hidden="true"
+          >
+            {statusIcon}
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           <div className="font-body text-body-sm font-medium text-on-surface leading-snug">
             {statusLabel}
@@ -160,7 +165,7 @@ export const SiteInfoPopover: React.FC<SiteInfoPopoverProps> = ({
               onClearWorkspaceSession();
               onClose();
             }}
-            className="aether-menu-item w-full px-2.5 py-1.5 rounded-md flex items-center gap-2.5 text-left text-on-surface-variant hover:text-red-400"
+            className="aether-menu-item w-full px-2.5 py-1.5 rounded-md flex items-center gap-2.5 text-left text-on-surface-variant hover:text-red-600 dark:hover:text-red-400"
           >
             <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
               delete_sweep

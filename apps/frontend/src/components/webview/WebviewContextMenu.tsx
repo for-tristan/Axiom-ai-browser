@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AxiomAiIcon } from "../common/AxiomAiIcon";
 
 export interface WebviewMenuState {
   x: number;
@@ -19,6 +20,7 @@ export interface WebviewContextMenuProps {
   canGoForward: boolean;
   onClose: () => void;
   onOpenLinkNewTab: (url: string) => void;
+  onPeekLink?: (url: string) => void;
   onOpenLinkSplit: (url: string) => void;
   onCopyCleanLink: (cleanUrl: string) => void;
   onCopyMarkdown?: (markdown: string) => void;
@@ -98,9 +100,13 @@ function MenuItem({ icon, label, disabled, accent, onClick }: MenuItemProps) {
           : "cursor-pointer hover:bg-surface-container-high"
       } ${accent ? "text-primary" : "text-on-surface"}`}
     >
-      <span className="material-symbols-outlined text-[16px] leading-none shrink-0 text-on-surface-variant">
-        {icon}
-      </span>
+      {icon === "axiom-ai" ? (
+        <AxiomAiIcon size={16} className="shrink-0" />
+      ) : (
+        <span className="material-symbols-outlined text-[16px] leading-none shrink-0 text-on-surface-variant">
+          {icon}
+        </span>
+      )}
       <span className="truncate">{label}</span>
     </button>
   );
@@ -112,6 +118,7 @@ export function WebviewContextMenu({
   canGoForward,
   onClose,
   onOpenLinkNewTab,
+  onPeekLink,
   onOpenLinkSplit,
   onCopyCleanLink,
   onCopyMarkdown,
@@ -211,6 +218,13 @@ export function WebviewContextMenu({
             label="Open Link in New Tab"
             onClick={runAndClose(() => onOpenLinkNewTab(menu.linkURL))}
           />
+          {onPeekLink && /^https?:\/\//i.test(menu.linkURL) && (
+            <MenuItem
+              icon="preview"
+              label="Peek Link"
+              onClick={runAndClose(() => onPeekLink(menu.linkURL))}
+            />
+          )}
           <MenuItem
             icon="vertical_split"
             label="Open in Split View"
@@ -232,7 +246,7 @@ export function WebviewContextMenu({
             />
           )}
           <MenuItem
-            icon="auto_awesome"
+            icon="axiom-ai"
             label="Ask AI about link"
             accent
             onClick={runAndClose(() =>
@@ -302,7 +316,7 @@ export function WebviewContextMenu({
             onClick={runAndClose(() => onSaveImage(menu.webContentsId, menu.srcURL))}
           />
           <MenuItem
-            icon="auto_awesome"
+            icon="axiom-ai"
             label="Ask AI about image"
             accent
             onClick={runAndClose(() =>

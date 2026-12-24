@@ -54,8 +54,24 @@ const { ipcRenderer } = require('electron')
     backspace: 'Backspace',
   }
 
+  let shortcutsEnabled = true
+  ipcRenderer.on('axiom-set-shortcuts-enabled', (_event, enabled) => {
+    shortcutsEnabled = enabled !== false
+  })
+
+  function emitKey(event, key, ctrlOrCmd, shiftKey, altKey) {
+    sendToHost('axiom-key', {
+      key,
+      code: typeof event.code === 'string' ? event.code : '',
+      ctrlKey: ctrlOrCmd,
+      shiftKey,
+      altKey,
+    })
+  }
+
   window.addEventListener('keydown', (event) => {
     const rawKey = typeof event.key === 'string' ? event.key : ''
+    const code = typeof event.code === 'string' ? event.code : ''
     const lower = rawKey.toLowerCase()
     const key = CANONICAL_KEYS[lower] || rawKey
     const ctrlOrCmd = Boolean(event.ctrlKey || event.metaKey)
@@ -77,8 +93,10 @@ const { ipcRenderer } = require('electron')
       return
     }
 
+    if (!shortcutsEnabled) return
+
     if (ctrlOrCmd && !altKey) {
-      if (editable && EDITABLE_CTRL_PROTECTED.has(lower)) {
+      if (editable && EDITABLE_CTRL_PROTECTED.has(lower) && !(lower === 'b' && shiftKey)) {
         return
       }
       if (CTRL_KEYS.has(lower)) {
@@ -88,19 +106,27 @@ const { ipcRenderer } = require('electron')
           return
         }
         handled = true
+      } else if (shiftKey && lower === 'o') {
+        handled = true
       } else if ((lower === 'delete' || lower === 'backspace') && shiftKey) {
+        handled = true
+      }
+    } else if (ctrlOrCmd && altKey) {
+      // Workspace switch shortcuts: Ctrl/Cmd+Alt+ArrowLeft/ArrowRight
+      if (lower === 'arrowleft' || lower === 'arrowright') {
         handled = true
       }
     } else if (!ctrlOrCmd && !altKey) {
       if (lower === 'f5') {
         handled = true
-      } else if (lower === 'escape') {
-        handled = true
-        shouldPrevent = false
-        clearSelection()
       }
     } else if (altKey && !ctrlOrCmd) {
       if (lower === 'arrowleft' || lower === 'arrowright' || lower === 'z') {
+        handled = true
+      } else if (!shiftKey && (lower === '\\' || code === 'Backslash')) {
+        handled = true
+      } else if (/^Digit[1-9]$/.test(code) || /^[1-9]$/.test(lower)) {
+        // Workspace switch shortcuts: Alt+1..9
         handled = true
       }
     }
@@ -112,13 +138,18 @@ const { ipcRenderer } = require('electron')
       event.stopPropagation()
     }
 
-    sendToHost('axiom-key', {
-      key,
-      ctrlKey: ctrlOrCmd,
-      shiftKey,
-      altKey,
-    })
+    emitKey(event, key, ctrlOrCmd, shiftKey, altKey)
   }, true)
+
+  // Bubble-phase Escape handling so guest page modals/handlers run first.
+  window.addEventListener('keydown', (event) => {
+    const lower = typeof event.key === 'string' ? event.key.toLowerCase() : ''
+    if (lower !== 'escape') return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    clearSelection()
+    if (!shortcutsEnabled || event.defaultPrevented) return
+    emitKey(event, 'Escape', false, Boolean(event.shiftKey), false)
+  }, false)
 
   // ── Text Selection Forwarding ──────────────────────────────────────────
   let selectionTimer = null
@@ -179,4 +210,36 @@ const { ipcRenderer } = require('electron')
       clearSelection()
     }
   })
+
+  // ── Shift+Click Link Peek ──────────────────────────────────────────────
+  window.addEventListener('click', (event) => {
+    try {
+      if (
+        !event.isTrusted ||
+        event.button !== 0 ||
+        !event.shiftKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      ) {
+        return
+      }
+      if (isEditableTarget(event.target)) return
+      const anchor =
+        event.target && typeof event.target.closest === 'function'
+          ? event.target.closest('a[href]')
+          : null
+      if (!anchor || anchor.hasAttribute('download')) return
+      const rawHref = (anchor.getAttribute('href') || '').trim()
+      if (!rawHref || rawHref.startsWith('#')) return
+      const parsed = new URL(anchor.href)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return
+      event.preventDefault()
+      event.stopPropagation()
+      const title = (anchor.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120)
+      sendToHost('axiom-link-peek', { url: parsed.toString(), title })
+    } catch {
+      // Never throw inside guest pages.
+    }
+  }, true)
 })()

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AxiomAiIcon } from "../common/AxiomAiIcon";
 
 export type SelectionToolbarAction =
   | "ask"
@@ -6,7 +7,8 @@ export type SelectionToolbarAction =
   | "summarize"
   | "translate"
   | "copy"
-  | "copy-md";
+  | "copy-md"
+  | "save-clip";
 
 export interface SelectionToolbarProps {
   selection: { text: string; x: number; y: number } | null;
@@ -80,7 +82,7 @@ export function SelectionToolbar({
     { id: "explain", label: "Explain", icon: "lightbulb" },
     { id: "summarize", label: "Summarize", icon: "compress" },
     { id: "translate", label: "Translate", icon: "translate" },
-    { id: "ask", label: "Ask AI", icon: "auto_awesome", primary: true },
+    { id: "ask", label: "Ask AI", icon: "axiom-ai", primary: true },
   ];
 
   return (
@@ -103,9 +105,13 @@ export function SelectionToolbar({
               : "text-on-surface hover:bg-surface-container-high"
           }`}
         >
-          <span className="material-symbols-outlined text-[15px] leading-none">
-            {item.icon}
-          </span>
+          {item.icon === "axiom-ai" ? (
+            <AxiomAiIcon size={15} className="shrink-0" />
+          ) : (
+            <span className="material-symbols-outlined text-[15px] leading-none">
+              {item.icon}
+            </span>
+          )}
           <span>{item.label}</span>
         </button>
       ))}
@@ -134,6 +140,19 @@ export function SelectionToolbar({
           format_quote
         </span>
         <span>Quote</span>
+      </button>
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onAction("save-clip", selection.text)}
+        aria-label="Save clip to workspace"
+        title="Save clip to workspace"
+        className="tactile-press flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-on-surface hover:bg-surface-container-high whitespace-nowrap transition-colors cursor-pointer"
+      >
+        <span className="material-symbols-outlined text-[15px] leading-none">
+          bookmark_add
+        </span>
+        <span>Clip</span>
       </button>
       <button
         type="button"

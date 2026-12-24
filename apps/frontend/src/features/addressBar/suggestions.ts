@@ -25,9 +25,16 @@ export type AddressSuggestionKind =
   | "url"
   | "search"
   | "web"
+  | "tab"
   | "history"
   | "bookmark"
   | "shortcut";
+
+export interface OpenTabSuggestion {
+  id: string;
+  title: string;
+  url: string;
+}
 
 export interface AddressSuggestion {
   id: string;
@@ -36,6 +43,8 @@ export interface AddressSuggestion {
   /** Secondary line (a URL). Search rows omit it, like Chrome's omnibox. */
   subtitle?: string;
   url: string;
+  /** Set when kind === "tab" so the omnibox can switch straight to the tab. */
+  tabId?: string;
   /** Small favicon shown instead of the fallback icon when available. */
   favicon?: string;
   /** Font Awesome class used when there is no favicon. */
@@ -50,7 +59,53 @@ export interface BuildSuggestionsOptions {
   searchEngineId: SearchEngineId;
   /** Live autocomplete rows from the search engine (optional). */
   webSuggestions?: SearchSuggestion[];
+  /** Currently open tabs for "Switch to tab" matches (optional). */
+  openTabs?: OpenTabSuggestion[];
 }
+
+const AXIOM_INTERNAL_PAGES: Array<{
+  id: string;
+  title: string;
+  url: string;
+  description: string;
+  icon: string;
+}> = [
+  {
+    id: "workspaces",
+    title: "Workspaces",
+    url: "axiom://workspaces",
+    description: "Manage browser workspaces",
+    icon: "fa-solid fa-layer-group",
+  },
+  {
+    id: "history",
+    title: "History",
+    url: "axiom://history",
+    description: "Browse recently visited pages",
+    icon: "fa-solid fa-clock-rotate-left",
+  },
+  {
+    id: "bookmarks",
+    title: "Bookmarks",
+    url: "axiom://bookmarks",
+    description: "Manage saved pages and folders",
+    icon: "fa-solid fa-star",
+  },
+  {
+    id: "downloads",
+    title: "Downloads",
+    url: "axiom://downloads",
+    description: "View active and completed files",
+    icon: "fa-solid fa-download",
+  },
+  {
+    id: "settings",
+    title: "Settings",
+    url: "axiom://settings",
+    description: "Configure browser preferences",
+    icon: "fa-solid fa-gear",
+  },
+];
 
 const MAX_RESULTS = 9;
 
@@ -158,7 +213,15 @@ function emptyQuerySuggestions(
 export function buildAddressSuggestions(
   options: BuildSuggestionsOptions,
 ): AddressSuggestion[] {
-  const { query, history, bookmarks, shortcuts, searchEngineId, webSuggestions } = options;
+  const {
+    query,
+    history,
+    bookmarks,
+    shortcuts,
+    searchEngineId,
+    webSuggestions,
+    openTabs = [],
+  } = options;
   const trimmed = query.trim();
 
   if (!trimmed) return emptyQuerySuggestions(options);
@@ -175,6 +238,56 @@ export function buildAddressSuggestions(
       subtitle: directUrl,
       url: directUrl,
       icon: "fa-solid fa-arrow-right",
+    });
+  }
+
+  // Match open tabs so users can jump straight to an existing tab.
+  const tabMatches = openTabs
+    .filter((tab) => Boolean(tab.url || tab.title))
+    .map((tab) => ({
+      tab,
+      score: Math.max(
+        scoreField(tab.title || "", needle),
+        scoreField(tab.url || "", needle),
+      ),
+    }))
+    .filter((match) => match.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3);
+
+  for (const { tab } of tabMatches) {
+    items.push({
+      id: `tab-${tab.id}`,
+      kind: "tab",
+      tabId: tab.id,
+      title: tab.title || hostnameOf(tab.url) || "Untitled tab",
+      subtitle: tab.url ? `Switch to tab · ${hostnameOf(tab.url)}` : "Switch to tab",
+      url: tab.url,
+      icon: "fa-solid fa-arrow-up-right-from-square",
+    });
+  }
+
+  // Match built-in axiom:// internal pages.
+  const internalMatches = AXIOM_INTERNAL_PAGES.map((page) => ({
+    page,
+    score: Math.max(
+      scoreField(page.title, needle),
+      scoreField(page.url, needle),
+      scoreField(page.description, needle),
+    ),
+  }))
+    .filter((match) => match.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3);
+
+  for (const { page } of internalMatches) {
+    items.push({
+      id: `internal-${page.id}`,
+      kind: "url",
+      title: page.title,
+      subtitle: page.url,
+      url: page.url,
+      icon: page.icon,
     });
   }
 

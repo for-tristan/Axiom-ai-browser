@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { BookmarkEntry } from "../../hooks/useBookmarks";
 import { SiteFavicon } from "../common/SiteFavicon";
+import { BookmarkRibbonIcon, TrashBinIcon } from "../common/ToolbarIcons";
 
 interface BookmarksPageProps {
   bookmarks: BookmarkEntry[];
@@ -65,6 +66,18 @@ export function BookmarksPage({
   const [deletingFolder, setDeletingFolder] = useState<string | null>(null);
   const [draggedFolder, setDraggedFolder] = useState<string | null>(null);
   const [folderDropTarget, setFolderDropTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isAddingNew && !deletingFolder) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsAddingNew(false);
+        setDeletingFolder(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isAddingNew, deletingFolder]);
 
   const counts = useMemo(() => {
     const byFolder = (name: string) => bookmarks.filter((b) => b.folder === name).length;
@@ -234,7 +247,11 @@ export function BookmarksPage({
                 onDrop={(e) => onFolderDrop(e, undefined)}
               >
                 <span className="flex items-center gap-gutter-md min-w-0">
-                  <span className={`material-symbols-outlined icon-md shrink-0 ${isActive({ kind: "all" }) ? "text-primary" : ""}`} aria-hidden="true">bookmarks</span>
+                  <BookmarkRibbonIcon
+                    bookmarked={isActive({ kind: "all" })}
+                    size={16}
+                    className="shrink-0"
+                  />
                   <span className="font-label text-label-md truncate">All Bookmarks</span>
                 </span>
                 <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums">{counts.all}</span>
@@ -393,7 +410,7 @@ export function BookmarksPage({
                             onClick={() => handleDeleteFolder(folder)}
                             className="absolute right-1.5 opacity-0 group-hover:opacity-100 w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-opacity duration-hover-shift focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
-                            <span className="material-symbols-outlined icon-xs" aria-hidden="true">delete</span>
+                            <TrashBinIcon size={14} />
                           </button>
                         </>
                       )}
@@ -507,7 +524,7 @@ export function BookmarksPage({
                           aria-label={`Open ${bm.title}`}
                           className="flex items-center gap-gutter-md min-w-0 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
-                          <span className="w-9 h-9 rounded-md bg-surface-container border border-outline-subtle flex items-center justify-center text-primary-70 shrink-0 overflow-hidden">
+                          <span className="w-9 h-9 rounded-md bg-surface-container border border-outline-subtle flex items-center justify-center text-primary shrink-0 overflow-hidden">
                             <SiteFavicon url={bm.url} favicon={bm.favicon} className="w-5 h-5 object-contain" iconClassName="icon-md" />
                           </span>
                           <span className="min-w-0">
@@ -524,13 +541,13 @@ export function BookmarksPage({
                           onClick={() => onRemoveBookmark(bm.id)}
                           className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
-                          <span className="material-symbols-outlined icon-md" aria-hidden="true">delete</span>
+                          <TrashBinIcon size={16} />
                         </button>
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-outline-subtle">
                       {bm.folder ? (
-                        <span className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-primary-90">
+                        <span className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-primary">
                           <span className="material-symbols-outlined icon-xs" aria-hidden="true">folder_open</span>
                           {bm.folder}
                         </span>
@@ -550,12 +567,16 @@ export function BookmarksPage({
       </div>
 
       {isAddingNew && (
-        <div className="fixed inset-0 z-50 bg-surface/75 backdrop-blur-sm flex items-center justify-center p-gutter-lg">
+        <div
+          className="fixed inset-0 z-50 bg-surface/75 backdrop-blur-sm flex items-center justify-center p-gutter-lg"
+          onMouseDown={() => setIsAddingNew(false)}
+        >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="bookmark-modal-title"
             className="modal-panel rounded-lg p-gutter-xl flex flex-col gap-gutter-lg"
+            onMouseDown={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <h2 id="bookmark-modal-title" className="font-title text-title-md text-on-surface">Add Bookmark</h2>

@@ -2,7 +2,7 @@
  *  Dark Material-3 palette: #111216 surface, #8B7CFF primary. Shared by all 6 designs. */
 /** @type {import('tailwindcss').Config} */
 export default {
-  darkMode: "class",
+  darkMode: ["class", ".theme-dark"],
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {

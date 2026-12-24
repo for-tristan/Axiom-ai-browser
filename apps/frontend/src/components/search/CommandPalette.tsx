@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Tab, Workspace } from "../../types/browser";
 import type { BookmarkEntry } from "../../hooks/useBookmarks";
 import type { HistoryEntry } from "../../hooks/useHistory";
+import { buildSearchUrl } from "../../hooks/useSearchEngine";
+import type { SearchEngineId } from "../../hooks/useSearchEngine";
+import { urlFromInput } from "../../features/addressBar/suggestions";
 import { SiteFavicon } from "../common/SiteFavicon";
+import { AxiomAiIcon } from "../common/AxiomAiIcon";
 
 export type CommandActionId =
   | "new-tab"
@@ -23,7 +27,7 @@ export type CommandActionId =
   | "reading-mode"
   | "mute-tab";
 
-interface CommandPaletteProps {
+export interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
   tabs: Tab[];
@@ -36,9 +40,21 @@ interface CommandPaletteProps {
   isDark: boolean;
   isSplitView: boolean;
   verticalTabs: boolean;
+  searchEngineId?: SearchEngineId;
   onSelectTab: (id: number) => void;
   onNavigate: (url: string) => void;
+  onNavigateUrl?: (url: string) => void;
+  onAskAi?: (query: string) => void;
   onAction: (actionId: CommandActionId) => void;
+  onToggleSplitView?: () => void;
+  onFocusOtherSplitPane?: () => void;
+  onReopenClosedTab?: () => void;
+  onMuteAllAudio?: () => void;
+  hasAudibleTabs?: boolean;
+  onToggleBookmarksBar?: () => void;
+  bookmarksBarOpen?: boolean;
+  onSleepBackgroundTabs?: () => void;
+  sleepableTabCount?: number;
 }
 
 type PaletteItem =
@@ -65,7 +81,8 @@ type PaletteItem =
   | {
       kind: "action";
       id: string;
-      actionId: CommandActionId;
+      actionId?: CommandActionId;
+      onExecute?: () => void;
       title: string;
       subtitle: string;
       icon: string;
@@ -77,7 +94,29 @@ type PaletteItem =
       subtitle: string;
       url: string;
       favicon?: string;
+    }
+  | {
+      kind: "url" | "search";
+      id: string;
+      title: string;
+      subtitle: string;
+      url: string;
+      icon: string;
+    }
+  | {
+      kind: "ask-ai";
+      id: string;
+      title: string;
+      subtitle: string;
+      query: string;
+      icon: string;
     };
+
+interface PaletteSection {
+  id: string;
+  label: string;
+  items: PaletteItem[];
+}
 
 function hostOf(url: string): string {
   try {
@@ -99,42 +138,39 @@ function CommandPaletteContent({
   isDark,
   isSplitView,
   verticalTabs,
+  searchEngineId = "google",
   onSelectTab,
   onNavigate,
+  onNavigateUrl,
+  onAskAi,
   onAction,
+  onToggleSplitView,
+  onFocusOtherSplitPane,
+  onReopenClosedTab,
+  onMuteAllAudio,
+  hasAudibleTabs,
+  onToggleBookmarksBar,
+  bookmarksBarOpen,
+  onSleepBackgroundTabs,
+  sleepableTabCount,
 }: Omit<CommandPaletteProps, "isOpen">) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const items = useMemo<PaletteItem[]>(() => {
-    const q = query.trim().toLowerCase();
-    const out: PaletteItem[] = [];
+  const sections = useMemo<PaletteSection[]>(() => {
+    const trimmed = query.trim();
+    const q = trimmed.toLowerCase();
     const wsNameById = new Map(workspaces.map((ws) => [ws.id, ws.name]));
 
-    for (const ws of workspaces) {
-      const hay = `${ws.name} workspace`.toLowerCase();
-      if (!q || hay.includes(q)) {
-        out.push({
-          kind: "workspace",
-          id: `ws-${ws.id}`,
-          workspaceId: ws.id,
-          title: ws.name,
-          subtitle: ws.id === activeWorkspaceId ? "Current workspace" : "Switch workspace",
-          icon: ws.icon,
-          color: ws.color,
-          isActive: ws.id === activeWorkspaceId,
-        });
-      }
-    }
-
+    const tabItems: PaletteItem[] = [];
     const openTabs = tabs.filter((t) => !t.closing);
     for (const t of openTabs) {
       const hay = `${t.title} ${t.url}`.toLowerCase();
       if (!q || hay.includes(q)) {
         const wsName = t.workspaceId ? wsNameById.get(t.workspaceId) : undefined;
         const baseSub = t.url ? hostOf(t.url) : "Axiom Home";
-        out.push({
+        tabItems.push({
           kind: "tab",
           id: `tab-${t.id}`,
           tabId: t.id,
@@ -147,7 +183,24 @@ function CommandPaletteContent({
       }
     }
 
-    const actions: Array<Extract<PaletteItem, { kind: "action" }>> = [
+    const workspaceItems: PaletteItem[] = [];
+    for (const ws of workspaces) {
+      const hay = `${ws.name} workspace`.toLowerCase();
+      if (!q || hay.includes(q)) {
+        workspaceItems.push({
+          kind: "workspace",
+          id: `ws-${ws.id}`,
+          workspaceId: ws.id,
+          title: ws.name,
+          subtitle: ws.id === activeWorkspaceId ? "Current workspace" : "Switch workspace",
+          icon: ws.icon,
+          color: ws.color,
+          isActive: ws.id === activeWorkspaceId,
+        });
+      }
+    }
+
+    const allActions: Array<Extract<PaletteItem, { kind: "action" }>> = [
       {
         kind: "action",
         id: "act-workspaces",
@@ -168,10 +221,78 @@ function CommandPaletteContent({
         kind: "action",
         id: "act-split",
         actionId: "split-view",
+        onExecute: onToggleSplitView,
         title: isSplitView ? "Exit Split View" : "Open Split View",
         subtitle: "View two tabs side by side",
         icon: "vertical_split",
       },
+      ...(onFocusOtherSplitPane && isSplitView
+        ? [
+            {
+              kind: "action" as const,
+              id: "act-focus-other-pane",
+              onExecute: onFocusOtherSplitPane,
+              title: "Focus Other Split Pane",
+              subtitle: "Switch focus between side-by-side panes",
+              icon: "swap_horiz",
+            },
+          ]
+        : []),
+      ...(onReopenClosedTab
+        ? [
+            {
+              kind: "action" as const,
+              id: "act-reopen-closed-tab",
+              onExecute: onReopenClosedTab,
+              title: "Reopen Closed Tab",
+              subtitle: "Restore the most recently closed tab",
+              icon: "restore_page",
+            },
+          ]
+        : []),
+      ...(onMuteAllAudio
+        ? [
+            {
+              kind: "action" as const,
+              id: "act-mute-all-audio",
+              onExecute: onMuteAllAudio,
+              title: "Mute All Audio",
+              subtitle: hasAudibleTabs
+                ? "Silence all tabs currently playing audio"
+                : "Mute audio across open tabs",
+              icon: "volume_off",
+            },
+          ]
+        : []),
+      ...(onToggleBookmarksBar
+        ? [
+            {
+              kind: "action" as const,
+              id: "act-bookmarks-bar",
+              onExecute: onToggleBookmarksBar,
+              title: bookmarksBarOpen ? "Hide Bookmarks Bar" : "Show Bookmarks Bar",
+              subtitle: bookmarksBarOpen ? "Hide bookmarks bar" : "Show bookmarks bar",
+              icon: "bookmark",
+            },
+          ]
+        : []),
+      ...(onSleepBackgroundTabs
+        ? [
+            {
+              kind: "action" as const,
+              id: "act-sleep-bg-tabs",
+              onExecute: onSleepBackgroundTabs,
+              title: "Sleep Background Tabs",
+              subtitle:
+                typeof sleepableTabCount === "number"
+                  ? sleepableTabCount === 1
+                    ? "Free memory from 1 background tab"
+                    : `Free memory from ${sleepableTabCount} background tabs`
+                  : "Free memory from inactive background tabs",
+              icon: "bedtime",
+            },
+          ]
+        : []),
       {
         kind: "action",
         id: "act-vtabs",
@@ -194,7 +315,7 @@ function CommandPaletteContent({
         actionId: "toggle-ai",
         title: "Toggle AI Assistant",
         subtitle: "Open or close Axiom AI sidebar",
-        icon: "auto_awesome",
+        icon: "axiom-ai",
       },
       {
         kind: "action",
@@ -286,18 +407,17 @@ function CommandPaletteContent({
       },
     ];
 
-    for (const act of actions) {
-      if (!q || `${act.title} ${act.subtitle}`.toLowerCase().includes(q)) {
-        out.push(act);
-      }
-    }
+    const actionItems: PaletteItem[] = allActions.filter(
+      (act) => !q || `${act.title} ${act.subtitle}`.toLowerCase().includes(q),
+    );
 
+    const bookmarkItems: PaletteItem[] = [];
     const bookmarkLimit = q ? 6 : 3;
     let bCount = 0;
     for (const b of bookmarks) {
       if (bCount >= bookmarkLimit) break;
       if (!q || `${b.title} ${b.url}`.toLowerCase().includes(q)) {
-        out.push({
+        bookmarkItems.push({
           kind: "bookmark",
           id: `bm-${b.id}`,
           title: b.title,
@@ -309,12 +429,13 @@ function CommandPaletteContent({
       }
     }
 
+    const historyItems: PaletteItem[] = [];
     if (q) {
       let hCount = 0;
       for (const h of history) {
         if (hCount >= 6) break;
         if (`${h.title} ${h.url}`.toLowerCase().includes(q)) {
-          out.push({
+          historyItems.push({
             kind: "history",
             id: `hist-${h.id}`,
             title: h.title,
@@ -327,10 +448,75 @@ function CommandPaletteContent({
       }
     }
 
-    return out;
-  }, [query, tabs, activeTabId, workspaces, activeWorkspaceId, bookmarks, history, isDark, isSplitView, verticalTabs]);
+    const webAiItems: PaletteItem[] = [];
+    if (trimmed) {
+      const directUrl = urlFromInput(trimmed);
+      if (directUrl) {
+        webAiItems.push({
+          kind: "url",
+          id: "fallback-open-url",
+          title: `Open URL`,
+          subtitle: directUrl,
+          url: directUrl,
+          icon: "open_in_new",
+        });
+      }
+      webAiItems.push({
+        kind: "search",
+        id: "fallback-web-search",
+        title: `Search Web for "${trimmed}"`,
+        subtitle: "Open search results in the browser",
+        url: buildSearchUrl(searchEngineId, trimmed),
+        icon: "search",
+      });
+      webAiItems.push({
+        kind: "ask-ai",
+        id: "fallback-ask-ai",
+        title: `Ask Axiom AI: "${trimmed}"`,
+        subtitle: "Send prompt to the AI Assistant",
+        query: trimmed,
+        icon: "axiom-ai",
+      });
+    }
+
+    return [
+      { id: "tabs", label: "Open Tabs", items: tabItems },
+      { id: "workspaces", label: "Workspaces", items: workspaceItems },
+      { id: "actions", label: "Actions", items: actionItems },
+      { id: "bookmarks", label: "Bookmarks", items: bookmarkItems },
+      { id: "history", label: "History", items: historyItems },
+      { id: "web-ai", label: "Web & AI", items: webAiItems },
+    ].filter((section) => section.items.length > 0);
+  }, [
+    query,
+    tabs,
+    activeTabId,
+    workspaces,
+    activeWorkspaceId,
+    bookmarks,
+    history,
+    isDark,
+    isSplitView,
+    verticalTabs,
+    searchEngineId,
+    onToggleSplitView,
+    onFocusOtherSplitPane,
+    onReopenClosedTab,
+    onMuteAllAudio,
+    hasAudibleTabs,
+    onToggleBookmarksBar,
+    bookmarksBarOpen,
+    onSleepBackgroundTabs,
+    sleepableTabCount,
+  ]);
+
+  const items = useMemo<PaletteItem[]>(
+    () => sections.flatMap((section) => section.items),
+    [sections],
+  );
 
   const safeIndex = items.length === 0 ? -1 : Math.min(activeIndex, items.length - 1);
+  const activeOptionId = safeIndex >= 0 && items[safeIndex] ? `cp-opt-${items[safeIndex].id}` : undefined;
 
   useEffect(() => {
     if (safeIndex < 0) return;
@@ -346,11 +532,29 @@ function CommandPaletteContent({
     } else if (item.kind === "workspace") {
       onSelectWorkspace(item.workspaceId);
     } else if (item.kind === "action") {
-      onAction(item.actionId);
+      if (item.onExecute) {
+        item.onExecute();
+      } else if (item.actionId) {
+        onAction(item.actionId);
+      }
+    } else if (item.kind === "ask-ai") {
+      if (onAskAi) {
+        onAskAi(item.query);
+      } else {
+        onAction("toggle-ai");
+      }
+    } else if (item.kind === "url" || item.kind === "search") {
+      if (onNavigateUrl) {
+        onNavigateUrl(item.url);
+      } else {
+        onNavigate(item.url);
+      }
     } else {
       onNavigate(item.url);
     }
   }
+
+  let runningIndex = 0;
 
   return (
     <div
@@ -371,6 +575,11 @@ function CommandPaletteContent({
           <input
             type="text"
             autoFocus
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={true}
+            aria-controls="command-palette-listbox"
+            aria-activedescendant={activeOptionId}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -391,7 +600,7 @@ function CommandPaletteContent({
                 executeItem(items[safeIndex]);
               }
             }}
-            placeholder="Search tabs, bookmarks, history, or commands..."
+            placeholder="Search tabs, workspaces, commands, or ask Axiom AI..."
             className="w-full bg-transparent border-0 p-0 font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:ring-0 focus:outline-none"
           />
           <button
@@ -404,73 +613,114 @@ function CommandPaletteContent({
           </button>
         </div>
 
-        <div ref={listRef} className="flex-1 overflow-y-auto p-2 flex flex-col gap-0.5">
-          {items.length === 0 ? (
+        <div
+          id="command-palette-listbox"
+          ref={listRef}
+          role="listbox"
+          aria-label="Command palette results"
+          className="flex-1 overflow-y-auto p-2 flex flex-col gap-1"
+        >
+          {sections.length === 0 ? (
             <div className="py-10 text-center font-body text-body-sm text-on-surface-variant">
               No matching tabs, bookmarks, or commands.
             </div>
           ) : (
-            items.map((item, idx) => {
-              const selected = idx === safeIndex;
-              const badge =
-                item.kind === "workspace"
-                  ? item.isActive
-                    ? "Active"
-                    : "Workspace"
-                  : item.kind === "tab"
-                    ? item.isActive
-                      ? "Active tab"
-                      : "Switch tab"
-                    : item.kind === "action"
-                      ? "Command"
-                      : item.kind === "bookmark"
-                        ? "Bookmark"
-                        : "History";
-
-              return (
-                <button
-                  key={item.id}
-                  data-palette-index={idx}
-                  type="button"
-                  onMouseEnter={() => setActiveIndex(idx)}
-                  onClick={() => executeItem(item)}
-                  className={`aether-menu-item w-full px-3 py-2 rounded-lg flex items-center gap-3 text-left ${
-                    selected ? "aether-menu-item-highlighted" : "text-on-surface-variant"
-                  }`}
+            sections.map((section) => (
+              <div key={section.id} role="group" aria-labelledby={`cp-sec-${section.id}`} className="flex flex-col gap-0.5">
+                <div
+                  id={`cp-sec-${section.id}`}
+                  role="presentation"
+                  className="px-3 pt-2 pb-1 font-label text-[11px] font-medium uppercase tracking-wider text-on-surface-variant/75 select-none"
                 >
-                  <span
-                    className="w-6 h-6 rounded-md bg-surface-container-low border border-outline-subtle/70 flex items-center justify-center shrink-0"
-                    style={item.kind === "workspace" ? { backgroundColor: `${item.color}22`, color: item.color } : undefined}
-                  >
-                    {item.kind === "workspace" ? (
-                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                        {item.icon}
+                  {section.label}
+                </div>
+                {section.items.map((item) => {
+                  const idx = runningIndex++;
+                  const selected = idx === safeIndex;
+                  const badge =
+                    item.kind === "workspace"
+                      ? item.isActive
+                        ? "Active"
+                        : "Workspace"
+                      : item.kind === "tab"
+                        ? item.isActive
+                          ? "Active tab"
+                          : "Switch tab"
+                        : item.kind === "action"
+                          ? "Command"
+                          : item.kind === "bookmark"
+                            ? "Bookmark"
+                            : item.kind === "history"
+                              ? "History"
+                              : item.kind === "url"
+                                ? "Open"
+                                : item.kind === "search"
+                                  ? "Search"
+                                  : "Ask AI";
+
+                  return (
+                    <button
+                      key={item.id}
+                      id={`cp-opt-${item.id}`}
+                      data-palette-index={idx}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onClick={() => executeItem(item)}
+                      className={`aether-menu-item w-full px-3 py-2 rounded-lg flex items-center gap-3 text-left ${
+                        selected ? "aether-menu-item-highlighted" : "text-on-surface-variant"
+                      }`}
+                    >
+                      <span
+                        className="w-6 h-6 rounded-md bg-surface-container-low border border-outline-subtle/70 flex items-center justify-center shrink-0"
+                        style={
+                          item.kind === "workspace"
+                            ? { backgroundColor: `${item.color}22`, color: item.color }
+                            : undefined
+                        }
+                      >
+                        {item.kind === "workspace" ? (
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                            {item.icon}
+                          </span>
+                        ) : item.kind === "action" || item.kind === "url" || item.kind === "search" ? (
+                          item.icon === "axiom-ai" ? (
+                            <AxiomAiIcon size={16} className="text-primary shrink-0" />
+                          ) : (
+                            <span className="menu-item-icon material-symbols-outlined text-[16px]" aria-hidden="true">
+                              {item.icon}
+                            </span>
+                          )
+                        ) : item.kind === "ask-ai" ? (
+                          item.icon === "axiom-ai" ? (
+                            <AxiomAiIcon size={15} className="text-primary shrink-0" />
+                          ) : (
+                            <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
+                              {item.icon}
+                            </span>
+                          )
+                        ) : item.url ? (
+                          <SiteFavicon
+                            url={item.url}
+                            favicon={"favicon" in item ? item.favicon : undefined}
+                            className="w-4 h-4 rounded-sm object-contain"
+                            iconClassName="text-[15px]"
+                          />
+                        ) : (
+                          <AxiomAiIcon size={15} className="text-primary shrink-0" />
+                        )}
                       </span>
-                    ) : item.kind === "action" ? (
-                      <span className="menu-item-icon material-symbols-outlined text-[16px]" aria-hidden="true">
-                        {item.icon}
+                      <span className="min-w-0 flex-1 flex flex-col">
+                        <span className="font-label text-label-sm text-on-surface truncate">{item.title}</span>
+                        <span className="font-body text-[11px] text-on-surface-variant truncate">{item.subtitle}</span>
                       </span>
-                    ) : item.url ? (
-                      <SiteFavicon
-                        url={item.url}
-                        favicon={item.favicon}
-                        className="w-4 h-4 rounded-sm object-contain"
-                        iconClassName="text-[15px]"
-                      />
-                    ) : (
-                      <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
-                        auto_awesome
-                      </span>
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1 flex flex-col">
-                    <span className="font-label text-label-sm text-on-surface truncate">{item.title}</span>
-                    <span className="font-body text-[11px] text-on-surface-variant truncate">{item.subtitle}</span>
-                  </span>
-                  <span className="font-label text-[11px] text-on-surface-variant/80 shrink-0">{badge}</span>
-                </button>
-              );
-            })
+                      <span className="font-label text-[11px] text-on-surface-variant/80 shrink-0">{badge}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))
           )}
         </div>
       </div>

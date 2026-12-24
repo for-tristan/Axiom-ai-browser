@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import type { Shortcut, Tab } from "../../types/browser";
 import { SiteFavicon } from "../common/SiteFavicon";
+import { AxiomAiIcon } from "../common/AxiomAiIcon";
 
 interface SplitPanePickerProps {
   tabs: Tab[];
@@ -27,7 +28,18 @@ export function SplitPanePicker({
   onPickUrl,
 }: SplitPanePickerProps) {
   const [urlInput, setUrlInput] = useState("");
+  const [tabFilter, setTabFilter] = useState("");
   const availableTabs = tabs.filter((t) => !t.closing && t.id !== leftTabId);
+  const showTabFilter = availableTabs.length > 4;
+  const normalizedFilter = tabFilter.trim().toLowerCase();
+  const filteredTabs =
+    showTabFilter && normalizedFilter
+      ? availableTabs.filter(
+          (t) =>
+            (t.title || "").toLowerCase().includes(normalizedFilter) ||
+            (t.url || "").toLowerCase().includes(normalizedFilter),
+        )
+      : availableTabs;
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -73,37 +85,66 @@ export function SplitPanePicker({
         {availableTabs.length > 0 && (
           <div className="flex flex-col gap-1.5">
             <span className="font-label text-label-sm text-on-surface-variant px-1">Open tabs</span>
+            {showTabFilter && (
+              <div className="flex items-center gap-2 rounded-lg bg-surface-container-low border border-outline-subtle px-2.5 py-1.5 focus-within:border-outline-focus">
+                <span className="material-symbols-outlined text-[15px] text-on-surface-variant shrink-0" aria-hidden="true">
+                  filter_list
+                </span>
+                <input
+                  type="text"
+                  value={tabFilter}
+                  onChange={(e) => setTabFilter(e.target.value)}
+                  placeholder="Filter open tabs..."
+                  aria-label="Filter open tabs"
+                  className="w-full bg-transparent border-0 p-0 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:ring-0 focus:outline-none"
+                />
+                {tabFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setTabFilter("")}
+                    aria-label="Clear filter"
+                    className="w-4 h-4 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
+                  </button>
+                )}
+              </div>
+            )}
             <div className="flex flex-col gap-1 max-h-48 overflow-y-auto">
-              {availableTabs.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onPickTab(t.id)}
-                  className="aether-menu-item w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-left"
-                >
-                  {t.initialUrl || t.url ? (
-                    <SiteFavicon
-                      url={t.url || t.initialUrl || ""}
-                      favicon={t.favicon}
-                      className="w-4 h-4 rounded-sm shrink-0 object-contain"
-                      iconClassName="text-[16px]"
-                    />
-                  ) : (
-                    <span className="material-symbols-outlined text-[16px] text-primary shrink-0" aria-hidden="true">
-                      auto_awesome
-                    </span>
-                  )}
-                  <span className="min-w-0 flex-1 flex flex-col">
-                    <span className="font-label text-label-sm text-on-surface truncate">{t.title}</span>
-                    {t.url && (
-                      <span className="font-body text-body-sm text-on-surface-variant truncate">{hostnameOf(t.url)}</span>
+              {filteredTabs.length === 0 ? (
+                <div className="px-2.5 py-4 text-center font-body text-body-sm text-on-surface-variant">
+                  No matching tabs
+                </div>
+              ) : (
+                filteredTabs.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onPickTab(t.id)}
+                    className="aether-menu-item w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-left"
+                  >
+                    {t.initialUrl || t.url ? (
+                      <SiteFavicon
+                        url={t.url || t.initialUrl || ""}
+                        favicon={t.favicon}
+                        className="w-4 h-4 rounded-sm shrink-0 object-contain"
+                        iconClassName="text-[16px]"
+                      />
+                    ) : (
+                      <AxiomAiIcon size={16} className="text-primary shrink-0" />
                     )}
-                  </span>
-                  <span className="material-symbols-outlined text-[15px] text-on-surface-variant shrink-0" aria-hidden="true">
-                    arrow_forward
-                  </span>
-                </button>
-              ))}
+                    <span className="min-w-0 flex-1 flex flex-col">
+                      <span className="font-label text-label-sm text-on-surface truncate">{t.title}</span>
+                      {t.url && (
+                        <span className="font-body text-body-sm text-on-surface-variant truncate">{hostnameOf(t.url)}</span>
+                      )}
+                    </span>
+                    <span className="material-symbols-outlined text-[15px] text-on-surface-variant shrink-0" aria-hidden="true">
+                      arrow_forward
+                    </span>
+                  </button>
+                ))
+              )}
             </div>
           </div>
         )}

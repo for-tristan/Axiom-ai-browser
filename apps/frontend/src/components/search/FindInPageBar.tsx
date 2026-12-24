@@ -65,7 +65,7 @@ export function FindInPageBar({
       {hasQuery && (
         <span
           className={`font-mono text-mono-sm tabular-nums px-1.5 shrink-0 ${
-            noMatches ? "text-red-400" : "text-on-surface-variant"
+            noMatches ? "text-red-600 dark:text-red-400" : "text-on-surface-variant"
           }`}
         >
           {totalMatches > 0 ? `${activeMatch}/${totalMatches}` : "0/0"}

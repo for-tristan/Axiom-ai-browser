@@ -1,6 +1,33 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { Tab } from "../types/browser";
+
+const SPLIT_RATIO_STORAGE_KEY = "axiom-split-ratio";
+
+function clampRatio(v: number): number {
+  if (!Number.isFinite(v)) return 0.5;
+  return Math.max(0.25, Math.min(0.75, v));
+}
+
+function readSavedRatio(): number {
+  try {
+    const raw = window.localStorage.getItem(SPLIT_RATIO_STORAGE_KEY);
+    if (raw == null) return 0.5;
+    const parsed = Number.parseFloat(raw);
+    if (!Number.isFinite(parsed)) return 0.5;
+    return clampRatio(parsed);
+  } catch {
+    return 0.5;
+  }
+}
+
+function saveRatio(v: number): void {
+  try {
+    window.localStorage.setItem(SPLIT_RATIO_STORAGE_KEY, String(clampRatio(v)));
+  } catch {
+    /* ignore */
+  }
+}
 
 export interface SplitPair {
   leftId: number;
@@ -27,11 +54,34 @@ export function useSplitView({
   hostnameOf,
 }: UseSplitViewParams) {
   const [splitPairs, setSplitPairs] = useState<SplitPair[]>([]);
-  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [splitRatio, setSplitRatioState] = useState<number>(() => readSavedRatio());
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const splitRafRef = useRef<number | null>(null);
-  const pendingSplitRatioRef = useRef(0.5);
+  const pendingSplitRatioRef = useRef(splitRatio);
+
+  useEffect(() => {
+    return () => {
+      if (splitRafRef.current != null) {
+        cancelAnimationFrame(splitRafRef.current);
+        splitRafRef.current = null;
+      }
+    };
+  }, []);
+
+  const setSplitRatioPersisted = useCallback((ratio: number) => {
+    const clamped = clampRatio(ratio);
+    pendingSplitRatioRef.current = clamped;
+    setSplitRatioState(clamped);
+    saveRatio(clamped);
+  }, []);
+
+  const handleSetSplitPreset = useCallback(
+    (ratio: number) => {
+      setSplitRatioPersisted(ratio);
+    },
+    [setSplitRatioPersisted],
+  );
 
   const activeSplitPair = useMemo(() => {
     const pair = splitPairs.find((p) => p.leftId === activeTabId || p.rightId === activeTabId);
@@ -115,6 +165,31 @@ export function useSplitView({
     );
   }
 
+  function handleOpenUrlInSplit(url: string): number | undefined {
+    const trimmed = url.trim();
+    if (!trimmed) return undefined;
+    const resolvedUrl = /^https?:\/\//i.test(trimmed) ? trimmed : getSearchUrl(trimmed);
+    if (!resolvedUrl) return undefined;
+    const newId = addTab(resolvedUrl, hostnameOf(resolvedUrl));
+    if (activeSplitPair) {
+      const targetLeftId = activeSplitPair.leftId;
+      setSplitPairs((prev) =>
+        prev.map((p) => (p === activeSplitPair ? { leftId: targetLeftId, rightId: newId } : p)),
+      );
+    } else {
+      setSplitPairs((prev) => [...prev, { leftId: activeTabId, rightId: newId }]);
+    }
+    selectTab(newId);
+    return newId;
+  }
+
+  function handleFocusOtherPane() {
+    if (!activeSplitPair || activeSplitPair.rightId === null) return;
+    const targetId =
+      activeTabId === activeSplitPair.leftId ? activeSplitPair.rightId : activeSplitPair.leftId;
+    selectTab(targetId);
+  }
+
   function handleSwapSplitPanes() {
     if (!activeSplitPair || activeSplitPair.rightId === null) return;
     setSplitPairs((prev) =>
@@ -153,11 +228,11 @@ export function useSplitView({
       const rect = container.getBoundingClientRect();
       if (rect.width <= 0) return;
       const raw = (ev.clientX - rect.left) / rect.width;
-      pendingSplitRatioRef.current = Math.max(0.25, Math.min(0.75, raw));
+      pendingSplitRatioRef.current = clampRatio(raw);
       if (splitRafRef.current == null) {
         splitRafRef.current = requestAnimationFrame(() => {
           splitRafRef.current = null;
-          setSplitRatio(pendingSplitRatioRef.current);
+          setSplitRatioState(pendingSplitRatioRef.current);
         });
       }
     };
@@ -167,11 +242,15 @@ export function useSplitView({
         cancelAnimationFrame(splitRafRef.current);
         splitRafRef.current = null;
       }
-      setSplitRatio(pendingSplitRatioRef.current);
+      const finalRatio = clampRatio(pendingSplitRatioRef.current);
+      pendingSplitRatioRef.current = finalRatio;
+      setSplitRatioState(finalRatio);
+      saveRatio(finalRatio);
       setIsDraggingSplit(false);
       divider.removeEventListener("pointermove", onMove);
       divider.removeEventListener("pointerup", onUp);
       divider.removeEventListener("pointercancel", onUp);
+      divider.removeEventListener("lostpointercapture", onUp);
       try {
         divider.releasePointerCapture(ev.pointerId);
       } catch {
@@ -182,12 +261,13 @@ export function useSplitView({
     divider.addEventListener("pointermove", onMove);
     divider.addEventListener("pointerup", onUp);
     divider.addEventListener("pointercancel", onUp);
+    divider.addEventListener("lostpointercapture", onUp);
   }
 
   return {
     splitPairs,
     splitRatio,
-    setSplitRatio,
+    setSplitRatio: setSplitRatioPersisted,
     isDraggingSplit,
     splitContainerRef,
     activeSplitPair,
@@ -198,6 +278,9 @@ export function useSplitView({
     handleSplitWithTab,
     handlePickSplitTab,
     handlePickSplitUrl,
+    handleOpenUrlInSplit,
+    handleFocusOtherPane,
+    handleSetSplitPreset,
     handleSwapSplitPanes,
     handleExitSplitToTab,
     handleCloseSplitPane,

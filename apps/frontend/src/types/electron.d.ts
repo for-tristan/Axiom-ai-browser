@@ -9,6 +9,8 @@ export interface DownloadUpdate {
   url?: string;
   mimeType?: string;
   isPaused?: boolean;
+  speedBytesPerSec?: number | null;
+  etaSeconds?: number | null;
 }
 
 /** Payload emitted by main process when the user right-clicks inside a <webview>. */
@@ -64,6 +66,8 @@ export interface IElectronAPI {
   copyWebviewImageAt: (webContentsId: number, x: number, y: number) => void;
   /** Download an image from a webview URL. */
   saveWebviewImage: (webContentsId: number, url: string) => void;
+  /** Set audio muted state on a webview via the main process. */
+  setWebviewAudioMuted?: (webContentsId: number, muted: boolean) => void;
   /** Capture a resized JPEG data-URL thumbnail of a webview. */
   captureWebviewThumbnail: (webContentsId: number) => Promise<string | null>;
   /**

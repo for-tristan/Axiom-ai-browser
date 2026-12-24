@@ -6,6 +6,13 @@ import type {
 } from "react";
 import type { Tab, TabFolder, Workspace } from "../../types/browser";
 import { SiteFavicon } from "../common/SiteFavicon";
+import { AxiomAiIcon } from "../common/AxiomAiIcon";
+import {
+  BookmarkRibbonIcon,
+  DownloadsCircleIcon,
+  HistoryClockIcon,
+} from "../common/ToolbarIcons";
+import { NowPlayingChip } from "../common/NowPlayingChip";
 import { WorkspaceSwitcher } from "../workspaces/WorkspaceSwitcher";
 
 interface VerticalTabBarProps {
@@ -44,6 +51,14 @@ interface VerticalTabBarProps {
   onTabDrop: (event: ReactDragEvent<HTMLDivElement>, targetId: number) => void;
   setDragOverTabId: (id: number | null) => void;
   setDraggedTabId: (id: number | null) => void;
+  onOpenBookmarks?: () => void;
+  onOpenHistory?: () => void;
+  onOpenDownloads?: () => void;
+  activeDownloadCount?: number;
+  onSleepBackgroundTabs?: () => void;
+  sleepableTabCount?: number;
+  audibleTabs?: Tab[];
+  onMuteAllAudio?: () => void;
 }
 
 interface ContextMenuState {
@@ -97,6 +112,14 @@ export function VerticalTabBar({
   onTabDrop,
   setDragOverTabId,
   setDraggedTabId,
+  onOpenBookmarks,
+  onOpenHistory,
+  onOpenDownloads,
+  activeDownloadCount = 0,
+  onSleepBackgroundTabs,
+  sleepableTabCount = 0,
+  audibleTabs,
+  onMuteAllAudio,
 }: VerticalTabBarProps) {
   const [dragOverWsId, setDragOverWsId] = useState<string | null>(null);
   const [dragOverPinned, setDragOverPinned] = useState(false);
@@ -284,12 +307,7 @@ export function VerticalTabBar({
       );
     }
     return (
-      <span
-        className="material-symbols-outlined text-primary text-[15px] shrink-0"
-        aria-hidden="true"
-      >
-        auto_awesome
-      </span>
+      <AxiomAiIcon size={15} className="text-primary shrink-0" />
     );
   }
 
@@ -1042,7 +1060,7 @@ export function VerticalTabBar({
                               e.stopPropagation();
                               onDeleteFolder(folder.id);
                             }}
-                            className="w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-red-400 hover:bg-surface-container-high transition-colors"
+                            className="w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-red-600 dark:hover:text-red-400 hover:bg-surface-container-high transition-colors"
                           >
                             <span
                               className="material-symbols-outlined text-[13px]"
@@ -1158,9 +1176,118 @@ export function VerticalTabBar({
         </div>
       </div>
 
+      {/* Now Playing Audio Center */}
+      {audibleTabs && audibleTabs.length > 0 && (
+        <div className="px-2 pb-1.5">
+          <NowPlayingChip
+            audibleTabs={audibleTabs}
+            activeTabId={activeTabId}
+            onSelectTab={onSelectTab}
+            onToggleMute={(id) => onToggleMuteTab?.(id)}
+            onMuteAll={() => onMuteAllAudio?.()}
+            compact={collapsed}
+          />
+        </div>
+      )}
+
+      {/* Utility Rail */}
+      <div
+        role="toolbar"
+        aria-label="Browser utilities"
+        className={
+          collapsed
+            ? "border-t border-outline-subtle/70 px-2 py-1.5 flex flex-col items-center gap-1"
+            : "border-t border-outline-subtle/70 px-2 py-1.5 flex items-center justify-between gap-1"
+        }
+      >
+        <button
+          type="button"
+          onClick={onOpenBookmarks}
+          disabled={!onOpenBookmarks}
+          title="Bookmarks"
+          aria-label="Bookmarks"
+          className={`nav-btn-bookmark tactile-press ${
+            collapsed ? "w-full h-8" : "flex-1 h-8"
+          } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
+        >
+          <BookmarkRibbonIcon bookmarked={false} size={15} />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenHistory}
+          disabled={!onOpenHistory}
+          title="History"
+          aria-label="History"
+          className={`nav-btn-history tactile-press ${
+            collapsed ? "w-full h-8" : "flex-1 h-8"
+          } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
+        >
+          <HistoryClockIcon size={16} />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenDownloads}
+          disabled={!onOpenDownloads}
+          title={
+            activeDownloadCount > 0
+              ? `Downloads (${activeDownloadCount} active)`
+              : "Downloads"
+          }
+          aria-label={
+            activeDownloadCount > 0
+              ? `Downloads (${activeDownloadCount} active)`
+              : "Downloads"
+          }
+          className={`nav-btn-downloads tactile-press relative ${
+            collapsed ? "w-full h-8" : "flex-1 h-8"
+          } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
+        >
+          <DownloadsCircleIcon active={activeDownloadCount > 0} size={16} />
+          {activeDownloadCount > 0 && (
+            <span
+              className="absolute top-1 right-1.5 w-1.5 h-1.5 rounded-full bg-primary ring-2 ring-surface-container-low"
+              aria-hidden="true"
+            />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onSleepBackgroundTabs}
+          disabled={sleepableTabCount <= 0 || !onSleepBackgroundTabs}
+          title={
+            sleepableTabCount > 0
+              ? `Sleep ${sleepableTabCount} background ${sleepableTabCount === 1 ? "tab" : "tabs"}`
+              : "No background tabs to sleep"
+          }
+          aria-label={
+            sleepableTabCount > 0
+              ? `Sleep ${sleepableTabCount} background ${sleepableTabCount === 1 ? "tab" : "tabs"}`
+              : "Sleep background tabs"
+          }
+          className={`tactile-press relative ${
+            collapsed ? "w-full h-8" : "flex-1 h-8"
+          } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
+        >
+          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+            bedtime
+          </span>
+          {sleepableTabCount > 0 && (
+            <span
+              className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-surface-container-high border border-outline-subtle/70 text-[9px] font-label font-medium text-on-surface leading-none inline-flex items-center justify-center tabular-nums"
+              aria-hidden="true"
+            >
+              {sleepableTabCount}
+            </span>
+          )}
+        </button>
+      </div>
+
       {/* Bottom Workspace Dock */}
       {collapsed ? (
-        <div className="border-t border-outline-subtle/70 px-2 py-2 flex flex-col items-center gap-1">
+        <div className="border-t border-outline-subtle/70 px-2 py-2 flex flex-col items-center gap-1 overflow-y-auto scrollbar-none">
           {workspaces.map((ws) => {
             const isActive = ws.id === activeWorkspace.id;
             const isDragOver = !isActive && dragOverWsId === ws.id;
@@ -1223,57 +1350,59 @@ export function VerticalTabBar({
         </div>
       ) : (
         <div className="border-t border-outline-subtle/70 px-2 py-2 flex items-center gap-1">
-          {workspaces.map((ws) => {
-            const isActive = ws.id === activeWorkspace.id;
-            const isDragOver = !isActive && dragOverWsId === ws.id;
-            return (
-              <button
-                key={ws.id}
-                type="button"
-                onClick={() => onSelectWorkspace(ws.id)}
-                onDragOver={(e) => {
-                  if (isActive || !onDropTabToWorkspace) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                  if (dragOverWsId !== ws.id) setDragOverWsId(ws.id);
-                }}
-                onDragLeave={() => {
-                  if (dragOverWsId === ws.id) setDragOverWsId(null);
-                }}
-                onDrop={(e) => {
-                  if (isActive || !onDropTabToWorkspace) return;
-                  e.preventDefault();
-                  const sourceId = getDroppedTabId(e);
-                  if (sourceId) onDropTabToWorkspace(sourceId, ws.id);
-                  clearDragHighlights();
-                }}
-                title={ws.name}
-                aria-label={`Switch to ${ws.name} workspace`}
-                aria-pressed={isActive}
-                className={`tactile-press flex-1 min-w-0 py-1.5 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-all ${
-                  isActive
-                    ? "text-on-surface"
-                    : isDragOver
-                      ? "scale-105 bg-surface-container text-on-surface"
-                      : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
-                }`}
-                style={
-                  isActive
-                    ? { color: ws.color, backgroundColor: `${ws.color}18` }
-                    : isDragOver
-                      ? { boxShadow: `0 0 0 2px ${ws.color}`, color: ws.color }
-                      : undefined
-                }
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  {ws.icon}
-                </span>
-                <span className="text-[10px] font-label truncate max-w-full leading-tight">
-                  {ws.name}
-                </span>
-              </button>
-            );
-          })}
+          <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto scrollbar-none">
+            {workspaces.map((ws) => {
+              const isActive = ws.id === activeWorkspace.id;
+              const isDragOver = !isActive && dragOverWsId === ws.id;
+              return (
+                <button
+                  key={ws.id}
+                  type="button"
+                  onClick={() => onSelectWorkspace(ws.id)}
+                  onDragOver={(e) => {
+                    if (isActive || !onDropTabToWorkspace) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (dragOverWsId !== ws.id) setDragOverWsId(ws.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverWsId === ws.id) setDragOverWsId(null);
+                  }}
+                  onDrop={(e) => {
+                    if (isActive || !onDropTabToWorkspace) return;
+                    e.preventDefault();
+                    const sourceId = getDroppedTabId(e);
+                    if (sourceId) onDropTabToWorkspace(sourceId, ws.id);
+                    clearDragHighlights();
+                  }}
+                  title={ws.name}
+                  aria-label={`Switch to ${ws.name} workspace`}
+                  aria-pressed={isActive}
+                  className={`tactile-press flex-1 shrink-0 min-w-[44px] py-1.5 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-all ${
+                    isActive
+                      ? "text-on-surface"
+                      : isDragOver
+                        ? "scale-105 bg-surface-container text-on-surface"
+                        : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                  }`}
+                  style={
+                    isActive
+                      ? { color: ws.color, backgroundColor: `${ws.color}18` }
+                      : isDragOver
+                        ? { boxShadow: `0 0 0 2px ${ws.color}`, color: ws.color }
+                        : undefined
+                  }
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    {ws.icon}
+                  </span>
+                  <span className="text-[10px] font-label truncate max-w-full leading-tight">
+                    {ws.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             onClick={onCreateWorkspace}
@@ -1315,9 +1444,7 @@ export function VerticalTabBar({
                   iconClassName="text-[14px]"
                 />
               ) : (
-                <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
-                  auto_awesome
-                </span>
+                <AxiomAiIcon size={14} className="text-primary shrink-0" />
               )}
             </span>
             <span className="min-w-0 flex-1 flex flex-col gap-0.5">
@@ -1392,14 +1519,14 @@ export function VerticalTabBar({
                 }}
                 className={`aether-menu-item mx-1 px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left font-label text-label-sm transition-colors disabled:opacity-40 disabled:pointer-events-none ${
                   item.destructive
-                    ? "!text-red-400 hover:!text-red-400"
+                    ? "!text-red-600 dark:!text-red-400 hover:!text-red-600 dark:hover:!text-red-400"
                     : "text-on-surface"
                 } ${index === highlighted ? "aether-menu-item-highlighted" : ""}`}
               >
                 {item.icon && (
                   <span
                     className={`menu-item-icon material-symbols-outlined text-[15px] shrink-0 ${
-                      item.destructive ? "text-red-400" : "text-on-surface-variant"
+                      item.destructive ? "text-red-600 dark:text-red-400" : "text-on-surface-variant"
                     }`}
                     aria-hidden="true"
                   >

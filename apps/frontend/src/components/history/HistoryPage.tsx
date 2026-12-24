@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { HistoryEntry } from "../../hooks/useHistory";
 import { SiteFavicon } from "../common/SiteFavicon";
+import { ClearSweepIcon, HistoryClockIcon } from "../common/ToolbarIcons";
 
 interface HistoryPageProps {
   entries: HistoryEntry[];
@@ -48,8 +49,13 @@ function entryRange(timestamp: number): "today" | "yesterday" | "week" | "older"
     now.getMonth(),
     now.getDate(),
   ).getTime();
+  const startOfEntry = new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+  ).getTime();
   const dayMs = 86_400_000;
-  const dayDiff = Math.floor((startOfToday - date.getTime()) / dayMs);
+  const dayDiff = Math.round((startOfToday - startOfEntry) / dayMs);
   if (dayDiff <= 0) return "today";
   if (dayDiff === 1) return "yesterday";
   if (dayDiff <= 6) return "week";
@@ -67,6 +73,21 @@ export function HistoryPage({
   const [range, setRange] = useState<HistoryRange>("all");
   const [showClearModal, setShowClearModal] = useState(false);
   const [clearRange, setClearRange] = useState<ClearRange>("all");
+
+  useEffect(() => {
+    if (!showClearModal) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setShowClearModal(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [showClearModal]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -131,17 +152,20 @@ export function HistoryPage({
 
   function idsInClearRange(selected: ClearRange): string[] {
     if (selected === "all") return entries.map((entry) => entry.id);
-    const allowed = new Set<"today" | "yesterday" | "week">(
-      selected === "today"
-        ? ["today"]
-        : selected === "yesterday"
-          ? ["today", "yesterday"]
-          : ["today", "yesterday", "week"],
-    );
+    if (selected === "today") {
+      return entries
+        .filter((entry) => entryRange(entry.visitedAt) === "today")
+        .map((entry) => entry.id);
+    }
+    if (selected === "yesterday") {
+      return entries
+        .filter((entry) => entryRange(entry.visitedAt) === "yesterday")
+        .map((entry) => entry.id);
+    }
     return entries
       .filter((entry) => {
         const r = entryRange(entry.visitedAt);
-        return r !== "older" && allowed.has(r);
+        return r === "today" || r === "yesterday" || r === "week";
       })
       .map((entry) => entry.id);
   }
@@ -170,7 +194,7 @@ export function HistoryPage({
   } selected`;
 
   return (
-    <>
+    <div className="flex-1 w-full flex flex-col min-h-0 bg-surface">
       <div className="flex-1 flex min-h-0 bg-surface canvas-ambient">
         <aside
           aria-label="History time filters"
@@ -192,14 +216,21 @@ export function HistoryPage({
                   }`}
                 >
                   <span className="flex items-center gap-gutter-md min-w-0">
-                    <span
-                      className={`material-symbols-outlined icon-md shrink-0 ${
-                        isActive ? "text-primary" : ""
-                      }`}
-                      aria-hidden="true"
-                    >
-                      {tab.icon}
-                    </span>
+                    {tab.value === "all" ? (
+                      <HistoryClockIcon
+                        size={17}
+                        className={`shrink-0 ${isActive ? "text-primary" : ""}`}
+                      />
+                    ) : (
+                      <span
+                        className={`material-symbols-outlined icon-md shrink-0 ${
+                          isActive ? "text-primary" : ""
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {tab.icon}
+                      </span>
+                    )}
                     <span className="font-label text-label-md truncate">
                       {tab.label}
                     </span>
@@ -254,12 +285,7 @@ export function HistoryPage({
                   disabled={entries.length === 0}
                   className="px-gutter-md py-1.5 rounded-md bg-surface-container-low border border-outline-subtle hover:bg-surface-container hover:text-on-surface text-on-surface-variant inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:pointer-events-none"
                 >
-                  <span
-                    className="material-symbols-outlined icon-sm text-primary-70"
-                    aria-hidden="true"
-                  >
-                    delete_sweep
-                  </span>
+                  <ClearSweepIcon size={16} className="text-primary shrink-0" />
                   <span className="font-label text-label-sm">
                     Clear Browsing Data
                   </span>
@@ -269,7 +295,7 @@ export function HistoryPage({
 
             {selectedIds.length > 0 && (
               <div className="flex items-center justify-between gap-gutter-md px-gutter-md py-gutter-sm rounded-md bg-accent-purple-soft/50 border border-primary/30">
-                <span className="font-label text-label-sm text-primary-90 tabular-nums">
+                <span className="font-label text-label-sm text-primary tabular-nums">
                   {selectionLabel}
                 </span>
                 <div className="flex items-center gap-gutter-sm">
@@ -385,23 +411,25 @@ export function HistoryPage({
                     {hasFilters ? "No matching pages found" : "No browsing history"}
                   </h2>
                   <p className="font-body text-body-sm text-on-surface-variant text-pretty">
-                    Pages you visit in Browser will appear here grouped by date,
+                    Pages you visit in Axiom will appear here grouped by date,
                     or adjust your search and time filter.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="relative z-10 mt-gutter-xs px-gutter-lg py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <span
-                    className="material-symbols-outlined icon-sm text-primary-70"
-                    aria-hidden="true"
+                {(entries.length > 0 || hasFilters) && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="relative z-10 mt-gutter-xs px-gutter-lg py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
-                    restart_alt
-                  </span>
-                  <span className="font-label text-label-md">Show All History</span>
-                </button>
+                    <span
+                      className="material-symbols-outlined icon-sm text-primary"
+                      aria-hidden="true"
+                    >
+                      restart_alt
+                    </span>
+                    <span className="font-label text-label-md">Show All History</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -409,22 +437,25 @@ export function HistoryPage({
       </div>
 
       {showClearModal && (
-        <div className="fixed inset-0 z-50 bg-surface/75 backdrop-blur-sm flex items-center justify-center p-gutter-lg">
+        <div
+          className="fixed inset-0 z-50 bg-surface/75 backdrop-blur-sm flex items-center justify-center p-gutter-lg"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setShowClearModal(false);
+            }
+          }}
+        >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="confirm-modal-title"
+            onMouseDown={(event) => event.stopPropagation()}
             className="modal-panel rounded-lg p-gutter-xl flex flex-col gap-gutter-lg"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-gutter-sm">
-                <span className="w-8 h-8 rounded-md bg-accent-purple-soft border border-primary/30 flex items-center justify-center text-primary-80">
-                  <span
-                    className="material-symbols-outlined icon-md"
-                    aria-hidden="true"
-                  >
-                    delete_sweep
-                  </span>
+                <span className="w-8 h-8 rounded-md bg-accent-purple-soft border border-primary/30 flex items-center justify-center text-primary">
+                  <ClearSweepIcon size={18} />
                 </span>
                 <h2
                   id="confirm-modal-title"
@@ -467,7 +498,7 @@ export function HistoryPage({
                 className="w-full px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle font-body text-body-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus focus:outline-none"
               >
                 <option value="today">Today</option>
-                <option value="yesterday">Today &amp; Yesterday</option>
+                <option value="yesterday">Yesterday</option>
                 <option value="week">Last 7 Days</option>
                 <option value="all">All Time</option>
               </select>
@@ -493,7 +524,7 @@ export function HistoryPage({
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 

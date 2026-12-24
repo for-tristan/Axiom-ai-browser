@@ -7,6 +7,8 @@ const ALLOWED_ON_CHANNELS = new Set([
   'webview-audio-state',
   'webview-open-url',
   'download-update',
+  'window-maximized-changed',
+  'webview-crashed',
 ]);
 
 const ALLOWED_SEND_CHANNELS = new Set([
@@ -45,12 +47,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // ── DevTools ───────────────────────────────────────────────────────
-  toggleDevTools: () => ipcRenderer.send('toggle-devtools'),
+  toggleDevTools: (target) => ipcRenderer.send('toggle-devtools', target),
 
   // ── Webview actions & thumbnails ───────────────────────────────────
   inspectWebviewElement: (webContentsId, x, y) => ipcRenderer.send('webview:inspect', { webContentsId, x, y }),
   copyWebviewImageAt: (webContentsId, x, y) => ipcRenderer.send('webview:copy-image', { webContentsId, x, y }),
   saveWebviewImage: (webContentsId, url) => ipcRenderer.send('webview:save-image', { webContentsId, url }),
+  setWebviewAudioMuted: (webContentsId, muted) => ipcRenderer.send('webview:set-audio-muted', { webContentsId, muted }),
   captureWebviewThumbnail: (webContentsId) => ipcRenderer.invoke('webview:capture-thumbnail', webContentsId),
 
   // ── Address bar autocomplete ───────────────────────────────────────
@@ -82,8 +85,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
 // works even when focus is inside a webview. This runs in the renderer
 // process (the preload script), so it can intercept keys before the page.
 window.addEventListener('keydown', (e) => {
-  // F12 or Ctrl+Shift+I
-  if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'i'))) {
+  const ctrlOrCmd = e.ctrlKey || e.metaKey;
+  const key = (e.key || '').toLowerCase();
+  // Ctrl/Cmd+Alt+Shift+I → Host shell DevTools
+  if (ctrlOrCmd && e.altKey && e.shiftKey && key === 'i') {
+    e.preventDefault();
+    e.stopPropagation();
+    ipcRenderer.send('toggle-devtools', 'host');
+    return;
+  }
+  // F12 or Ctrl/Cmd+Shift+I → Active guest webview DevTools (fallback to host)
+  if (e.key === 'F12' || (ctrlOrCmd && !e.altKey && e.shiftKey && key === 'i')) {
     e.preventDefault();
     e.stopPropagation();
     ipcRenderer.send('toggle-devtools');

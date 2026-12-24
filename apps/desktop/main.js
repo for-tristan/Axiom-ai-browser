@@ -2,9 +2,72 @@ const { app, BrowserWindow, Menu, ipcMain, session, shell, dialog, net, nativeTh
 const path = require('path')
 
 const DEV_URL = 'http://localhost:5173'
+const DIST_INDEX = path.join(__dirname, '..', 'frontend', 'dist', 'index.html')
+const USE_DIST = app.isPackaged || process.env.AXIOM_USE_DIST === '1'
 
-/** @type {BrowserWindow | null} */
-let mainWindow = null
+/** @type {Set<BrowserWindow>} */
+const openWindows = new Set()
+/** @type {WeakMap<BrowserWindow, string>} */
+const windowPartitions = new WeakMap()
+/** @type {Map<string, number>} */
+const incognitoPartitionCounts = new Map()
+let nextIncognitoId = 1
+
+const WINDOW_STATE_DEFAULTS = { width: 1280, height: 800, isMaximized: false }
+let windowStateSaveTimer = null
+
+function getWindowStateFile() {
+  return path.join(app.getPath('userData'), 'window-state.json')
+}
+
+function loadWindowState() {
+  try {
+    const fs = require('fs')
+    const raw = fs.readFileSync(getWindowStateFile(), 'utf8')
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return { ...WINDOW_STATE_DEFAULTS }
+    const width = Number.isFinite(parsed.width) && parsed.width >= 900 ? Math.round(parsed.width) : 1280
+    const height = Number.isFinite(parsed.height) && parsed.height >= 600 ? Math.round(parsed.height) : 800
+    const state = { width, height, isMaximized: Boolean(parsed.isMaximized) }
+    if (Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
+      state.x = Math.round(parsed.x)
+      state.y = Math.round(parsed.y)
+    }
+    return state
+  } catch {
+    return { ...WINDOW_STATE_DEFAULTS }
+  }
+}
+
+function saveWindowStateNow(win) {
+  if (!win || win.isDestroyed() || isIncognitoWindow(win)) return
+  try {
+    const fs = require('fs')
+    const isMaximized = win.isMaximized()
+    const bounds = isMaximized || win.isMinimized() ? win.getNormalBounds() : win.getBounds()
+    const payload = {
+      x: Math.round(bounds.x),
+      y: Math.round(bounds.y),
+      width: Math.max(900, Math.round(bounds.width)),
+      height: Math.max(600, Math.round(bounds.height)),
+      isMaximized,
+    }
+    fs.writeFileSync(getWindowStateFile(), JSON.stringify(payload), 'utf8')
+  } catch { /* ignore persistence errors */ }
+}
+
+function scheduleSaveWindowState(win) {
+  if (!win || win.isDestroyed() || isIncognitoWindow(win)) return
+  if (windowStateSaveTimer) clearTimeout(windowStateSaveTimer)
+  windowStateSaveTimer = setTimeout(() => {
+    windowStateSaveTimer = null
+    saveWindowStateNow(win)
+  }, 300)
+}
+
+function isIncognitoWindow(win) {
+  return Boolean(win && windowPartitions.has(win))
+}
 
 // ── Application menu ────────────────────────────────────────────────────
 // A minimal menu keeps the app usable on macOS (where apps always have a
@@ -54,23 +117,22 @@ function installMenu() {
         { type: 'separator' },
         {
           label: 'Actual Size',
-          accelerator: 'CommandOrControl+0',
+          // Accelerator handled in renderer (useKeyboardShortcuts + webview-preload forwarding)
+          // to prevent double-firing when focus is in the host renderer.
           click: () => getTargetWindow()?.webContents.send('webview-zoom', 'reset'),
         },
         {
           label: 'Zoom In',
-          accelerator: 'CommandOrControl+=',
           click: () => getTargetWindow()?.webContents.send('webview-zoom', 'in'),
         },
         {
           label: 'Zoom Out',
-          accelerator: 'CommandOrControl+-',
           click: () => getTargetWindow()?.webContents.send('webview-zoom', 'out'),
         },
         { type: 'separator' },
         {
           label: 'Command Palette',
-          accelerator: 'CommandOrControl+Shift+P',
+          // Accelerator handled in renderer (Ctrl+K / Ctrl+Shift+P) to avoid double-toggling.
           click: () => getTargetWindow()?.webContents.send('toggle-command-palette'),
         },
         { type: 'separator' },
@@ -95,9 +157,14 @@ function createWindow({ incognito = false } = {}) {
   // colors once loaded.
   const systemDark = nativeTheme.shouldUseDarkColors
   const initialBg = systemDark ? '#15171a' : '#edeff3'
+  const isFirstNonIncognito = !incognito && Array.from(openWindows).every((w) => isIncognitoWindow(w))
+  const savedState = isFirstNonIncognito ? loadWindowState() : WINDOW_STATE_DEFAULTS
+  const incognitoPartition = incognito ? `temp:incognito-${nextIncognitoId++}` : null
+
   const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    width: savedState.width,
+    height: savedState.height,
+    ...(savedState.x !== undefined && savedState.y !== undefined ? { x: savedState.x, y: savedState.y } : {}),
     minWidth: 900,
     minHeight: 600,
     show: false,
@@ -117,15 +184,79 @@ function createWindow({ incognito = false } = {}) {
       webviewTag: true,
       preload: path.join(__dirname, 'preload.js'),
       devTools: true,
-      // An incognito window uses a throwaway in-memory session (temp: prefix)
-      // so cookies/cache/storage are dropped when the window closes.
-      ...(incognito ? { partition: 'temp:incognito' } : {}),
+      // Each incognito window gets a unique throwaway in-memory session
+      // (temp:incognito-<id>) so cookies/cache/storage are isolated and dropped
+      // when the last window using it closes.
+      ...(incognitoPartition ? { partition: incognitoPartition } : {}),
     },
   })
 
-  win.once('ready-to-show', () => win.show())
+  openWindows.add(win)
+  if (incognitoPartition) {
+    windowPartitions.set(win, incognitoPartition)
+    incognitoPartitionCounts.set(incognitoPartition, (incognitoPartitionCounts.get(incognitoPartition) || 0) + 1)
+  }
+
+  win.once('ready-to-show', () => {
+    if (isFirstNonIncognito && savedState.isMaximized) win.maximize()
+    win.show()
+  })
+
+  win.on('maximize', () => {
+    sendToWindow(win, 'window-maximized-changed', true)
+    scheduleSaveWindowState(win)
+  })
+  win.on('unmaximize', () => {
+    sendToWindow(win, 'window-maximized-changed', false)
+    scheduleSaveWindowState(win)
+  })
+  win.on('resize', () => scheduleSaveWindowState(win))
+  win.on('move', () => scheduleSaveWindowState(win))
+  win.on('close', () => {
+    if (windowStateSaveTimer) {
+      clearTimeout(windowStateSaveTimer)
+      windowStateSaveTimer = null
+    }
+    saveWindowStateNow(win)
+  })
+
   win.on('closed', () => {
-    if (mainWindow === win) mainWindow = null
+    openWindows.delete(win)
+    if (incognitoPartition) {
+      const remaining = (incognitoPartitionCounts.get(incognitoPartition) || 1) - 1
+      if (remaining <= 0) {
+        incognitoPartitionCounts.delete(incognitoPartition)
+        try {
+          const incSess = session.fromPartition(incognitoPartition)
+          trackedSessions.delete(incSess)
+          incSess.clearCache().catch(() => {})
+          incSess.clearStorageData().catch(() => {})
+        } catch { /* ignore cleanup errors */ }
+      } else {
+        incognitoPartitionCounts.set(incognitoPartition, remaining)
+      }
+    }
+  })
+
+  // Guard the privileged React host shell from accidental navigation (e.g.
+  // drag-dropping non-PDF files like .html or .png onto the window).
+  win.webContents.on('will-navigate', (event, targetUrl) => {
+    try {
+      if (USE_DIST) {
+        if (!targetUrl.startsWith('file://')) event.preventDefault()
+      } else if (new URL(targetUrl).origin !== new URL(DEV_URL).origin) {
+        event.preventDefault()
+      }
+    } catch {
+      event.preventDefault()
+    }
+  })
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?:|mailto:|tel:)/i.test(url)) {
+      shell.openExternal(url).catch(() => {})
+    }
+    return { action: 'deny' }
   })
 
   win.webContents.on('will-attach-webview', (_event, webPreferences) => {
@@ -133,15 +264,18 @@ function createWindow({ incognito = false } = {}) {
     webPreferences.contextIsolation = true
     webPreferences.sandbox = true
     webPreferences.preload = path.join(__dirname, 'webview-preload.js')
-    if (incognito) webPreferences.partition = 'temp:incognito'
+    if (incognitoPartition) webPreferences.partition = incognitoPartition
   })
 
-  // Show the window if the Vite dev server isn't up yet, so users see the
-  // retry screen instead of a blank white frame.
-  win.webContents.on('did-fail-load', (_e, _code, description, url, isMainFrame) => {
-    if (!isMainFrame || !url.startsWith(DEV_URL)) return
-    console.error('Failed to load', url, description)
-    const errorHtml = `
+  if (USE_DIST) {
+    win.loadFile(DIST_INDEX, incognito ? { query: { incognito: '1' } } : undefined)
+  } else {
+    // Show the window if the Vite dev server isn't up yet, so users see the
+    // retry screen instead of a blank white frame.
+    win.webContents.on('did-fail-load', (_e, _code, description, url, isMainFrame) => {
+      if (!isMainFrame || !url.startsWith(DEV_URL)) return
+      console.error('Failed to load', url, description)
+      const errorHtml = `
       <body style="margin:0;background:#dce4f7;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#4a5568;text-align:center;padding:24px;">
         <div style="background:#fff;border-radius:16px;padding:40px;box-shadow:0 10px 40px rgba(0,0,0,.08);max-width:420px;">
           <div style="font-size:42px;margin-bottom:8px;">🔌</div>
@@ -152,22 +286,26 @@ function createWindow({ incognito = false } = {}) {
         </div>
       </body>
     `
-    win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(errorHtml)}`)
-  })
+      win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(errorHtml)}`)
+    })
 
-  win.loadURL(incognito ? `${DEV_URL}?incognito=1` : DEV_URL)
-  mainWindow = win
+    win.loadURL(incognito ? `${DEV_URL}?incognito=1` : DEV_URL)
+  }
   return win
 }
 
 // ── IPC handlers (registered once, not per-window) ─────────────────────
 // Registering inside createWindow() leaks a new handler on every window
 // creation and breaks multi-window use. These act on the focused window
-// (or mainWindow as fallback), which is the correct behavior for a
-// single-window browser app.
+// (or first live open window as fallback).
 
 function getTargetWindow() {
-  return BrowserWindow.getFocusedWindow() || mainWindow
+  const focused = BrowserWindow.getFocusedWindow()
+  if (focused && !focused.isDestroyed() && openWindows.has(focused)) return focused
+  for (const w of openWindows) {
+    if (!w.isDestroyed()) return w
+  }
+  return null
 }
 
 function getSenderWindow(event) {
@@ -225,15 +363,150 @@ ipcMain.handle('workspace:clear-session', async (_e, workspaceId) => {
 })
 
 // Settings → Privacy: toggle the Do Not Track header (+ Sec-GPC) on every
-// outgoing request for the default session and all tracked sessions. Removing
-// the handler restores the browser default (no DNT header).
+// outgoing request for the default session and all tracked sessions. A single
+// handler is registered per session and reads the mutable `dntEnabled` flag so
+// toggling off never clears unrelated `onBeforeSendHeaders` listeners.
 let dntEnabled = false
 const trackedSessions = new Set()
+const dntAttachedSessions = new WeakSet()
 const downloadAttachedSessions = new WeakSet()
+const permissionAttachedSessions = new WeakSet()
+const permissionCache = new WeakMap()
 const allowedPdfPaths = new Set()
+const incognitoAllowedPdfPaths = new Set()
 const tempPdfDirs = new Set()
 const MAX_ALLOWED_PDFS = 200
 const MAX_DROPPED_PDF_BYTES = 150 * 1024 * 1024
+
+const SILENT_DENY_PERMISSIONS = new Set([
+  'geolocation',
+  'notifications',
+])
+
+const PROMPT_PERMISSIONS = new Set([
+  'media',
+  'midi',
+  'midiSysex',
+  'usb',
+  'hid',
+  'serial',
+  'clipboard-read',
+  'pointerLock',
+])
+
+const savedPermissions = new Map()
+const pendingPermissionPrompts = new Map()
+
+function getPermissionsFile() {
+  return path.join(app.getPath('userData'), 'permissions.json')
+}
+
+function loadSavedPermissions() {
+  try {
+    const fs = require('fs')
+    const raw = fs.readFileSync(getPermissionsFile(), 'utf8')
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object') {
+      for (const [key, value] of Object.entries(parsed)) {
+        if (typeof value === 'boolean') savedPermissions.set(key, value)
+      }
+    }
+  } catch { /* file may not exist yet */ }
+}
+
+function savePermissions() {
+  try {
+    const fs = require('fs')
+    fs.writeFileSync(getPermissionsFile(), JSON.stringify(Object.fromEntries(savedPermissions)), 'utf8')
+  } catch { /* ignore persistence errors */ }
+}
+
+function attachPermissionsToSession(sess) {
+  if (!sess || permissionAttachedSessions.has(sess)) return
+  permissionAttachedSessions.add(sess)
+  const isPersistent = typeof sess.isPersistent === 'function' ? sess.isPersistent() : true
+  const cache = new Map()
+  permissionCache.set(sess, cache)
+
+  sess.setPermissionRequestHandler((wc, permission, callback, details) => {
+    if (SILENT_DENY_PERMISSIONS.has(permission)) {
+      callback(false)
+      return
+    }
+    if (!PROMPT_PERMISSIONS.has(permission)) {
+      callback(true)
+      return
+    }
+    const rawUrl = (details && details.requestingUrl) || (wc && !wc.isDestroyed() ? wc.getURL() : '')
+    let origin = ''
+    try {
+      const parsed = new URL(rawUrl)
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        origin = parsed.origin
+      }
+    } catch { /* invalid URL */ }
+    if (!origin) {
+      callback(false)
+      return
+    }
+    const cacheKey = `${origin}|${permission}`
+    if (cache.has(cacheKey)) {
+      callback(cache.get(cacheKey))
+      return
+    }
+    if (isPersistent && savedPermissions.has(cacheKey)) {
+      const remembered = savedPermissions.get(cacheKey)
+      cache.set(cacheKey, remembered)
+      callback(remembered)
+      return
+    }
+
+    const pendingKey = `${isPersistent ? 'persistent' : 'incognito'}|${cacheKey}`
+    if (pendingPermissionPrompts.has(pendingKey)) {
+      pendingPermissionPrompts.get(pendingKey).push(callback)
+      return
+    }
+    const callbacks = [callback]
+    pendingPermissionPrompts.set(pendingKey, callbacks)
+
+    const resolveAll = (allowed) => {
+      pendingPermissionPrompts.delete(pendingKey)
+      for (const cb of callbacks) {
+        try { cb(allowed) } catch { /* ignore */ }
+      }
+    }
+
+    const hostWin = (wc && !wc.isDestroyed() && BrowserWindow.fromWebContents(wc.hostWebContents || wc)) || getTargetWindow()
+    const options = {
+      type: 'question',
+      buttons: ['Block', 'Allow'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      title: 'Permission Request',
+      message: `${origin} wants to access "${permission}"`,
+      detail: isPersistent
+        ? 'Your choice will be remembered.'
+        : 'Your choice will be remembered for this private session.',
+    }
+    const promptPromise = hostWin && !hostWin.isDestroyed()
+      ? dialog.showMessageBox(hostWin, options)
+      : dialog.showMessageBox(options)
+    promptPromise
+      .then((result) => {
+        const allowed = result.response === 1
+        cache.set(cacheKey, allowed)
+        if (isPersistent) {
+          savedPermissions.set(cacheKey, allowed)
+          savePermissions()
+        }
+        resolveAll(allowed)
+      })
+      .catch(() => {
+        resolveAll(false)
+      })
+  })
+}
 
 function getAllowedPdfsFile() {
   return path.join(app.getPath('userData'), 'allowed-pdfs.json')
@@ -260,8 +533,12 @@ function saveAllowedPdfPaths() {
   } catch { /* ignore persistence errors */ }
 }
 
-function allowPdfPath(filePath) {
+function allowPdfPath(filePath, { persist = true } = {}) {
   const resolved = path.resolve(filePath)
+  if (!persist) {
+    incognitoAllowedPdfPaths.add(resolved)
+    return
+  }
   allowedPdfPaths.delete(resolved)
   allowedPdfPaths.add(resolved)
   while (allowedPdfPaths.size > MAX_ALLOWED_PDFS) {
@@ -271,26 +548,21 @@ function allowPdfPath(filePath) {
   saveAllowedPdfPaths()
 }
 
-function applyDntToSession(sess, enabled) {
-  if (enabled) {
-    sess.webRequest.onBeforeSendHeaders((details, cb) => {
-      const headers = { ...(details.requestHeaders || {}), DNT: '1', 'Sec-GPC': '1' }
-      cb({ requestHeaders: headers })
-    })
-  } else {
-    sess.webRequest.onBeforeSendHeaders(null)
-  }
+function attachDntToSession(sess) {
+  if (!sess || dntAttachedSessions.has(sess)) return
+  dntAttachedSessions.add(sess)
+  sess.webRequest.onBeforeSendHeaders((details, cb) => {
+    if (!dntEnabled) {
+      cb({ requestHeaders: details.requestHeaders })
+      return
+    }
+    const headers = { ...(details.requestHeaders || {}), DNT: '1', 'Sec-GPC': '1' }
+    cb({ requestHeaders: headers })
+  })
 }
+
 ipcMain.on('set-dnt', (_e, enabled) => {
   dntEnabled = Boolean(enabled)
-  try {
-    applyDntToSession(session.defaultSession, dntEnabled)
-    for (const sess of trackedSessions) {
-      applyDntToSession(sess, dntEnabled)
-    }
-  } catch (err) {
-    console.warn('set-dnt failed:', err)
-  }
 })
 
 // Settings → Downloads: toggle the save dialog. When off, downloads save
@@ -304,15 +576,51 @@ ipcMain.handle('open-downloads-folder', () => {
   shell.openPath(app.getPath('downloads'))
 })
 
-// Toggle DevTools — called from the preload's keyboard listener (F12 / Ctrl+Shift+I)
-ipcMain.on('toggle-devtools', (event) => {
+// Toggle DevTools — called from the preload's keyboard listener:
+// - F12 / Ctrl(Cmd)+Shift+I inspects the active guest webview (fallback to host)
+// - Ctrl(Cmd)+Alt+Shift+I passes target === 'host' to toggle host shell DevTools
+ipcMain.on('toggle-devtools', (event, target) => {
   const w = getSenderWindow(event)
-  if (!w) return
-  if (w.webContents.isDevToolsOpened()) {
-    w.webContents.closeDevTools()
-  } else {
-    w.webContents.openDevTools({ mode: 'detach' })
+  if (!w || w.isDestroyed()) return
+  if (target === 'host') {
+    if (w.webContents.isDevToolsOpened()) w.webContents.closeDevTools()
+    else w.webContents.openDevTools({ mode: 'detach' })
+    return
   }
+  let guestWc = null
+  const focusedWc = webContents.getFocusedWebContents()
+  if (
+    focusedWc &&
+    !focusedWc.isDestroyed() &&
+    focusedWc.getType() === 'webview' &&
+    focusedWc.hostWebContents &&
+    focusedWc.hostWebContents.id === w.webContents.id
+  ) {
+    guestWc = focusedWc
+  } else if (typeof target === 'number') {
+    const candidate = webContents.fromId(target)
+    if (
+      candidate &&
+      !candidate.isDestroyed() &&
+      candidate.getType() === 'webview' &&
+      candidate.hostWebContents &&
+      candidate.hostWebContents.id === w.webContents.id
+    ) {
+      guestWc = candidate
+    }
+  } else {
+    guestWc = webContents.getAllWebContents().find(
+      (wc) =>
+        !wc.isDestroyed() &&
+        wc.getType() === 'webview' &&
+        wc.hostWebContents &&
+        wc.hostWebContents.id === w.webContents.id &&
+        wc.isDevToolsOpened()
+    ) || null
+  }
+  const devTarget = guestWc || w.webContents
+  if (devTarget.isDevToolsOpened()) devTarget.closeDevTools()
+  else devTarget.openDevTools({ mode: 'detach' })
 })
 
 // ── Webview Context Menu, Image Actions & Thumbnail Capture ─────────────
@@ -340,6 +648,23 @@ ipcMain.on('webview:save-image', (event, { webContentsId, url }) => {
     const wc = webContents.fromId(webContentsId)
     if (wc && !wc.isDestroyed() && wc.hostWebContents && wc.hostWebContents.id === event.sender.id) {
       wc.downloadURL(url)
+    }
+  } catch { /* ignore */ }
+})
+
+ipcMain.on('webview:set-audio-muted', (event, payload) => {
+  try {
+    const webContentsId = payload?.webContentsId
+    if (typeof webContentsId !== 'number') return
+    const wc = webContents.fromId(webContentsId)
+    if (
+      wc &&
+      !wc.isDestroyed() &&
+      wc.getType() === 'webview' &&
+      wc.hostWebContents &&
+      wc.hostWebContents.id === event.sender.id
+    ) {
+      wc.setAudioMuted(Boolean(payload.muted))
     }
   } catch { /* ignore */ }
 })
@@ -373,11 +698,13 @@ ipcMain.handle('webview:capture-thumbnail', async (event, webContentsId) => {
 // "Session can only be received when app is ready".
 
 let nextDownloadId = 1
-/** @type {Map<string, { item: Electron.DownloadItem, fileName: string }>} */
+/** @type {Map<string, { item: Electron.DownloadItem, fileName: string, targetWin: BrowserWindow | null, lastEmitTime: number, lastReceivedBytes: number, speedBytesPerSec: number }>} */
 const activeDownloads = new Map()
 // Settings → Downloads: when false, downloads save straight to the OS
 // Downloads folder without a save dialog. Flipped from the renderer via IPC.
 let alwaysAskDownloads = true
+
+const DOWNLOAD_THROTTLE_MS = 150
 
 function sendToWindow(win, channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
@@ -387,6 +714,52 @@ function sendToRenderer(channel, payload) {
   sendToWindow(getTargetWindow(), channel, payload)
 }
 
+function sanitizeDownloadFileName(rawName) {
+  const base = path.basename(String(rawName || 'download'))
+  const cleaned = base.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+/, '').trim()
+  return cleaned || 'download'
+}
+
+function getUniqueSavePath(dir, fileName) {
+  const fs = require('fs')
+  const ext = path.extname(fileName)
+  const stem = fileName.slice(0, fileName.length - ext.length) || 'download'
+  let candidate = path.join(dir, fileName)
+  let counter = 1
+  while (fs.existsSync(candidate) && counter < 10000) {
+    candidate = path.join(dir, `${stem} (${counter})${ext}`)
+    counter++
+  }
+  return candidate
+}
+
+function updateWindowProgressBar(win) {
+  if (!win || win.isDestroyed()) return
+  let received = 0
+  let total = 0
+  let activeCount = 0
+  let hasIndeterminate = false
+  for (const d of activeDownloads.values()) {
+    if (d.targetWin !== win || d.item.isPaused()) continue
+    activeCount++
+    const t = d.item.getTotalBytes()
+    const r = d.item.getReceivedBytes()
+    if (t > 0) {
+      total += t
+      received += Math.min(r, t)
+    } else {
+      hasIndeterminate = true
+    }
+  }
+  if (activeCount === 0) {
+    win.setProgressBar(-1)
+  } else if (total > 0 && !hasIndeterminate) {
+    win.setProgressBar(Math.min(1, Math.max(0, received / total)))
+  } else {
+    win.setProgressBar(2)
+  }
+}
+
 // Register the will-download listener on a session (idempotent via WeakSet).
 function attachDownloadsToSession(sess) {
   if (!sess || downloadAttachedSessions.has(sess)) return
@@ -394,37 +767,60 @@ function attachDownloadsToSession(sess) {
 
   // Prompt the user for a save location, then let the download proceed.
   // If the user cancels the dialog, the download is cancelled.
-  sess.on('will-download', (_event, item) => {
+  sess.on('will-download', (_event, item, wc) => {
+    let targetWin = null
+    if (wc && !wc.isDestroyed()) {
+      targetWin = BrowserWindow.fromWebContents(wc.hostWebContents || wc)
+    }
+    if (!targetWin || targetWin.isDestroyed()) targetWin = getTargetWindow()
+
+    const isIncognito = isIncognitoWindow(targetWin)
     const id = `${Date.now()}-${nextDownloadId++}`
-    const fileName = path.basename(item.getFilename())
+    const fileName = sanitizeDownloadFileName(item.getFilename())
     const totalBytes = item.getTotalBytes()
+    const downloadsDir = app.getPath('downloads')
 
-    // Default save path: OS Downloads folder / filename. The user can
-    // change it via the save dialog below.
-    const defaultPath = path.join(app.getPath('downloads'), fileName)
+    // Default save path: OS Downloads folder / sanitized filename.
+    const defaultPath = path.join(downloadsDir, fileName)
+    const emit = (payload) => {
+      const win = (targetWin && !targetWin.isDestroyed()) ? targetWin : getTargetWindow()
+      sendToWindow(win, 'download-update', payload)
+    }
 
-    // Show a save dialog so the user can pick where to put the file.
-    // If they cancel, we cancel the download entirely.
-    // "Always ask where to save" (default on) shows the save dialog; when off,
-    // the file saves straight to the OS Downloads folder without prompting.
     const beginDownload = (savePath) => {
       item.setSavePath(savePath)
-      activeDownloads.set(id, { item, fileName })
-      sendToRenderer('download-update', {
+      const now = Date.now()
+      activeDownloads.set(id, {
+        item,
+        fileName,
+        targetWin,
+        lastEmitTime: now,
+        lastReceivedBytes: 0,
+        speedBytesPerSec: 0,
+      })
+      emit({
         id, state: 'progressing', fileName, savePath,
         receivedBytes: 0, totalBytes, url: item.getURL(),
         mimeType: item.getMimeType(),
         isPaused: false,
+        speedBytesPerSec: 0,
+        etaSeconds: null,
       })
+      updateWindowProgressBar(targetWin)
     }
+
     if (alwaysAskDownloads) {
-      dialog.showSaveDialog(getTargetWindow(), {
+      const dialogOpts = {
         title: 'Save Download',
         defaultPath,
-      }).then((result) => {
+      }
+      const dialogPromise = (targetWin && !targetWin.isDestroyed())
+        ? dialog.showSaveDialog(targetWin, dialogOpts)
+        : dialog.showSaveDialog(dialogOpts)
+      dialogPromise.then((result) => {
         if (result.canceled || !result.filePath) {
           item.cancel()
-          sendToRenderer('download-update', {
+          emit({
             id, state: 'cancelled', fileName, receivedBytes: 0, totalBytes,
           })
           return
@@ -435,49 +831,84 @@ function attachDownloadsToSession(sess) {
         item.cancel()
       })
     } else {
-      beginDownload(defaultPath)
+      beginDownload(getUniqueSavePath(downloadsDir, fileName))
     }
 
-    // Progress updates — fired continuously as bytes arrive.
+    // Progress updates — throttled (~150ms) with smoothed speed + ETA.
     item.on('updated', (_e, state) => {
+      const record = activeDownloads.get(id)
+      const receivedBytes = item.getReceivedBytes()
+      const currentTotal = item.getTotalBytes()
       if (state === 'progressing') {
-        sendToRenderer('download-update', {
+        const now = Date.now()
+        if (record && now - record.lastEmitTime < DOWNLOAD_THROTTLE_MS) return
+        let speedBytesPerSec = 0
+        let etaSeconds = null
+        if (record) {
+          const elapsedSec = (now - record.lastEmitTime) / 1000
+          const deltaBytes = receivedBytes - record.lastReceivedBytes
+          if (elapsedSec > 0 && deltaBytes >= 0) {
+            const instantSpeed = deltaBytes / elapsedSec
+            record.speedBytesPerSec = record.speedBytesPerSec > 0
+              ? record.speedBytesPerSec * 0.6 + instantSpeed * 0.4
+              : instantSpeed
+          }
+          record.lastEmitTime = now
+          record.lastReceivedBytes = receivedBytes
+          speedBytesPerSec = Math.round(record.speedBytesPerSec)
+          const remaining = currentTotal > 0 ? Math.max(0, currentTotal - receivedBytes) : 0
+          etaSeconds = speedBytesPerSec > 0 && remaining > 0
+            ? Math.ceil(remaining / speedBytesPerSec)
+            : null
+        }
+        emit({
           id, state: 'progressing', fileName,
-          receivedBytes: item.getReceivedBytes(),
-          totalBytes: item.getTotalBytes(),
+          receivedBytes,
+          totalBytes: currentTotal,
           isPaused: item.isPaused(),
+          speedBytesPerSec,
+          etaSeconds,
         })
+        updateWindowProgressBar(targetWin)
       } else if (state === 'interrupted') {
-        sendToRenderer('download-update', {
+        emit({
           id, state: 'interrupted', fileName,
-          receivedBytes: item.getReceivedBytes(),
-          totalBytes: item.getTotalBytes(),
+          receivedBytes,
+          totalBytes: currentTotal,
           isPaused: item.isPaused(),
+          speedBytesPerSec: 0,
+          etaSeconds: null,
         })
+        updateWindowProgressBar(targetWin)
       }
     })
 
     // Done (completed or cancelled).
     item.once('done', (_e, state) => {
       activeDownloads.delete(id)
+      updateWindowProgressBar(targetWin)
       if (state === 'completed') {
         const savedPath = item.getSavePath()
         if (savedPath && /\.pdf$/i.test(savedPath)) {
-          allowPdfPath(savedPath)
+          allowPdfPath(savedPath, { persist: !isIncognito })
         }
-        sendToRenderer('download-update', {
+        emit({
           id, state: 'completed', fileName,
           savePath: savedPath,
           receivedBytes: item.getReceivedBytes(),
           totalBytes: item.getTotalBytes(),
           url: item.getURL(),
           mimeType: item.getMimeType(),
+          speedBytesPerSec: 0,
+          etaSeconds: 0,
         })
       } else {
-        sendToRenderer('download-update', {
+        emit({
           id, state: state === 'cancelled' ? 'cancelled' : 'interrupted',
           fileName, receivedBytes: item.getReceivedBytes(),
           totalBytes: item.getTotalBytes(),
+          speedBytesPerSec: 0,
+          etaSeconds: null,
         })
       }
     })
@@ -508,7 +939,7 @@ ipcMain.handle('pdf:read-bytes', async (_e, filePath) => {
     throw new Error('No file path provided.')
   }
   const resolved = path.resolve(filePath)
-  if (!allowedPdfPaths.has(resolved)) {
+  if (!allowedPdfPaths.has(resolved) && !incognitoAllowedPdfPaths.has(resolved)) {
     throw new Error('Access denied: PDF path is not allowlisted.')
   }
   const fs = require('fs/promises')
@@ -533,7 +964,8 @@ ipcMain.handle('pdf:save-dropped', async (_e, name, bytes) => {
   tempPdfDirs.add(dir)
   const filePath = path.join(dir, safe)
   await fs.writeFile(filePath, data)
-  allowPdfPath(filePath)
+  const senderWin = getSenderWindow(_e)
+  allowPdfPath(filePath, { persist: !isIncognitoWindow(senderWin) })
   return filePath
 })
 
@@ -543,7 +975,8 @@ ipcMain.on('downloads:pause', (_e, id) => {
   if (!d) return
   if (d.item.isPaused()) d.item.resume()
   else d.item.pause()
-  sendToRenderer('download-update', {
+  const win = (d.targetWin && !d.targetWin.isDestroyed()) ? d.targetWin : getTargetWindow()
+  sendToWindow(win, 'download-update', {
     id,
     state: 'progressing',
     fileName: d.fileName,
@@ -551,6 +984,7 @@ ipcMain.on('downloads:pause', (_e, id) => {
     totalBytes: d.item.getTotalBytes(),
     isPaused: d.item.isPaused(),
   })
+  updateWindowProgressBar(win)
 })
 ipcMain.on('downloads:cancel', (_e, id) => {
   const d = activeDownloads.get(id)
@@ -628,63 +1062,145 @@ ipcMain.on('theme-changed', (event, payload) => {
 })
 
 // ── App lifecycle ──────────────────────────────────────────────────────
-app.whenReady().then(() => {
-  app.on('session-created', (sess) => {
-    trackedSessions.add(sess)
-    attachDownloadsToSession(sess)
-    if (dntEnabled) applyDntToSession(sess, true)
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+
+if (!gotSingleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    const win = getTargetWindow()
+    if (win) {
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    } else if (app.isReady()) {
+      createWindow()
+    }
   })
 
-  app.on('web-contents-created', (_event, contents) => {
-    if (contents.getType() !== 'webview') return
-    contents.setWindowOpenHandler(({ url, disposition }) => {
-      if (/^https?:\/\//i.test(url)) {
+  app.whenReady().then(() => {
+    attachDntToSession(session.defaultSession)
+    attachPermissionsToSession(session.defaultSession)
+
+    app.on('session-created', (sess) => {
+      trackedSessions.add(sess)
+      attachDownloadsToSession(sess)
+      attachPermissionsToSession(sess)
+      attachDntToSession(sess)
+    })
+
+    app.on('web-contents-created', (_event, contents) => {
+      if (contents.getType() !== 'webview') return
+      contents.setWindowOpenHandler(({ url, disposition, features }) => {
         const hostWin = (contents.hostWebContents && BrowserWindow.fromWebContents(contents.hostWebContents)) || getTargetWindow()
+        // Route mailto:/tel: links to the OS handler safely.
+        if (/^(mailto|tel):/i.test(url)) {
+          shell.openExternal(url).catch(() => {})
+          return { action: 'deny' }
+        }
+        const isHttp = /^https?:\/\//i.test(url)
+        if (!isHttp) return { action: 'deny' }
+
+        const hasPopupSize = typeof features === 'string' && /\b(width|height)\s*=/i.test(features)
+        let isAuthOrCheckout = false
+        try {
+          const u = new URL(url)
+          const host = u.hostname.toLowerCase()
+          const pathAndSearch = (u.pathname + u.search).toLowerCase()
+          isAuthOrCheckout =
+            /^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|appleid\.apple\.com|auth0\.com|.*\.auth0\.com|.*\.okta\.com|checkout\.stripe\.com|www\.paypal\.com)$/.test(host) ||
+            /\/(oauth|oauth2|sso|signin|sign-in|login|auth|authorize|checkout)\b/.test(pathAndSearch)
+        } catch { /* ignore invalid URL */ }
+
+        if (disposition === 'new-window' || hasPopupSize || isAuthOrCheckout) {
+          const parseDim = (name, fallback, min, max) => {
+            if (typeof features !== 'string') return fallback
+            const m = features.match(new RegExp(`\\b${name}\\s*=\\s*(\\d+)`, 'i'))
+            if (!m) return fallback
+            return Math.min(max, Math.max(min, Number(m[1])))
+          }
+          return {
+            action: 'allow',
+            overrideBrowserWindowOptions: {
+              parent: hostWin && !hostWin.isDestroyed() ? hostWin : undefined,
+              width: parseDim('width', 520, 320, 1280),
+              height: parseDim('height', 680, 400, 960),
+              minWidth: 320,
+              minHeight: 400,
+              autoHideMenuBar: true,
+              webPreferences: {
+                nodeIntegration: false,
+                contextIsolation: true,
+                sandbox: true,
+                preload: undefined,
+                session: contents.session,
+              },
+            },
+          }
+        }
+
         sendToWindow(hostWin, 'webview-open-url', {
           url,
           background: disposition === 'background-tab',
         })
-      }
-      return { action: 'deny' }
-    })
-    contents.on('context-menu', (event, params) => {
-      event.preventDefault()
-      const hostWin = (contents.hostWebContents && BrowserWindow.fromWebContents(contents.hostWebContents)) || getTargetWindow()
-      sendToWindow(hostWin, 'webview-context-menu', {
-        webContentsId: contents.id,
-        x: params.x,
-        y: params.y,
-        linkURL: params.linkURL || '',
-        srcURL: params.srcURL || '',
-        mediaType: params.mediaType || 'none',
-        selectionText: params.selectionText || '',
-        isEditable: Boolean(params.isEditable),
-        pageURL: params.pageURL || '',
+        return { action: 'deny' }
+      })
+      contents.on('context-menu', (event, params) => {
+        event.preventDefault()
+        const hostWin = (contents.hostWebContents && BrowserWindow.fromWebContents(contents.hostWebContents)) || getTargetWindow()
+        sendToWindow(hostWin, 'webview-context-menu', {
+          webContentsId: contents.id,
+          x: params.x,
+          y: params.y,
+          linkURL: params.linkURL || '',
+          srcURL: params.srcURL || '',
+          mediaType: params.mediaType || 'none',
+          selectionText: params.selectionText || '',
+          isEditable: Boolean(params.isEditable),
+          pageURL: params.pageURL || '',
+        })
+      })
+      contents.on('audio-state-changed', (event) => {
+        const audible = typeof event?.audible === 'boolean'
+          ? event.audible
+          : contents.isCurrentlyAudible()
+        const hostWin = (contents.hostWebContents && BrowserWindow.fromWebContents(contents.hostWebContents)) || getTargetWindow()
+        sendToWindow(hostWin, 'webview-audio-state', {
+          webContentsId: contents.id,
+          audible: Boolean(audible),
+        })
+      })
+      contents.on('render-process-gone', (_event, details) => {
+        const hostWin = (contents.hostWebContents && BrowserWindow.fromWebContents(contents.hostWebContents)) || getTargetWindow()
+        sendToWindow(hostWin, 'webview-crashed', {
+          webContentsId: contents.id,
+          reason: details?.reason || 'crashed',
+          exitCode: details?.exitCode ?? -1,
+        })
+      })
+      contents.on('unresponsive', () => {
+        const hostWin = (contents.hostWebContents && BrowserWindow.fromWebContents(contents.hostWebContents)) || getTargetWindow()
+        sendToWindow(hostWin, 'webview-crashed', {
+          webContentsId: contents.id,
+          reason: 'unresponsive',
+          exitCode: -1,
+        })
       })
     })
-    contents.on('audio-state-changed', (event) => {
-      const audible = typeof event?.audible === 'boolean'
-        ? event.audible
-        : contents.isCurrentlyAudible()
-      const hostWin = (contents.hostWebContents && BrowserWindow.fromWebContents(contents.hostWebContents)) || getTargetWindow()
-      sendToWindow(hostWin, 'webview-audio-state', {
-        webContentsId: contents.id,
-        audible: Boolean(audible),
-      })
+
+    installMenu()
+    loadAllowedPdfPaths()
+    loadSavedPermissions()
+    setupDownloads()
+    createWindow()
+
+    // macOS: re-create a window when the dock icon is clicked and there are
+    // no open windows. Without this the app stays running with no UI.
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
   })
-
-  installMenu()
-  loadAllowedPdfPaths()
-  setupDownloads()
-  createWindow()
-
-  // macOS: re-create a window when the dock icon is clicked and there are
-  // no open windows. Without this the app stays running with no UI.
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
-})
+}
 
 app.on('before-quit', () => {
   const fs = require('fs')

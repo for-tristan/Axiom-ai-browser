@@ -4,10 +4,24 @@ import type { Shortcut, Tab } from '../../types/browser';
 import type { HistoryEntry } from '../../hooks/useHistory';
 import type { BookmarkEntry } from '../../hooks/useBookmarks';
 import type { SearchEngineId } from '../../hooks/useSearchEngine';
+import type { DownloadItem } from '../../hooks/useDownloads';
 import { buildAddressSuggestions } from '../../features/addressBar/suggestions';
 import type { AddressSuggestion, SearchSuggestion } from '../../features/addressBar/suggestions';
 import { SiteFavicon } from '../common/SiteFavicon';
 import { SiteInfoPopover } from '../common/SiteInfoPopover';
+import { DownloadsPopover } from '../downloads/DownloadsPopover';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { AxiomAiIcon } from '../common/AxiomAiIcon';
+import {
+  BookmarkRibbonIcon,
+  ClearSweepIcon,
+  DownloadsCircleIcon,
+  HistoryClockIcon,
+  HomeHouseIcon,
+  ReloadLoopIcon,
+  ShieldPrivacyIcon,
+  SplitViewIcon,
+} from '../common/ToolbarIcons';
 
 function splitUrlForDisplay(raw: string): { host: string; rest: string } | null {
   if (!/^https?:\/\//i.test(raw)) return null;
@@ -33,6 +47,8 @@ interface NavigationBarProps {
   bookmarks: BookmarkEntry[];
   shortcuts: Shortcut[];
   searchEngineId: SearchEngineId;
+  openTabs?: { id: string; title: string; url: string }[];
+  onSelectTab?: (tabId: string) => void;
   onBack: () => void;
   onForward: () => void;
   onReload: () => void;
@@ -48,6 +64,13 @@ interface NavigationBarProps {
   onOpenSettings: () => void;
   onOpenDownloads: () => void;
   downloadsActiveCount?: number;
+  downloads?: DownloadItem[];
+  onOpenFile?: (path: string) => void;
+  onShowInFolder?: (path: string) => void;
+  onPauseDownload?: (id: string | number) => void;
+  onCancelDownload?: (id: string | number) => void;
+  bookmarksBarOpen?: boolean;
+  onToggleBookmarksBar?: () => void;
   // Control center (main menu) actions — wired in App.tsx.
   onNewTab?: () => void;
   onNewWindow?: () => void;
@@ -76,6 +99,7 @@ interface NavigationBarProps {
   isIncognito?: boolean;
   isIsolatedWorkspace?: boolean;
   onClearWorkspaceSession?: () => void;
+  isMaximized?: boolean;
 }
 
 export const NavigationBar: React.FC<NavigationBarProps> = ({
@@ -90,6 +114,8 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   bookmarks,
   shortcuts,
   searchEngineId,
+  openTabs = [],
+  onSelectTab,
   onBack,
   onForward,
   onReload,
@@ -105,6 +131,13 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onOpenSettings,
   onOpenDownloads,
   downloadsActiveCount = 0,
+  downloads = [],
+  onOpenFile,
+  onShowInFolder,
+  onPauseDownload,
+  onCancelDownload,
+  bookmarksBarOpen = false,
+  onToggleBookmarksBar,
   onNewTab,
   onNewWindow,
   onNewIncognitoWindow,
@@ -132,6 +165,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   isIncognito = false,
   isIsolatedWorkspace = false,
   onClearWorkspaceSession,
+  isMaximized = false,
 }) => {
   const formRef = useRef<HTMLFormElement>(null);
   const [addressFocused, setAddressFocused] = useState(false);
@@ -144,7 +178,10 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
 
   // 3-dot "more" dropdown menu state.
   const [menuOpen, setMenuOpen] = useState(false);
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [clearDataConfirmOpen, setClearDataConfirmOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
+  const downloadsBtnRef = useRef<HTMLButtonElement>(null);
 
   // Morphing Bento Grid ripple trigger state.
   const [wsRippleKey, setWsRippleKey] = useState(0);
@@ -212,7 +249,9 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   // purely local suggestions still work.
   useEffect(() => {
     const trimmed = addressQuery.trim();
-    if (trimmed.length < 2) return;
+    if (isIncognito || trimmed.length < 2) {
+      return;
+    }
 
     const api = window.electronAPI;
     if (!api?.getSearchSuggestions) return;
@@ -233,7 +272,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [addressQuery]);
+  }, [addressQuery, isIncognito]);
 
   const suggestions = useMemo(
     () =>
@@ -243,9 +282,10 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         bookmarks,
         shortcuts,
         searchEngineId,
-        webSuggestions,
+        webSuggestions: isIncognito ? [] : webSuggestions,
+        openTabs,
       }),
-    [addressQuery, history, bookmarks, shortcuts, searchEngineId, webSuggestions],
+    [addressQuery, history, bookmarks, shortcuts, searchEngineId, webSuggestions, isIncognito, openTabs],
   );
 
   const showSuggestions = suggestionsOpen && suggestions.length > 0;
@@ -282,6 +322,11 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
 
   function chooseSuggestion(suggestion: AddressSuggestion) {
     closeSuggestions();
+    if (suggestion.kind === "tab" && suggestion.tabId && onSelectTab) {
+      onSelectTab(suggestion.tabId);
+      addressInputRef.current?.blur();
+      return;
+    }
     onAddressSearch(suggestion.url);
     addressInputRef.current?.blur();
   }
@@ -337,8 +382,10 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
     "w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift";
 
   const canReload = Boolean(activeTab?.loading || (activeTab?.initialUrl && !activeTab?.internalPage));
+  const canBookmark = /^https?:\/\//i.test(activeTab?.url ?? "");
 
   return (
+    <>
     <nav
       aria-label="Browser navigation"
       className={`${unifiedTopBar ? "chrome-drag " : ""}relative z-30 w-full bg-surface-container-low border-b border-outline-subtle px-gutter-md py-gutter-sm flex items-center gap-gutter-md`}
@@ -402,9 +449,11 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onClick={activeTab?.loading ? onStop : onReload}
           disabled={!canReload}
         >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            {activeTab?.loading ? "close" : "refresh"}
-          </span>
+          {activeTab?.loading ? (
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+          ) : (
+            <ReloadLoopIcon size={18} />
+          )}
         </button>
         {onHome && (
           <button
@@ -415,9 +464,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             onClick={onHome}
             disabled={isOnHome}
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              home
-            </span>
+            <HomeHouseIcon size={18} />
           </button>
         )}
       </div>
@@ -447,32 +494,34 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             aria-expanded={siteInfoOpen}
             onClick={() => {
               closeSuggestions();
+              setMenuOpen(false);
+              setDownloadsOpen(false);
               setSiteInfoOpen((v) => !v);
             }}
             className={`w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift shrink-0 ${
               isIsolatedWorkspace ? "text-primary" : "text-on-surface-variant"
             }`}
           >
-            <span
-              className={`material-symbols-outlined text-[15px] ${
-                isIsolatedWorkspace
-                  ? "text-primary"
-                  : activeTab?.url?.startsWith("https://")
-                    ? "text-emerald-400/85"
-                    : ""
-              }`}
-              aria-hidden="true"
-            >
-              {isIsolatedWorkspace
-                ? "shield_person"
-                : activeTab?.url?.startsWith("https://")
+            {!isIsolatedWorkspace &&
+            !activeTab?.url?.startsWith("https://") &&
+            activeTab?.url?.startsWith("axiom://") ? (
+              <AxiomAiIcon size={15} className="shrink-0" />
+            ) : isIsolatedWorkspace ? (
+              <ShieldPrivacyIcon size={15} className="text-primary shrink-0" />
+            ) : (
+              <span
+                className={`material-symbols-outlined text-[15px] ${
+                  activeTab?.url?.startsWith("https://") ? "text-emerald-600 dark:text-emerald-400" : ""
+                }`}
+                aria-hidden="true"
+              >
+                {activeTab?.url?.startsWith("https://")
                   ? "lock"
-                  : activeTab?.url?.startsWith("axiom://")
-                    ? "auto_awesome"
-                    : !activeTab?.url
-                      ? "search"
-                      : "public"}
-            </span>
+                  : !activeTab?.url
+                    ? "search"
+                    : "public"}
+              </span>
+            )}
           </button>
           <SiteInfoPopover
             isOpen={siteInfoOpen}
@@ -491,11 +540,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           {urlParts && (
             <div
               aria-hidden="true"
-              onClick={() => {
-                addressInputRef.current?.focus();
-                addressInputRef.current?.select();
-              }}
-              className="absolute inset-0 flex items-center font-body text-body-sm truncate cursor-text pointer-events-auto"
+              className="absolute inset-0 flex items-center font-body text-body-sm truncate pointer-events-none select-none"
             >
               <span className="text-on-surface font-medium shrink-0">{urlParts.host}</span>
               {urlParts.rest && (
@@ -559,19 +604,25 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         {/* Bookmark this page — star lives in the address bar (design). */}
         <button
           type="button"
-          title={isCurrentBookmarked ? "Bookmarked (Click to remove)" : "Bookmark this page (Ctrl+D)"}
+          disabled={!canBookmark}
+          aria-disabled={!canBookmark}
+          title={
+            !canBookmark
+              ? "Cannot bookmark this page"
+              : isCurrentBookmarked
+                ? "Bookmarked (Click to remove)"
+                : "Bookmark this page (Ctrl+D)"
+          }
           aria-label="Bookmark this page"
-          aria-pressed={isCurrentBookmarked}
-          onClick={() => { closeSuggestions(); onToggleBookmark(); }}
-          className={`nav-btn nav-btn-bookmark w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${isCurrentBookmarked ? "text-primary" : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"}`}
+          aria-pressed={canBookmark ? isCurrentBookmarked : undefined}
+          onClick={() => {
+            if (!canBookmark) return;
+            closeSuggestions();
+            onToggleBookmark();
+          }}
+          className={`nav-btn nav-btn-bookmark w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus disabled:opacity-35 disabled:pointer-events-none ${isCurrentBookmarked && canBookmark ? "is-bookmarked" : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"}`}
         >
-          <span
-            className={`material-symbols-outlined text-[16px] ${isCurrentBookmarked ? "is-popped" : ""}`}
-            aria-hidden="true"
-            style={isCurrentBookmarked ? { fontVariationSettings: "'FILL' 1" } : undefined}
-          >
-            star
-          </span>
+          <BookmarkRibbonIcon bookmarked={isCurrentBookmarked && canBookmark} size={16} />
         </button>
         {showSuggestions && (
           <div
@@ -592,8 +643,10 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
                 onClick={() => chooseSuggestion(suggestion)}
               >
                 <span className="w-5 h-5 shrink-0 inline-flex items-center justify-center text-on-surface-variant" aria-hidden="true">
-                  {suggestion.kind === "search" ? (
+                  {suggestion.kind === "search" || suggestion.kind === "web" ? (
                     <span className="material-symbols-outlined text-[17px]">search</span>
+                  ) : suggestion.kind === "tab" ? (
+                    <span className="material-symbols-outlined text-[17px] text-primary">tab</span>
                   ) : (
                     <SiteFavicon
                       url={suggestion.url}
@@ -604,10 +657,13 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
                 </span>
                 <span className="min-w-0 flex-1 flex flex-col">
                   <span className="font-body text-body-sm text-on-surface truncate">{suggestion.title}</span>
-                  <span className="font-body text-body-sm text-on-surface-variant truncate">{suggestion.subtitle}</span>
+                  {suggestion.subtitle && (
+                    <span className="font-body text-body-sm text-on-surface-variant truncate">{suggestion.subtitle}</span>
+                  )}
                 </span>
                 {suggestion.kind === "url" && <span className="font-label text-label-sm text-on-surface-variant shrink-0">Open</span>}
-                {suggestion.kind === "search" && <span className="font-label text-label-sm text-on-surface-variant shrink-0">Search</span>}
+                {(suggestion.kind === "search" || suggestion.kind === "web") && <span className="font-label text-label-sm text-on-surface-variant shrink-0">Search</span>}
+                {suggestion.kind === "tab" && <span className="font-label text-label-sm text-primary shrink-0">Switch tab</span>}
                 {suggestion.kind === "bookmark" && <span className="font-label text-label-sm text-primary shrink-0">Bookmark</span>}
               </button>
             ))}
@@ -641,7 +697,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             className={`nav-btn-split ${toolBtn} ${isSplitView ? "nav-btn-active" : ""}`}
             onClick={onToggleSplitView}
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">vertical_split</span>
+            <SplitViewIcon active={isSplitView} size={18} />
           </button>
         )}
         {onOpenWorkspaces && (
@@ -711,23 +767,44 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         )}
         {!unifiedTopBar && (
           <button type="button" title="History (Ctrl+H)" aria-label="History" className={`nav-btn-history ${toolBtn}`} onClick={onOpenHistory}>
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
+            <HistoryClockIcon size={18} />
           </button>
         )}
-        <button
-          type="button"
-          title="Downloads (Ctrl+J)"
-          aria-label="Downloads"
-          className={`nav-btn-downloads ${toolBtn} ${downloadsActiveCount > 0 ? "is-active-dl" : ""}`}
-          onClick={onOpenDownloads}
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
-          {downloadsActiveCount > 0 && (
-            <span className="dl-badge-pulse absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary font-label text-label-sm flex items-center justify-center">
-              {downloadsActiveCount}
-            </span>
-          )}
-        </button>
+        <div className="relative">
+          <button
+            ref={downloadsBtnRef}
+            type="button"
+            title="Downloads"
+            aria-label="Downloads"
+            aria-expanded={downloadsOpen}
+            aria-haspopup="dialog"
+            className={`nav-btn-downloads ${toolBtn} ${downloadsActiveCount > 0 ? "is-active-dl" : ""} ${downloadsOpen ? "bg-surface-container text-on-surface" : ""}`}
+            onClick={() => {
+              closeSuggestions();
+              setMenuOpen(false);
+              setSiteInfoOpen(false);
+              setDownloadsOpen((prev) => !prev);
+            }}
+          >
+            <DownloadsCircleIcon active={downloadsActiveCount > 0} size={18} />
+            {downloadsActiveCount > 0 && (
+              <span className="dl-badge-pulse absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary font-label text-label-sm flex items-center justify-center">
+                {downloadsActiveCount}
+              </span>
+            )}
+          </button>
+          <DownloadsPopover
+            open={downloadsOpen}
+            onClose={() => setDownloadsOpen(false)}
+            downloads={downloads}
+            onOpenFile={(path) => onOpenFile?.(path)}
+            onShowInFolder={(path) => onShowInFolder?.(path)}
+            onPause={(id) => onPauseDownload?.(id)}
+            onCancel={(id) => onCancelDownload?.(id)}
+            onOpenDownloadsPage={onOpenDownloads}
+            anchorRef={downloadsBtnRef}
+          />
+        </div>
 
         {unifiedTopBar && onSwitchToTopTabs && (
           <button
@@ -750,7 +827,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             onClick={() => setAiOpen((open) => !open)}
             className={`nav-ai-btn chrome-no-drag inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
           >
-            <span className="material-symbols-outlined text-primary text-[15px]" aria-hidden="true">auto_awesome</span>
+            <AxiomAiIcon size={15} className="text-primary shrink-0" />
             <span>AI Assistant</span>
           </button>
         )}
@@ -764,7 +841,12 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             aria-label="Main menu"
             aria-expanded={menuOpen}
             aria-haspopup="menu"
-            onClick={() => setMenuOpen((prev) => !prev)}
+            onClick={() => {
+              closeSuggestions();
+              setDownloadsOpen(false);
+              setSiteInfoOpen(false);
+              setMenuOpen((prev) => !prev);
+            }}
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">more_vert</span>
           </button>
@@ -796,19 +878,34 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
               {/* Group 2: Library & Data */}
               <div className="px-gutter-xs flex flex-col gap-gutter-xs">
                 <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenBookmarks)}>
-                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">bookmarks</span>
+                  <BookmarkRibbonIcon bookmarked={false} size={16} className="menu-item-icon shrink-0" />
                   <span className="font-body text-body-sm">Bookmarks</span>
                 </button>
+                {onToggleBookmarksBar && (
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={bookmarksBarOpen}
+                    className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant"
+                    onClick={() => selectMenuItem(onToggleBookmarksBar)}
+                  >
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">bookmarks</span>
+                    <span className="font-body text-body-sm flex-1">Bookmarks Bar</span>
+                    {bookmarksBarOpen && (
+                      <span className="material-symbols-outlined text-[16px] text-primary shrink-0" aria-hidden="true">check</span>
+                    )}
+                  </button>
+                )}
                 <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenHistory)}>
-                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">history</span>
+                  <HistoryClockIcon size={16} className="menu-item-icon shrink-0" />
                   <span className="font-body text-body-sm">History</span>
                 </button>
                 <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenDownloads)}>
-                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">download</span>
+                  <DownloadsCircleIcon active={downloadsActiveCount > 0} size={16} className="menu-item-icon shrink-0" />
                   <span className="font-body text-body-sm">Downloads</span>
                 </button>
-                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant hover:text-red-400" onClick={() => selectMenuItem(() => onClearBrowsingData?.())}>
-                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">delete_sweep</span>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10" onClick={() => selectMenuItem(() => setClearDataConfirmOpen(true))}>
+                  <ClearSweepIcon size={16} className="menu-item-icon shrink-0" />
                   <span className="font-body text-body-sm">Clear Browsing Data</span>
                 </button>
               </div>
@@ -885,11 +982,14 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
               </button>
               <button
                 type="button"
-                aria-label="Maximize window"
+                aria-label={isMaximized ? "Restore window" : "Maximize window"}
+                title={isMaximized ? "Restore window" : "Maximize window"}
                 className={winBtn}
                 onClick={() => window.electronAPI?.maximize?.()}
               >
-                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">crop_square</span>
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  {isMaximized ? "filter_none" : "crop_square"}
+                </span>
               </button>
               <button
                 type="button"
@@ -914,12 +1014,26 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
               onClick={() => setAiOpen((open) => !open)}
               className={`nav-ai-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
             >
-              <span className="material-symbols-outlined text-primary text-[15px]" aria-hidden="true">auto_awesome</span>
+              <AxiomAiIcon size={15} className="text-primary shrink-0" />
               <span>AI Assistant</span>
             </button>
           </>
         )}
       </div>
     </nav>
+    <ConfirmDialog
+      isOpen={clearDataConfirmOpen}
+      title="Clear browsing data?"
+      description="This will remove your browsing history, cached files, and cookies. This action cannot be undone."
+      confirmLabel="Clear data"
+      cancelLabel="Cancel"
+      destructive
+      onConfirm={() => {
+        setClearDataConfirmOpen(false);
+        onClearBrowsingData?.();
+      }}
+      onCancel={() => setClearDataConfirmOpen(false)}
+    />
+    </>
   );
 };

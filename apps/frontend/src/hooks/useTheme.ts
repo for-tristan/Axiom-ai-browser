@@ -1,7 +1,41 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  clearWallpaperDataUrl,
+  loadWallpaperDataUrl,
+  saveWallpaperDataUrl,
+} from "../utils/wallpaperStorage";
 
 const BG_KEY = "axiom-bg";
 const BG_DARK_KEY = "axiom-bg-dark";
+
+function scanWallpaperBrightnessHelper(dataUrl: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = 32;
+        canvas.height = 32;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(false);
+        ctx.drawImage(img, 0, 0, 32, 32);
+        const { data } = ctx.getImageData(0, 0, 32, 32);
+        let luminance = 0;
+        let pixels = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] < 8) continue;
+          luminance += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+          pixels += 1;
+        }
+        resolve(pixels > 0 && luminance / pixels < 128);
+      } catch {
+        resolve(false);
+      }
+    };
+    img.onerror = () => resolve(false);
+    img.src = dataUrl;
+  });
+}
 // "light" | "dark" | "system". When "system", we follow the OS preference
 // and re-evaluate whenever it changes.
 const THEME_MODE_KEY = "axiom-theme-mode";
@@ -77,7 +111,7 @@ const VALID_BRAND_ACCENTS = new Set<BrandAccentId>(["violet", "cobalt", "jade", 
  * separate concern.
  */
 export function useTheme() {
-  const [bgImage, setBgImage] = useState<string>(() => localStorage.getItem(BG_KEY) ?? "");
+  const [bgImage, setBgImage] = useState<string>("");
   const [bgIsDark, setBgIsDark] = useState(() => localStorage.getItem(BG_DARK_KEY) === "1");
   const [themeMode, setThemeMode] = useState<ThemeMode>(
     () => (localStorage.getItem(THEME_MODE_KEY) as ThemeMode) || "system",
@@ -100,6 +134,54 @@ export function useTheme() {
   // Light = grayish white, dark = grayish black (not pure black/white, so
   // the tab strip still reads as a surface against the page).
   const tabBarColor = isDark ? "#1f2024" : "#d3d6db";
+
+  // Hydrate custom wallpaper from IndexedDB, migrating any legacy localStorage
+  // base64 entry out to free quota.
+  useEffect(() => {
+    let cancelled = false;
+    const scanId = bgScanRef.current;
+
+    async function hydrateWallpaper() {
+      let legacy: string | null;
+      try {
+        legacy = localStorage.getItem(BG_KEY);
+      } catch {
+        legacy = null;
+      }
+
+      if (legacy) {
+        await saveWallpaperDataUrl(legacy);
+        try {
+          localStorage.removeItem(BG_KEY);
+        } catch {
+          // ignore
+        }
+        if (cancelled || scanId !== bgScanRef.current) return;
+        setBgImage(legacy);
+        const dark = await scanWallpaperBrightnessHelper(legacy);
+        if (cancelled || scanId !== bgScanRef.current) return;
+        setBgIsDark(dark);
+        try {
+          if (dark) localStorage.setItem(BG_DARK_KEY, "1");
+          else localStorage.removeItem(BG_DARK_KEY);
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      const stored = await loadWallpaperDataUrl();
+      if (cancelled || scanId !== bgScanRef.current) return;
+      if (stored) {
+        setBgImage(stored);
+      }
+    }
+
+    void hydrateWallpaper();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Listen for OS color-scheme changes while in "system" mode.
   useEffect(() => {
@@ -144,43 +226,27 @@ export function useTheme() {
    * Downscaling to 32x32 keeps this cheap even for very large photos.
    */
   function scanWallpaperBrightness(dataUrl: string): Promise<boolean> {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const canvas = document.createElement("canvas");
-          canvas.width = 32;
-          canvas.height = 32;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) return resolve(false);
-          ctx.drawImage(img, 0, 0, 32, 32);
-          const { data } = ctx.getImageData(0, 0, 32, 32);
-          let luminance = 0;
-          let pixels = 0;
-          for (let i = 0; i < data.length; i += 4) {
-            if (data[i + 3] < 8) continue;
-            luminance += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-            pixels += 1;
-          }
-          resolve(pixels > 0 && luminance / pixels < 128);
-        } catch {
-          resolve(false);
-        }
-      };
-      img.onerror = () => resolve(false);
-      img.src = dataUrl;
-    });
+    return scanWallpaperBrightnessHelper(dataUrl);
   }
 
   const setCustomBg = (dataUrl: string) => {
     const scanId = ++bgScanRef.current;
     setBgImage(dataUrl);
-    localStorage.setItem(BG_KEY, dataUrl);
+    void saveWallpaperDataUrl(dataUrl);
+    try {
+      localStorage.removeItem(BG_KEY);
+    } catch {
+      // ignore
+    }
     scanWallpaperBrightness(dataUrl).then((dark) => {
       if (scanId !== bgScanRef.current) return;
       setBgIsDark(dark);
-      if (dark) localStorage.setItem(BG_DARK_KEY, "1");
-      else localStorage.removeItem(BG_DARK_KEY);
+      try {
+        if (dark) localStorage.setItem(BG_DARK_KEY, "1");
+        else localStorage.removeItem(BG_DARK_KEY);
+      } catch {
+        // ignore
+      }
     });
   };
 
@@ -188,8 +254,13 @@ export function useTheme() {
     bgScanRef.current += 1;
     setBgImage("");
     setBgIsDark(false);
-    localStorage.removeItem(BG_KEY);
-    localStorage.removeItem(BG_DARK_KEY);
+    void clearWallpaperDataUrl();
+    try {
+      localStorage.removeItem(BG_KEY);
+      localStorage.removeItem(BG_DARK_KEY);
+    } catch {
+      // ignore
+    }
   };
 
   return {
