@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { SiteFavicon } from '../common/SiteFavicon';
 import type { Shortcut } from '../../types/browser';
 
 interface ShortcutsGridProps {
@@ -11,31 +12,17 @@ interface ShortcutsGridProps {
 const MAX_VISIBLE_SHORTCUTS = 6;
 
 function ShortcutIcon({ shortcut }: { shortcut: Shortcut }) {
-  const [failed, setFailed] = useState(false);
-
-  if (shortcut.icon) {
-    // Built-in shortcuts may carry a Material Symbols / FA icon class.
-    return <span className="material-symbols-outlined text-[20px]">{shortcut.icon.replace(/^fa-solid fa-/, '').replace(/^fa-/, '')}</span>;
+  if (!shortcut.icon || shortcut.icon.startsWith("fa-")) {
+    return (
+      <SiteFavicon
+        url={shortcut.url}
+        className="w-5 h-5 rounded-sm object-contain"
+        iconClassName="text-[18px]"
+      />
+    );
   }
 
-  const letter = (shortcut.name.trim()[0] ?? "?").toUpperCase();
-  if (shortcut.builtin || failed) {
-    return <span className="font-label text-label-md text-on-surface">{letter}</span>;
-  }
-
-  let host = "";
-  try {
-    host = new URL(shortcut.url).hostname;
-  } catch { /* ignore */ }
-
-  return (
-    <img
-      className="w-5 h-5 rounded-sm object-contain"
-      src={`https://www.google.com/s2/favicons?domain=${host}&sz=64`}
-      alt=""
-      onError={() => setFailed(true)}
-    />
-  );
+  return <span className="material-symbols-outlined text-[20px]">{shortcut.icon}</span>;
 }
 
 export const ShortcutsGrid: React.FC<ShortcutsGridProps> = ({

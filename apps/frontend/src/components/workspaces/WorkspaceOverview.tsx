@@ -25,6 +25,8 @@ export interface WorkspaceOverviewProps {
   onTogglePinTab: (tabId: number) => void;
   onEditWorkspace: (ws: Workspace) => void;
   onSummarizeWorkspace: () => void;
+  onExportSnapshot?: () => void;
+  onImportSnapshot?: (file: File) => void;
   workspaces?: Workspace[];
   tabCountByWorkspace?: Record<string, number>;
   onSelectWorkspace?: (id: string) => void;
@@ -209,6 +211,8 @@ export function WorkspaceOverview({
   onTogglePinTab,
   onEditWorkspace,
   onSummarizeWorkspace,
+  onExportSnapshot,
+  onImportSnapshot,
   workspaces,
   tabCountByWorkspace,
   onSelectWorkspace,
@@ -220,6 +224,7 @@ export function WorkspaceOverview({
   const [activeFilter, setActiveFilter] = useState<string>("all");
   const [openMenuTabId, setOpenMenuTabId] = useState<number | null>(null);
   const openMenuRef = useRef<HTMLDivElement | null>(null);
+  const snapshotInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (openMenuTabId === null) return;
@@ -364,7 +369,10 @@ export function WorkspaceOverview({
             {activeWorkspace.name} Workspace
           </span>
           <span className="font-body text-body-sm text-on-surface-variant tabular-nums shrink-0">
-            · {activeTabs.length} {activeTabs.length === 1 ? "tab" : "tabs"}
+            ·{" "}
+            {openContentTabs.length === 0
+              ? "0 open tabs"
+              : `${activeTabs.length} ${activeTabs.length === 1 ? "tab" : "tabs"}`}
           </span>
         </div>
 
@@ -401,6 +409,47 @@ export function WorkspaceOverview({
               </span>
               <span>Summarize</span>
             </button>
+          )}
+
+          {onExportSnapshot && (
+            <button
+              type="button"
+              onClick={onExportSnapshot}
+              title="Export snapshot"
+              aria-label="Export snapshot"
+              className="tactile-press w-7 h-7 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent hover:border-outline-subtle/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                download
+              </span>
+            </button>
+          )}
+
+          {onImportSnapshot && (
+            <>
+              <input
+                ref={snapshotInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onImportSnapshot(file);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => snapshotInputRef.current?.click()}
+                title="Import snapshot"
+                aria-label="Import snapshot"
+                className="tactile-press w-7 h-7 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent hover:border-outline-subtle/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  upload_file
+                </span>
+              </button>
+            </>
           )}
 
           <button

@@ -50,9 +50,6 @@ function installMenu() {
     {
       label: 'View',
       submenu: [
-        { role: 'reload' },
-        { role: 'forceReload' },
-        { type: 'separator' },
         { role: 'toggleDevTools' },
         { type: 'separator' },
         {
@@ -136,12 +133,13 @@ function createWindow({ incognito = false } = {}) {
     webPreferences.contextIsolation = true
     webPreferences.sandbox = true
     webPreferences.preload = path.join(__dirname, 'webview-preload.js')
+    if (incognito) webPreferences.partition = 'temp:incognito'
   })
 
   // Show the window if the Vite dev server isn't up yet, so users see the
   // retry screen instead of a blank white frame.
-  win.webContents.on('did-fail-load', (_e, _code, description, url) => {
-    if (!url.startsWith(DEV_URL)) return
+  win.webContents.on('did-fail-load', (_e, _code, description, url, isMainFrame) => {
+    if (!isMainFrame || !url.startsWith(DEV_URL)) return
     console.error('Failed to load', url, description)
     const errorHtml = `
       <body style="margin:0;background:#dce4f7;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#4a5568;text-align:center;padding:24px;">
@@ -172,14 +170,18 @@ function getTargetWindow() {
   return BrowserWindow.getFocusedWindow() || mainWindow
 }
 
-ipcMain.on('window-minimize', () => getTargetWindow()?.minimize())
-ipcMain.on('window-maximize', () => {
-  const w = getTargetWindow()
+function getSenderWindow(event) {
+  return (event?.sender && BrowserWindow.fromWebContents(event.sender)) || getTargetWindow()
+}
+
+ipcMain.on('window-minimize', (event) => getSenderWindow(event)?.minimize())
+ipcMain.on('window-maximize', (event) => {
+  const w = getSenderWindow(event)
   if (!w) return
   if (w.isMaximized()) w.unmaximize()
   else w.maximize()
 })
-ipcMain.on('window-close', () => getTargetWindow()?.close())
+ipcMain.on('window-close', (event) => getSenderWindow(event)?.close())
 
 // Control center → window actions. New Window opens another browser window;
 // New Incognito Window opens one on a throwaway in-memory session. Both reuse
@@ -209,7 +211,7 @@ ipcMain.handle('clear-browsing-data', async () => {
 })
 
 ipcMain.handle('workspace:clear-session', async (_e, workspaceId) => {
-  if (!workspaceId || typeof workspaceId !== 'string') return false
+  if (!workspaceId || typeof workspaceId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(workspaceId)) return false
   try {
     const sess = session.fromPartition(`persist:ws-${workspaceId}`)
     await sess.clearCache()
@@ -229,6 +231,45 @@ let dntEnabled = false
 const trackedSessions = new Set()
 const downloadAttachedSessions = new WeakSet()
 const allowedPdfPaths = new Set()
+const tempPdfDirs = new Set()
+const MAX_ALLOWED_PDFS = 200
+const MAX_DROPPED_PDF_BYTES = 150 * 1024 * 1024
+
+function getAllowedPdfsFile() {
+  return path.join(app.getPath('userData'), 'allowed-pdfs.json')
+}
+
+function loadAllowedPdfPaths() {
+  try {
+    const fs = require('fs')
+    const raw = fs.readFileSync(getAllowedPdfsFile(), 'utf8')
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed)) {
+      for (const p of parsed.slice(-MAX_ALLOWED_PDFS)) {
+        if (typeof p === 'string') allowedPdfPaths.add(path.resolve(p))
+      }
+    }
+  } catch { /* file may not exist yet */ }
+}
+
+function saveAllowedPdfPaths() {
+  try {
+    const fs = require('fs')
+    const list = Array.from(allowedPdfPaths).slice(-MAX_ALLOWED_PDFS)
+    fs.writeFileSync(getAllowedPdfsFile(), JSON.stringify(list), 'utf8')
+  } catch { /* ignore persistence errors */ }
+}
+
+function allowPdfPath(filePath) {
+  const resolved = path.resolve(filePath)
+  allowedPdfPaths.delete(resolved)
+  allowedPdfPaths.add(resolved)
+  while (allowedPdfPaths.size > MAX_ALLOWED_PDFS) {
+    const oldest = allowedPdfPaths.values().next().value
+    allowedPdfPaths.delete(oldest)
+  }
+  saveAllowedPdfPaths()
+}
 
 function applyDntToSession(sess, enabled) {
   if (enabled) {
@@ -264,8 +305,8 @@ ipcMain.handle('open-downloads-folder', () => {
 })
 
 // Toggle DevTools — called from the preload's keyboard listener (F12 / Ctrl+Shift+I)
-ipcMain.on('toggle-devtools', () => {
-  const w = getTargetWindow()
+ipcMain.on('toggle-devtools', (event) => {
+  const w = getSenderWindow(event)
   if (!w) return
   if (w.webContents.isDevToolsOpened()) {
     w.webContents.closeDevTools()
@@ -275,31 +316,38 @@ ipcMain.on('toggle-devtools', () => {
 })
 
 // ── Webview Context Menu, Image Actions & Thumbnail Capture ─────────────
-ipcMain.on('webview:inspect', (_e, { webContentsId, x, y }) => {
+ipcMain.on('webview:inspect', (event, { webContentsId, x, y }) => {
   try {
     const wc = webContents.fromId(webContentsId)
-    if (wc && !wc.isDestroyed()) wc.inspectElement(Math.round(x), Math.round(y))
+    if (wc && !wc.isDestroyed() && wc.hostWebContents && wc.hostWebContents.id === event.sender.id) {
+      wc.inspectElement(Math.round(x), Math.round(y))
+    }
   } catch { /* ignore */ }
 })
 
-ipcMain.on('webview:copy-image', (_e, { webContentsId, x, y }) => {
+ipcMain.on('webview:copy-image', (event, { webContentsId, x, y }) => {
   try {
     const wc = webContents.fromId(webContentsId)
-    if (wc && !wc.isDestroyed()) wc.copyImageAt(Math.round(x), Math.round(y))
+    if (wc && !wc.isDestroyed() && wc.hostWebContents && wc.hostWebContents.id === event.sender.id) {
+      wc.copyImageAt(Math.round(x), Math.round(y))
+    }
   } catch { /* ignore */ }
 })
 
-ipcMain.on('webview:save-image', (_e, { webContentsId, url }) => {
+ipcMain.on('webview:save-image', (event, { webContentsId, url }) => {
   try {
+    if (typeof url !== 'string' || !/^(https?:|data:image\/)/i.test(url)) return
     const wc = webContents.fromId(webContentsId)
-    if (wc && !wc.isDestroyed() && url) wc.downloadURL(url)
+    if (wc && !wc.isDestroyed() && wc.hostWebContents && wc.hostWebContents.id === event.sender.id) {
+      wc.downloadURL(url)
+    }
   } catch { /* ignore */ }
 })
 
-ipcMain.handle('webview:capture-thumbnail', async (_e, webContentsId) => {
+ipcMain.handle('webview:capture-thumbnail', async (event, webContentsId) => {
   try {
     const wc = webContents.fromId(webContentsId)
-    if (!wc || wc.isDestroyed()) return null
+    if (!wc || wc.isDestroyed() || !wc.hostWebContents || wc.hostWebContents.id !== event.sender.id) return null
     const img = await wc.capturePage()
     if (img.isEmpty()) return null
     const resized = img.resize({ width: 420 })
@@ -325,7 +373,7 @@ ipcMain.handle('webview:capture-thumbnail', async (_e, webContentsId) => {
 // "Session can only be received when app is ready".
 
 let nextDownloadId = 1
-/** @type {Map<number, { item: Electron.DownloadItem, fileName: string }>} */
+/** @type {Map<string, { item: Electron.DownloadItem, fileName: string }>} */
 const activeDownloads = new Map()
 // Settings → Downloads: when false, downloads save straight to the OS
 // Downloads folder without a save dialog. Flipped from the renderer via IPC.
@@ -347,8 +395,8 @@ function attachDownloadsToSession(sess) {
   // Prompt the user for a save location, then let the download proceed.
   // If the user cancels the dialog, the download is cancelled.
   sess.on('will-download', (_event, item) => {
-    const id = nextDownloadId++
-    const fileName = item.getFilename()
+    const id = `${Date.now()}-${nextDownloadId++}`
+    const fileName = path.basename(item.getFilename())
     const totalBytes = item.getTotalBytes()
 
     // Default save path: OS Downloads folder / filename. The user can
@@ -415,7 +463,7 @@ function attachDownloadsToSession(sess) {
       if (state === 'completed') {
         const savedPath = item.getSavePath()
         if (savedPath && /\.pdf$/i.test(savedPath)) {
-          allowedPdfPaths.add(path.resolve(savedPath))
+          allowPdfPath(savedPath)
         }
         sendToRenderer('download-update', {
           id, state: 'completed', fileName,
@@ -442,12 +490,12 @@ function setupDownloads() {
 
 // Open a downloaded file in the OS default app.
 ipcMain.handle('downloads:open', (_e, filePath) => {
-  if (filePath) shell.openPath(filePath)
+  if (typeof filePath === 'string' && filePath) shell.openPath(filePath)
 })
 
 // Reveal a downloaded file in the OS file manager (Finder/Explorer).
 ipcMain.handle('downloads:show-in-folder', (_e, filePath) => {
-  if (filePath) shell.showItemInFolder(filePath)
+  if (typeof filePath === 'string' && filePath) shell.showItemInFolder(filePath)
 })
 
 // Read a local PDF file's bytes for in-app viewing + AI text extraction.
@@ -475,13 +523,17 @@ ipcMain.handle('pdf:read-bytes', async (_e, filePath) => {
 ipcMain.handle('pdf:save-dropped', async (_e, name, bytes) => {
   const fs = require('fs/promises')
   const os = require('os')
+  const data = Buffer.from(bytes)
+  if (data.byteLength > MAX_DROPPED_PDF_BYTES) {
+    throw new Error('Dropped PDF exceeds the 150 MB size limit.')
+  }
   let safe = (typeof name === 'string' && name) ? name.replace(/[\\/]+/g, '_') : 'dropped.pdf'
   if (!/\.pdf$/i.test(safe)) safe = safe + '.pdf'
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'axiom-pdf-'))
+  tempPdfDirs.add(dir)
   const filePath = path.join(dir, safe)
-  const data = Buffer.from(bytes)
   await fs.writeFile(filePath, data)
-  allowedPdfPaths.add(path.resolve(filePath))
+  allowPdfPath(filePath)
   return filePath
 })
 
@@ -558,7 +610,7 @@ ipcMain.handle('search-suggestions', async (_e, rawQuery) => {
 // (mode toggle OR a specific theme pick). We use tabBarColor for the
 // overlay background so the native window controls always match the
 // tab bar. symbolColor is picked for contrast against that background.
-ipcMain.on('theme-changed', (_e, payload) => {
+ipcMain.on('theme-changed', (event, payload) => {
   // Backwards-compat: the old payload was a bare boolean (isDark).
   const isDark = typeof payload === 'boolean' ? payload : payload?.isDark
   const tabBarColor = typeof payload === 'object' && payload?.tabBarColor
@@ -566,7 +618,7 @@ ipcMain.on('theme-changed', (_e, payload) => {
     : (isDark ? '#1f2024' : '#d3d6db')
 
   try {
-    const w = getTargetWindow()
+    const w = getSenderWindow(event)
     if (w && !w.isDestroyed()) {
       w.setBackgroundColor(tabBarColor)
     }
@@ -623,6 +675,7 @@ app.whenReady().then(() => {
   })
 
   installMenu()
+  loadAllowedPdfPaths()
   setupDownloads()
   createWindow()
 
@@ -631,6 +684,16 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+app.on('before-quit', () => {
+  const fs = require('fs')
+  for (const dir of tempPdfDirs) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true })
+    } catch { /* ignore cleanup errors */ }
+  }
+  tempPdfDirs.clear()
 })
 
 app.on('window-all-closed', () => {

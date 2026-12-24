@@ -190,7 +190,7 @@ export function useTabs(activeWorkspaceId: string) {
     }
 
     // Phase 1: mark the tab as closing so it plays the exit animation.
-    setTabs(tabs.map((tab) => {
+    setTabs((current) => current.map((tab) => {
       if (tab.id === id) return { ...tab, closing: true, active: false };
       if (closedTabWasActive) return { ...tab, active: tab.id === activeTabIdRef.current };
       return tab;
@@ -233,7 +233,7 @@ export function useTabs(activeWorkspaceId: string) {
     const activeClosed = targets.some((tab) => tab.active);
     if (activeClosed) activeTabIdRef.current = anchorId;
 
-    setTabs(tabs.map((tab) => {
+    setTabs((current) => current.map((tab) => {
       if (ids.has(tab.id)) return { ...tab, closing: true, active: false };
       if (activeClosed) return { ...tab, active: tab.id === anchorId };
       return tab;

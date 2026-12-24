@@ -21,6 +21,7 @@ export interface WebviewContextMenuProps {
   onOpenLinkNewTab: (url: string) => void;
   onOpenLinkSplit: (url: string) => void;
   onCopyCleanLink: (cleanUrl: string) => void;
+  onCopyMarkdown?: (markdown: string) => void;
   onAskAI: (prompt: string) => void;
   onSearchText: (text: string) => void;
   onCopyText: (text: string) => void;
@@ -56,6 +57,14 @@ function sanitizeUrl(raw: string): string {
       parsed.searchParams.delete(key);
     }
     return parsed.toString();
+  } catch {
+    return raw;
+  }
+}
+
+function hostnameOf(raw: string): string {
+  try {
+    return new URL(raw).hostname.replace(/^www\./, "");
   } catch {
     return raw;
   }
@@ -105,6 +114,7 @@ export function WebviewContextMenu({
   onOpenLinkNewTab,
   onOpenLinkSplit,
   onCopyCleanLink,
+  onCopyMarkdown,
   onAskAI,
   onSearchText,
   onCopyText,
@@ -211,6 +221,16 @@ export function WebviewContextMenu({
             label="Copy Clean Link"
             onClick={runAndClose(() => onCopyCleanLink(sanitizeUrl(menu.linkURL)))}
           />
+          {onCopyMarkdown && (
+            <MenuItem
+              icon="format_quote"
+              label="Copy as Markdown"
+              onClick={runAndClose(() => {
+                const cleanUrl = sanitizeUrl(menu.linkURL);
+                onCopyMarkdown(`[${hostnameOf(cleanUrl)}](${cleanUrl})`);
+              })}
+            />
+          )}
           <MenuItem
             icon="auto_awesome"
             label="Ask AI about link"
@@ -230,6 +250,18 @@ export function WebviewContextMenu({
             label="Copy"
             onClick={runAndClose(() => onCopyText(menu.selectionText))}
           />
+          {onCopyMarkdown && (
+            <MenuItem
+              icon="format_quote"
+              label="Copy as Markdown"
+              onClick={runAndClose(() => {
+                const cleanPageUrl = sanitizeUrl(menu.pageURL);
+                onCopyMarkdown(
+                  `> "${menu.selectionText}"\n— [${hostnameOf(cleanPageUrl)}](${cleanPageUrl})`,
+                );
+              })}
+            />
+          )}
           <MenuItem
             icon="search"
             label={`Search "${truncateText(menu.selectionText)}"`}

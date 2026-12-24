@@ -3,10 +3,10 @@ import type { DownloadItem } from "../../hooks/useDownloads";
 
 interface DownloadsPanelProps {
   downloads: DownloadItem[];
-  onRemove: (id: number) => void;
+  onRemove: (id: string | number) => void;
   onClearCompleted: () => void;
-  onPause: (id: number) => void;
-  onCancel: (id: number) => void;
+  onPause: (id: string | number) => void;
+  onCancel: (id: string | number) => void;
   onOpenFile: (filePath: string) => void;
   onShowInFolder: (filePath: string) => void;
 }

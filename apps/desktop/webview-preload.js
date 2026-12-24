@@ -42,6 +42,8 @@ const { ipcRenderer } = require('electron')
     '1', '2', '3', '4', '5', '6', '7', '8', '9',
   ])
 
+  const ONE_SHOT_KEYS = new Set(['t', 'w', 'n', 'p', 'k', 'd'])
+
   const CANONICAL_KEYS = {
     tab: 'Tab',
     f5: 'F5',
@@ -65,11 +67,26 @@ const { ipcRenderer } = require('electron')
 
     const editable = isEditableTarget(event.target)
 
+    // Forward DevTools shortcuts (F12 or Ctrl/Cmd+Shift+I) to the host.
+    if ((!ctrlOrCmd && !altKey && !shiftKey && lower === 'f12') ||
+        (ctrlOrCmd && shiftKey && !altKey && lower === 'i')) {
+      if (event.repeat) return
+      event.preventDefault()
+      event.stopPropagation()
+      sendToHost('axiom-devtools')
+      return
+    }
+
     if (ctrlOrCmd && !altKey) {
       if (editable && EDITABLE_CTRL_PROTECTED.has(lower)) {
         return
       }
       if (CTRL_KEYS.has(lower)) {
+        if (event.repeat && ONE_SHOT_KEYS.has(lower)) {
+          event.preventDefault()
+          event.stopPropagation()
+          return
+        }
         handled = true
       } else if ((lower === 'delete' || lower === 'backspace') && shiftKey) {
         handled = true
@@ -137,7 +154,20 @@ const { ipcRenderer } = require('electron')
   window.addEventListener('keyup', scheduleSelectionEmit, true)
   window.addEventListener('mousedown', clearSelection, true)
   window.addEventListener('scroll', clearSelection, true)
-  window.addEventListener('blur', clearSelection)
+  let blurTimer = null
+  window.addEventListener('blur', () => {
+    if (blurTimer !== null) clearTimeout(blurTimer)
+    blurTimer = setTimeout(() => {
+      blurTimer = null
+      clearSelection()
+    }, 120)
+  })
+  window.addEventListener('focus', () => {
+    if (blurTimer !== null) {
+      clearTimeout(blurTimer)
+      blurTimer = null
+    }
+  })
 
   document.addEventListener('selectionchange', () => {
     try {

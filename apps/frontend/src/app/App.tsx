@@ -389,6 +389,8 @@ function App() {
     bgImage,
     setCustomBg,
     resetBackground,
+    brandAccentId,
+    setBrandAccentId,
   } = useTheme();
 
   const {
@@ -626,6 +628,12 @@ function App() {
       showToast("Copied selection", "content_copy");
       return;
     }
+    if (action === "copy-md") {
+      const md = `> "${text}"\n— [${activeTab?.title || "Source"}](${activeTab?.url || ""})`;
+      void navigator.clipboard?.writeText(md).catch(() => {});
+      showToast("Copied quote as Markdown", "format_quote");
+      return;
+    }
     const prompt =
       action === "explain"
         ? `Explain this clearly:\n\n"${text}"`
@@ -775,6 +783,9 @@ function App() {
   function getSearchUrl(text: string): string {
     const value = text.trim();
     if (!value) return "";
+    if (/^:\d{2,5}(\/.*)?$/.test(value)) {
+      return `http://localhost${value}`;
+    }
     const isUrl = /^(https?:\/\/)?(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#]\S*)?$/i.test(value);
     if (isUrl) {
       if (/^https?:\/\//i.test(value)) return value;
@@ -937,6 +948,10 @@ function App() {
       element.addEventListener("ipc-message", ((event: IpcMessageEvent) => {
         const channel = event.channel;
         const payload = event.args?.[0];
+        if (channel === "axiom-devtools") {
+          window.electronAPI?.toggleDevTools?.();
+          return;
+        }
         if (channel === "axiom-key" && payload && typeof payload === "object") {
           const k = payload as { key: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean };
           window.dispatchEvent(new KeyboardEvent("keydown", { ...k, bubbles: true, cancelable: true }));
@@ -1383,6 +1398,85 @@ function App() {
     webviewRefs.current.get(tabId)?.loadURL(url);
   }
 
+  function handleExportWorkspaceSnapshot() {
+    const wsFolders = tabFolders.filter((f) => f.workspaceId === activeWorkspace.id);
+    const folderNameById = new Map(wsFolders.map((f) => [f.id, f.name]));
+    const openTabs = workspaceTabs
+      .filter((t) => !t.closing && Boolean(t.initialUrl && !t.internalPage))
+      .map((t) => ({
+        title: t.title,
+        url: t.url || t.initialUrl || "",
+        pinned: Boolean(t.pinned),
+        folderName: t.folderId ? folderNameById.get(t.folderId) : undefined,
+      }));
+    const snapshot = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      workspace: {
+        name: activeWorkspace.name,
+        icon: activeWorkspace.icon,
+        color: activeWorkspace.color,
+        isolatedSession: Boolean(activeWorkspace.isolatedSession),
+      },
+      folders: wsFolders.map((f) => f.name),
+      tabs: openTabs,
+    };
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const slug = activeWorkspace.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "workspace";
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `axiom-workspace-${slug}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`Exported "${activeWorkspace.name}" snapshot`, "download");
+  }
+
+  function handleImportWorkspaceSnapshot(file: File) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || "")) as {
+          workspace?: { name?: string; icon?: string; color?: string; isolatedSession?: boolean };
+          folders?: string[];
+          tabs?: Array<{ title?: string; url?: string; pinned?: boolean; folderName?: string }>;
+        };
+        const wsName = parsed.workspace?.name?.trim() || "Imported Workspace";
+        const created = createWorkspace(
+          wsName,
+          parsed.workspace?.icon || "work",
+          parsed.workspace?.color || "#8b7cff",
+          Boolean(parsed.workspace?.isolatedSession),
+        );
+        const folderIdByName = new Map<string, string>();
+        for (const fName of parsed.folders ?? []) {
+          if (typeof fName === "string" && fName.trim()) {
+            const fld = createTabFolder(created.id, fName.trim());
+            folderIdByName.set(fName.trim(), fld.id);
+          }
+        }
+        setActiveWorkspaceId(created.id);
+        switchWorkspace(created.id);
+        const validTabs = (parsed.tabs ?? []).filter(
+          (t) => typeof t.url === "string" && /^https?:\/\//i.test(t.url),
+        );
+        for (const t of validTabs) {
+          const newId = addTab(t.url!, t.title, created.id, { background: true });
+          if (t.pinned) togglePinTab(newId);
+          else if (t.folderName && folderIdByName.has(t.folderName)) {
+            moveTabToFolder(newId, folderIdByName.get(t.folderName));
+          }
+        }
+        showToast(`Imported "${created.name}" (${validTabs.length} tabs)`, "upload_file");
+      } catch {
+        showToast("Invalid workspace snapshot file", "error");
+      }
+    };
+    reader.readAsText(file);
+  }
+
   function renderWorkspaceHub() {
     const embeddedSidebar = !verticalTabs ? (
       <VerticalTabBar
@@ -1487,6 +1581,8 @@ function App() {
           onTogglePinTab={togglePinTab}
           onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
           onSummarizeWorkspace={handleSummarizeWorkspace}
+          onExportSnapshot={handleExportWorkspaceSnapshot}
+          onImportSnapshot={handleImportWorkspaceSnapshot}
         />
       </Suspense>
     );
@@ -1564,6 +1660,8 @@ function App() {
           onToggleVerticalTabs={handleToggleVerticalTabs}
           zenMode={zenMode}
           onToggleZenMode={handleToggleZenMode}
+          brandAccentId={brandAccentId}
+          onBrandAccentChange={setBrandAccentId}
         />
         </Suspense>
       );
@@ -2126,6 +2224,8 @@ function App() {
               onToggleVerticalTabs={handleToggleVerticalTabs}
               zenMode={zenMode}
               onToggleZenMode={handleToggleZenMode}
+              brandAccentId={brandAccentId}
+              onBrandAccentChange={setBrandAccentId}
             />
             </Suspense>
           )}
@@ -2307,6 +2407,10 @@ function App() {
         onCopyCleanLink={(cleanUrl) => {
           void navigator.clipboard?.writeText(cleanUrl).catch(() => {});
           showToast("Clean link copied", "link");
+        }}
+        onCopyMarkdown={(md) => {
+          void navigator.clipboard?.writeText(md).catch(() => {});
+          showToast("Copied as Markdown", "format_quote");
         }}
         onAskAI={(prompt) => {
           setAiOpen(true);

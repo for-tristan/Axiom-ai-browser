@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 
 export interface DownloadItem {
   /** Unique id assigned by the main process. */
-  id: number;
+  id: string | number;
   fileName: string;
   state: "progressing" | "completed" | "cancelled" | "interrupted";
   /** Absolute path where the file was saved (set once the save dialog closes). */
@@ -106,7 +106,7 @@ export function useDownloads() {
     return unsubscribe;
   }, []);
 
-  const removeDownload = useCallback((id: number) => {
+  const removeDownload = useCallback((id: string | number) => {
     setDownloads((prev) => prev.filter((d) => d.id !== id));
   }, []);
 
@@ -114,11 +114,11 @@ export function useDownloads() {
     setDownloads((prev) => prev.filter((d) => d.state === "progressing"));
   }, []);
 
-  const pauseDownload = useCallback((id: number) => {
+  const pauseDownload = useCallback((id: string | number) => {
     window.electronAPI?.pauseDownload?.(id);
   }, []);
 
-  const cancelDownload = useCallback((id: number) => {
+  const cancelDownload = useCallback((id: string | number) => {
     window.electronAPI?.cancelDownload?.(id);
   }, []);
 

@@ -5,7 +5,8 @@ export type SelectionToolbarAction =
   | "explain"
   | "summarize"
   | "translate"
-  | "copy";
+  | "copy"
+  | "copy-md";
 
 export interface SelectionToolbarProps {
   selection: { text: string; x: number; y: number } | null;
@@ -120,6 +121,19 @@ export function SelectionToolbar({
           content_copy
         </span>
         <span>Copy</span>
+      </button>
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onAction("copy-md", selection.text)}
+        aria-label="Copy as Markdown quote"
+        title="Copy as Markdown"
+        className="tactile-press flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-on-surface hover:bg-surface-container-high whitespace-nowrap transition-colors cursor-pointer"
+      >
+        <span className="material-symbols-outlined text-[15px] leading-none">
+          format_quote
+        </span>
+        <span>Quote</span>
       </button>
       <button
         type="button"

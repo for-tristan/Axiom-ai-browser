@@ -1,6 +1,6 @@
 /** A download progress/state update sent from the main process. */
 export interface DownloadUpdate {
-  id: number;
+  id: string | number;
   state: "progressing" | "completed" | "cancelled" | "interrupted";
   fileName: string;
   savePath?: string;
@@ -78,9 +78,9 @@ export interface IElectronAPI {
   /** Reveal a downloaded file in the OS file manager. */
   showInFolder: (filePath: string) => Promise<void>;
   /** Pause/resume an active download (toggles). */
-  pauseDownload: (id: number) => void;
+  pauseDownload: (id: string | number) => void;
   /** Cancel an active download. */
-  cancelDownload: (id: number) => void;
+  cancelDownload: (id: string | number) => void;
   /** Read a local PDF file's bytes (Buffer→ArrayBuffer) for in-app viewing
    *  and AI text extraction. Used by the in-app PDF viewer. */
   readPdfBytes: (filePath: string) => Promise<ArrayBuffer>;

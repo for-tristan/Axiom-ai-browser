@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ChangeEvent } from "react";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
+import { BRAND_ACCENTS, type BrandAccentId } from "../../hooks/useTheme";
 
 interface SettingsPageProps {
   isDark: boolean;
@@ -24,6 +25,9 @@ interface SettingsPageProps {
   /** General → Focus mode toggle (auto-hide tabs & toolbar). */
   zenMode?: boolean;
   onToggleZenMode?: () => void;
+  /** Appearance → live brand accent preset. */
+  brandAccentId?: BrandAccentId;
+  onBrandAccentChange?: (id: BrandAccentId) => void;
 }
 
 type SettingsSectionTab =
@@ -137,6 +141,8 @@ export function SettingsPage({
   onToggleVerticalTabs,
   zenMode = false,
   onToggleZenMode,
+  brandAccentId = "violet",
+  onBrandAccentChange,
 }: SettingsPageProps) {
   const [activeTab, setActiveTabState] = useState<SettingsSectionTab>(() => {
     try {
@@ -616,6 +622,47 @@ export function SettingsPage({
                         />
                       </span>
                     </button>
+                  </div>
+                  <div className="settings-card-row p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-lg">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                          palette
+                        </span>
+                        Brand Accent
+                      </span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        Live-preview Axiom&apos;s primary accent color across the browser chrome.
+                      </span>
+                    </div>
+                    <div role="radiogroup" aria-label="Brand accent color" className="flex items-center gap-gutter-sm flex-wrap">
+                      {(Object.keys(BRAND_ACCENTS) as BrandAccentId[]).map((id) => {
+                        const preset = BRAND_ACCENTS[id];
+                        const active = brandAccentId === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            title={preset.label}
+                            onClick={() => onBrandAccentChange?.(id)}
+                            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border font-label text-label-sm transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                              active
+                                ? "bg-surface-container border-primary text-on-surface shadow-[0_0_12px_-3px_rgb(var(--c-primary)/0.45)]"
+                                : "bg-surface/60 border-outline-subtle text-on-surface-variant hover:text-on-surface hover:border-primary/40"
+                            }`}
+                          >
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0"
+                              style={{ backgroundColor: preset.swatch }}
+                              aria-hidden="true"
+                            />
+                            <span>{preset.shortLabel}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                   {onToggleVerticalTabs && (
                     <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
