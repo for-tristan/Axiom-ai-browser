@@ -1,5 +1,5 @@
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { renderMarkdown } from "./markdown";
 import "./AIChat.css";
 
@@ -72,7 +72,14 @@ export function AIChat({
   // Keep a separate chat thread per workspace so switching between Work and
   // Research preserves each conversation cleanly.
   const [messagesByWorkspace, setMessagesByWorkspace] = useState<Record<string, ChatMessage[]>>({});
-  const messages = messagesByWorkspace[workspaceId] ?? [];
+  const messages = useMemo(
+    () => messagesByWorkspace[workspaceId] ?? [],
+    [messagesByWorkspace, workspaceId],
+  );
+  const lastMessage = messages[messages.length - 1];
+  const isStreaming = Boolean(
+    lastMessage && lastMessage.role === "assistant" && lastMessage.complete === false,
+  );
   const setMessagesForWorkspace = (
     targetWsId: string,
     updater: (prev: ChatMessage[]) => ChatMessage[],
@@ -639,40 +646,55 @@ export function AIChat({
           />
         )}
         <div className="ai-sidebar-inner">
-          <div className="ai-header">
-            <div className="ai-title-wrap">
-              <div className="ai-title-meta">
-                <div className="ai-title">Axiom AI</div>
-                <div className="ai-subtitle" title={activeTitle || activeUrl || pdfFileName || ""}>
-                  {isSplitView
-                    ? "Reading both split panes"
-                    : activeTitle || activeUrl
-                      ? activeTitle || activeUrl
-                      : pdfFileName || ""}
+          <div className="ai-sidebar-header">
+            <div className="ai-header">
+              <div className="ai-title-wrap">
+                <div className="ai-title-meta">
+                  <div className="ai-title">Axiom AI</div>
+                  <div className="ai-subtitle" title={activeTitle || activeUrl || pdfFileName || ""}>
+                    {isSplitView
+                      ? "Reading both split panes"
+                      : activeTitle || activeUrl
+                        ? activeTitle || activeUrl
+                        : pdfFileName || ""}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="ai-header-controls">
-              {messages.length > 0 && (
+              <div className="ai-header-controls">
+                {messages.length > 0 && (
+                  <button
+                    className="ai-ctrl-btn"
+                    title="Clear chat"
+                    type="button"
+                    onClick={() => setMessagesForWorkspace(workspaceId, () => [])}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">restart_alt</span>
+                  </button>
+                )}
                 <button
                   className="ai-ctrl-btn"
-                  title="Clear chat"
+                  title="Close AI Assistant"
                   type="button"
-                  onClick={() => setMessagesForWorkspace(workspaceId, () => [])}
+                  onClick={onClose}
                 >
-                  <span className="material-symbols-outlined" aria-hidden="true">restart_alt</span>
+                  <span className="material-symbols-outlined" aria-hidden="true">close</span>
                 </button>
-              )}
-              <button
-                className="ai-ctrl-btn"
-                title="Close AI Assistant"
-                type="button"
-                onClick={onClose}
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">close</span>
-              </button>
+              </div>
             </div>
+            {workspaceName && (
+              <div
+                className="ai-context-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-surface-container-low border border-outline-subtle/80 text-[11px] font-label text-on-surface-variant self-start max-w-full"
+                title={`Context: ${workspaceName} Workspace`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: workspaceColor || "rgb(var(--c-primary))" }}
+                  aria-hidden="true"
+                />
+                <span className="truncate">Context: {workspaceName} Workspace</span>
+              </div>
+            )}
           </div>
 
           {/* The Chat / Notes / PDF toggle is always available. Notes must be
@@ -1024,7 +1046,7 @@ export function AIChat({
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-subtle/70 mb-2">
                     <span
                       className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: workspaceColor || "var(--c-primary)" }}
+                      style={{ backgroundColor: workspaceColor || "rgb(var(--c-primary))" }}
                       aria-hidden="true"
                     />
                     {workspaceIcon && (
@@ -1234,68 +1256,75 @@ export function AIChat({
 
           {activePanel !== "notes" && (
           <>
-          {activePanel === "chat" && messages.length > 0 && activeUrl && (
-            <div className="ai-quick-bar">
-              {isSplitView ? (
-                <>
-                  <button
-                    type="button"
-                    className="ai-quick-chip"
-                    disabled={isTyping || pdfUploading}
-                    onClick={() =>
-                      void handleSendMessage("Compare the two open pages side by side, highlighting key similarities and differences.")
-                    }
-                  >
-                    <span className="material-symbols-outlined" aria-hidden="true">compare_arrows</span>
-                    Compare panes
-                  </button>
-                  <button
-                    type="button"
-                    className="ai-quick-chip"
-                    disabled={isTyping || pdfUploading}
-                    onClick={() =>
-                      void handleSendMessage("Synthesize the key takeaways from both open pages.")
-                    }
-                  >
-                    <span className="material-symbols-outlined" aria-hidden="true">summarize</span>
-                    Summarize both
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="ai-quick-chip"
-                    disabled={isTyping || pdfUploading}
-                    onClick={() =>
-                      void handleSendMessage("Summarize the main points of this page concisely.")
-                    }
-                  >
-                    <span className="material-symbols-outlined" aria-hidden="true">summarize</span>
-                    Summarize page
-                  </button>
-                  <button
-                    type="button"
-                    className="ai-quick-chip"
-                    disabled={isTyping || pdfUploading}
-                    onClick={() =>
-                      void handleSendMessage("List the key takeaways and action items from this page.")
-                    }
-                  >
-                    <span className="material-symbols-outlined" aria-hidden="true">checklist</span>
-                    Key takeaways
-                  </button>
-                </>
-              )}
-            </div>
-          )}
+          {activePanel === "chat" &&
+            ((workspaceWebTabCount >= 2 && getWorkspaceContent) || activeUrl) && (
+              <div className="ai-docked-chips" role="group" aria-label="Quick actions">
+                {workspaceWebTabCount >= 2 && getWorkspaceContent ? (
+                  <>
+                    <button
+                      type="button"
+                      className="ai-docked-chip tactile-press"
+                      disabled={isTyping || isStreaming || pdfUploading}
+                      onClick={() =>
+                        void handleSendMessage(
+                          "Summarize all open tabs in this workspace concisely, grouping key themes and takeaways.",
+                          { useWorkspaceContext: true },
+                        )
+                      }
+                    >
+                      <span className="material-symbols-outlined" aria-hidden="true">workspaces</span>
+                      <span>Summarize workspace</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ai-docked-chip tactile-press"
+                      disabled={isTyping || isStreaming || pdfUploading}
+                      onClick={() =>
+                        void handleSendMessage(
+                          "Compare and contrast the main points across the open tabs in this workspace.",
+                          { useWorkspaceContext: true },
+                        )
+                      }
+                    >
+                      <span className="material-symbols-outlined" aria-hidden="true">compare_arrows</span>
+                      <span>Compare open tabs</span>
+                    </button>
+                  </>
+                ) : activeUrl ? (
+                  <>
+                    <button
+                      type="button"
+                      className="ai-docked-chip tactile-press"
+                      disabled={isTyping || isStreaming || pdfUploading}
+                      onClick={() =>
+                        void handleSendMessage("Summarize the main points of this page concisely.")
+                      }
+                    >
+                      <span className="material-symbols-outlined" aria-hidden="true">summarize</span>
+                      <span>Summarize page</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ai-docked-chip tactile-press"
+                      disabled={isTyping || isStreaming || pdfUploading}
+                      onClick={() =>
+                        void handleSendMessage("List the key takeaways and action items from this page.")
+                      }
+                    >
+                      <span className="material-symbols-outlined" aria-hidden="true">checklist</span>
+                      <span>Key takeaways</span>
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            )}
           <div className="ai-input-area">
             <input
               type="text"
               className="ai-input-field"
               placeholder={
-                activeUrl
-                  ? "Ask a question..."
+                activePanel === "chat"
+                  ? `Ask about ${workspaceName ? `${workspaceName} workspace` : "anything"}...`
                   : chatMode === "web"
                     ? "Search the web..."
                     : "Ask a question..."

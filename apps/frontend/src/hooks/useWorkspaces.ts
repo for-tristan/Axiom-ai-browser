@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import type { Workspace } from "../types/browser";
+import type { TabFolder, Workspace } from "../types/browser";
 
 const WORKSPACES_KEY = "axiom-workspaces-v1";
 const ACTIVE_WORKSPACE_KEY = "axiom-active-workspace-v1";
+const FOLDERS_KEY = "axiom-workspace-folders-v1";
 
 export const WORKSPACE_ICONS = [
   "person",
@@ -28,7 +29,34 @@ const DEFAULT_WORKSPACES: Workspace[] = [
   { id: "ws-personal", name: "Personal", icon: "person", color: "#8b7cff", createdAt: 1 },
   { id: "ws-work", name: "Work", icon: "work", color: "#38bdf8", createdAt: 2 },
   { id: "ws-research", name: "Research", icon: "science", color: "#34d399", createdAt: 3 },
+  { id: "ws-design", name: "Design", icon: "palette", color: "#f472b6", createdAt: 4 },
 ];
+
+function loadFolders(): TabFolder[] {
+  try {
+    const raw = localStorage.getItem(FOLDERS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is TabFolder => {
+      if (!item || typeof item !== "object") return false;
+      const f = item as Partial<TabFolder>;
+      return (
+        typeof f.id === "string" &&
+        typeof f.workspaceId === "string" &&
+        typeof f.name === "string"
+      );
+    }).map((f) => ({
+      id: f.id,
+      workspaceId: f.workspaceId,
+      name: f.name,
+      ...(typeof f.collapsed === "boolean" ? { collapsed: f.collapsed } : {}),
+      createdAt: typeof f.createdAt === "number" ? f.createdAt : Date.now(),
+    }));
+  } catch {
+    return [];
+  }
+}
 
 function loadWorkspaces(): Workspace[] {
   try {
@@ -67,6 +95,7 @@ export function useWorkspaces() {
   const [activeWorkspaceId, setActiveWorkspaceIdState] = useState<string>(() =>
     loadActiveWorkspaceId(loadWorkspaces()),
   );
+  const [folders, setFolders] = useState<TabFolder[]>(loadFolders);
 
   useEffect(() => {
     try {
@@ -83,6 +112,14 @@ export function useWorkspaces() {
       // ignore storage errors
     }
   }, [activeWorkspaceId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FOLDERS_KEY, JSON.stringify(folders));
+    } catch {
+      // ignore storage errors
+    }
+  }, [folders]);
 
   const activeWorkspace =
     workspaces.find((ws) => ws.id === activeWorkspaceId) ?? workspaces[0];
@@ -128,10 +165,44 @@ export function useWorkspaces() {
     if (remaining.length === workspaces.length) return null;
     const fallbackId = remaining[0].id;
     setWorkspaces(remaining);
+    setFolders((prev) =>
+      prev.map((f) => (f.workspaceId === id ? { ...f, workspaceId: fallbackId } : f)),
+    );
     if (activeWorkspaceId === id) {
       setActiveWorkspaceIdState(fallbackId);
     }
     return fallbackId;
+  }
+
+  function createFolder(workspaceId: string, name: string): TabFolder {
+    const trimmed = name.trim() || "Untitled folder";
+    const folder: TabFolder = {
+      id: `fld-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      workspaceId,
+      name: trimmed,
+      collapsed: false,
+      createdAt: Date.now(),
+    };
+    setFolders((prev) => [...prev, folder]);
+    return folder;
+  }
+
+  function renameFolder(folderId: string, name: string) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setFolders((prev) =>
+      prev.map((f) => (f.id === folderId ? { ...f, name: trimmed } : f)),
+    );
+  }
+
+  function deleteFolder(folderId: string) {
+    setFolders((prev) => prev.filter((f) => f.id !== folderId));
+  }
+
+  function toggleFolderCollapsed(folderId: string) {
+    setFolders((prev) =>
+      prev.map((f) => (f.id === folderId ? { ...f, collapsed: !f.collapsed } : f)),
+    );
   }
 
   return {
@@ -142,5 +213,10 @@ export function useWorkspaces() {
     createWorkspace,
     updateWorkspace,
     deleteWorkspace,
+    folders,
+    createFolder,
+    renameFolder,
+    deleteFolder,
+    toggleFolderCollapsed,
   };
 }

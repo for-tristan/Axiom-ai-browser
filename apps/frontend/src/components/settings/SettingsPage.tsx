@@ -82,6 +82,8 @@ const SHORTCUTS: { action: string; keys: string }[] = [
   { action: "Split view", keys: "Ctrl+\\" },
   { action: "Command palette", keys: "Ctrl+Shift+P" },
   { action: "AI search / Assistant", keys: "Ctrl+K" },
+  { action: "Switch workspace 1–9", keys: "Alt+1 … Alt+9" },
+  { action: "Previous / next workspace", keys: "Ctrl+Alt+← / Ctrl+Alt+→" },
 ];
 
 /** A working on/off switch using the design's toggle-track/thumb classes. */

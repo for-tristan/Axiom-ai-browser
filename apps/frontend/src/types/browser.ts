@@ -18,6 +18,14 @@ export interface Workspace {
   createdAt: number;
 }
 
+export interface TabFolder {
+  id: string;
+  workspaceId: string;
+  name: string;
+  collapsed?: boolean;
+  createdAt: number;
+}
+
 export interface Tab {
   id: number;
   title: string;
@@ -35,6 +43,8 @@ export interface Tab {
   workspaceId?: string;
   /** Pinned tabs stay compact at the start of the workspace tab strip. */
   pinned?: boolean;
+  /** Optional folder inside the tab's workspace. */
+  folderId?: string;
   /** Absolute local path of a PDF opened in-app (only when internalPage === "pdf").
       The PDF is rendered by the in-app PdfViewer (via a file:// webview) and its
       text is extracted for the AI exactly like a normal web page. */

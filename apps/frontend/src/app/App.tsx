@@ -4,8 +4,6 @@ import AIChat from "../features/assistant/AIChat";
 import { TabBar } from "../components/layout/TabBar";
 import { VerticalTabBar } from "../components/layout/VerticalTabBar";
 import { NavigationBar } from "../components/layout/NavigationBar";
-import { ShortcutsGrid } from "../components/search/ShortcutsGrid";
-import { HomeSearchComposer } from "../components/search/HomeSearchComposer";
 import { FindInPageBar } from "../components/search/FindInPageBar";
 import { CommandPalette, type CommandActionId } from "../components/search/CommandPalette";
 import { SplitPaneHeader } from "../components/split/SplitPaneHeader";
@@ -15,9 +13,9 @@ import { BookmarksPage } from "../components/bookmarks/BookmarksPage";
 import { SettingsPage } from "../components/settings/SettingsPage";
 import { DownloadsPanel } from "../components/downloads/DownloadsPanel";
 import { PdfViewer } from "../components/pdf/PdfViewer";
-import { SiteFavicon } from "../components/common/SiteFavicon";
 import { Toast, type ToastData } from "../components/common/Toast";
 import { WorkspaceModal } from "../components/workspaces/WorkspaceModal";
+import { WorkspaceOverview } from "../components/workspaces/WorkspaceOverview";
 import { useTabs } from "../hooks/useTabs";
 import { useWorkspaces } from "../hooks/useWorkspaces";
 import { useShortcuts } from "../hooks/useShortcuts";
@@ -111,20 +109,6 @@ function hostnameOf(url: string): string {
   }
 }
 
-// Relative time label for the home page "Recent Activity" list
-// (e.g. 14m ago, 1h ago, 3d ago). Falls back to a date for older items.
-function formatRelativeTime(timestamp: number): string {
-  const seconds = Math.max(1, Math.floor((Date.now() - timestamp) / 1000));
-  if (seconds < 60) return `${seconds}s ago`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return new Date(timestamp).toLocaleDateString();
-}
-
 type FaviconEvent = Event & { favicons?: string[] };
 type PageTitleEvent = Event & { title: string };
 type LoadFailureEvent = Event & {
@@ -147,6 +131,11 @@ function App() {
     createWorkspace,
     updateWorkspace,
     deleteWorkspace,
+    folders: tabFolders,
+    createFolder: createTabFolder,
+    renameFolder: renameTabFolder,
+    deleteFolder: deleteTabFolder,
+    toggleFolderCollapsed: toggleTabFolderCollapsed,
   } = useWorkspaces();
 
   const {
@@ -164,6 +153,8 @@ function App() {
     closeTabsToRight,
     duplicateTab,
     togglePinTab,
+    moveTabToFolder,
+    clearFolderFromTabs,
     moveTabToWorkspace,
     switchWorkspace,
     reassignWorkspaceTabs,
@@ -229,6 +220,20 @@ function App() {
       setAddressQuery(nextTab?.url ?? "");
     }
     showToast(`Deleted "${ws.name}" workspace`, "delete");
+  }
+
+  function handleDeleteFolder(folderId: string) {
+    clearFolderFromTabs(folderId);
+    deleteTabFolder(folderId);
+    showToast("Folder removed", "folder_off");
+  }
+
+  function handleSummarizeWorkspace() {
+    setAiOpen(true);
+    setPendingAiPrompt({
+      id: Date.now(),
+      text: `Summarize the key topics and main points across all open tabs in the ${activeWorkspace.name} workspace.`,
+    });
   }
 
   function handleSelectTabFromPalette(tabId: number) {
@@ -365,7 +370,7 @@ function App() {
   const findInputRef = useRef<HTMLInputElement>(null);
 
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [verticalTabs, setVerticalTabs] = useState(() => localStorage.getItem("axiom-vertical-tabs") === "1");
+  const [verticalTabs, setVerticalTabs] = useState(() => localStorage.getItem("axiom-vertical-tabs") !== "0");
   const [verticalCollapsed, setVerticalCollapsed] = useState(() => localStorage.getItem("axiom-vertical-collapsed") === "1");
 
   function handleToggleVerticalTabs() {
@@ -429,16 +434,6 @@ function App() {
   const [addError, setAddError] = useState("");
   const [draggedTabId, setDraggedTabId] = useState<number | null>(null);
   const [dragOverTabId, setDragOverTabId] = useState<number | null>(null);
-
-  // Time-based greeting — recomputed when the component re-renders.
-  // 5–11: Good morning, 12–16: Good afternoon, 17–4: Good evening.
-  // Cheap to compute so no need for a timer/state.
-  const greeting = useMemo(() => {
-    const h = new Date().getHours();
-    if (h >= 5 && h < 12) return "Good morning";
-    if (h >= 12 && h < 17) return "Good afternoon";
-    return "Good evening";
-  }, []);
 
   useEffect(() => {
     localStorage.setItem(AI_OPEN_KEY, aiOpen ? "1" : "0");
@@ -540,7 +535,6 @@ function App() {
   // onSelectTab handler (which updates addressQuery) doesn't fire on
   // close — closeTab switches the active tab internally.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setAddressQuery(activeTab?.url ?? "");
   }, [activeTabId, activeTab?.url]);
 
@@ -1246,38 +1240,42 @@ function App() {
     }
 
     return (
-      <main className="canvas-ambient flex-1 min-w-0 flex flex-col items-center px-gutter-xl py-section-sm overflow-y-auto pointer-events-auto">
-        <div className="w-full max-w-3xl flex flex-col gap-section-sm my-auto">
-          <div className="w-full flex flex-col items-center gap-gutter-lg">
-            <header className="flex flex-col items-center text-center gap-gutter-xs">
-              <h1 className="font-display text-display-lg-mobile md:text-display-lg text-on-surface text-balance">{greeting}.</h1>
-              <p className="font-body text-body-lg text-on-surface-variant/85 text-pretty">What would you like to explore today?</p>
-            </header>
-
-            <HomeSearchComposer
-              query={query}
-              onQueryChange={setQuery}
-              inputRef={homeSearchInputRef}
-              searchEngineId={searchEngineId}
-              onSearchEngineChange={setSearchEngineId}
-              isDark={isDark}
-              onSearch={navigateTo}
-              onAskAI={(prompt) => {
-                setAiOpen(true);
-                setPendingAiPrompt({ id: Date.now(), text: prompt });
-                setQuery("");
-              }}
-            />
-          </div>
-
-          <section aria-labelledby="quick-access-heading" className="flex flex-col gap-gutter-md">
-            <div className="flex items-center justify-between px-gutter-xs">
-              <h2 id="quick-access-heading" className="font-label text-label-md text-neutral-90">Quick Access</h2>
-            </div>
-            <ShortcutsGrid shortcuts={shortcuts} onNavigate={navigateTo} onRemove={removeShortcut} onOpenAdd={() => { setNewName(""); setNewUrl(""); setAddError(""); setAddOpen(true); }} />
-          </section>
-        </div>
-      </main>
+      <WorkspaceOverview
+        key={activeWorkspaceId}
+        activeWorkspace={activeWorkspace}
+        workspaceTabs={workspaceTabs}
+        folders={tabFolders}
+        query={query}
+        onQueryChange={setQuery}
+        homeSearchInputRef={homeSearchInputRef}
+        searchEngineId={searchEngineId}
+        onSearchEngineChange={setSearchEngineId}
+        isDark={isDark}
+        onSearch={navigateTo}
+        onAskAI={(prompt) => {
+          setAiOpen(true);
+          setPendingAiPrompt({ id: Date.now(), text: prompt });
+          setQuery("");
+        }}
+        onNavigate={navigateTo}
+        onSelectTab={(id) => {
+          selectTab(id);
+          setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
+        }}
+        onCloseTab={(id) => closeTab(id)}
+        onTogglePinTab={togglePinTab}
+        onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
+        onSummarizeWorkspace={handleSummarizeWorkspace}
+        shortcuts={shortcuts}
+        onRemoveShortcut={removeShortcut}
+        onOpenAddShortcut={() => {
+          setNewName("");
+          setNewUrl("");
+          setAddError("");
+          setAddOpen(true);
+        }}
+        bookmarks={bookmarks}
+      />
     );
   }
 
@@ -1352,14 +1350,21 @@ function App() {
         onSelectTab={(id) => { selectTab(id); setAddressQuery(tabs.find(t => t.id === id)?.url ?? ""); }}
         onCloseTab={(e, id) => { e.stopPropagation(); closeTab(id); }}
         onAddTab={() => addTab()}
-        onTabDragStart={(e, id) => { setDraggedTabId(id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(id)); }}
+        onTabDragStart={(e, id) => {
+          setDraggedTabId(id);
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("application/x-axiom-tab-id", String(id));
+          e.dataTransfer.setData("text/plain", String(id));
+        }}
         onTabDrop={(e, targetId) => {
           e.preventDefault();
-          const sourceId = Number(e.dataTransfer.getData("text/plain"));
+          const raw = e.dataTransfer.getData("application/x-axiom-tab-id") || e.dataTransfer.getData("text/plain");
+          const sourceId = Number(raw);
           if (sourceId && sourceId !== targetId) {
             setTabs(prev => {
               const sourceIndex = prev.findIndex(t => t.id === sourceId);
               const targetIndex = prev.findIndex(t => t.id === targetId);
+              if (sourceIndex < 0 || targetIndex < 0) return prev;
               const newTabs = [...prev];
               const [moved] = newTabs.splice(sourceIndex, 1);
               newTabs.splice(targetIndex, 0, moved);
@@ -1376,6 +1381,8 @@ function App() {
         onCloseTabsToRight={closeTabsToRight}
         onDuplicateTab={duplicateTab}
         onTogglePinTab={togglePinTab}
+        folders={tabFolders}
+        onMoveTabToFolder={moveTabToFolder}
         onMoveTabToWorkspace={(tabId, wsId) => {
           moveTabToWorkspace(tabId, wsId);
           const ws = workspaces.find((w) => w.id === wsId);
@@ -1432,6 +1439,11 @@ function App() {
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         isSplitView={Boolean(activeSplitPair)}
         onToggleSplitView={handleToggleSplitView}
+        unifiedTopBar={verticalTabs}
+        sidebarCollapsed={verticalCollapsed}
+        onToggleSidebarCollapse={handleToggleVerticalCollapse}
+        onSwitchToTopTabs={handleToggleVerticalTabs}
+        workspaceColor={activeWorkspace.color}
       />
 
       <div className={`h-[1.5px] w-full bg-transparent overflow-hidden relative transition-opacity duration-focus-glow ${activeTab?.loading ? "opacity-100" : "opacity-0"}`}>
@@ -1450,6 +1462,16 @@ function App() {
             workspaces={workspaces}
             activeWorkspace={activeWorkspace}
             tabCountByWorkspace={tabCountByWorkspace}
+            folders={tabFolders}
+            onCreateFolder={(name) => createTabFolder(activeWorkspaceId, name)}
+            onRenameFolder={renameTabFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onToggleFolder={toggleTabFolderCollapsed}
+            onMoveTabToFolder={moveTabToFolder}
+            onTogglePinTab={togglePinTab}
+            onDuplicateTab={duplicateTab}
+            onCloseOthers={closeOthers}
+            onSplitTab={handleSplitWithTab}
             onSelectWorkspace={handleSwitchWorkspace}
             onCreateWorkspace={() => setWorkspaceModal({ open: true, mode: "create" })}
             onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
@@ -1464,14 +1486,21 @@ function App() {
             onAddTab={() => addTab()}
             draggedTabId={draggedTabId}
             dragOverTabId={dragOverTabId}
-            onTabDragStart={(e, id) => { setDraggedTabId(id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(id)); }}
+            onTabDragStart={(e, id) => {
+              setDraggedTabId(id);
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("application/x-axiom-tab-id", String(id));
+              e.dataTransfer.setData("text/plain", String(id));
+            }}
             onTabDrop={(e, targetId) => {
               e.preventDefault();
-              const sourceId = Number(e.dataTransfer.getData("text/plain"));
+              const raw = e.dataTransfer.getData("application/x-axiom-tab-id") || e.dataTransfer.getData("text/plain");
+              const sourceId = Number(raw);
               if (sourceId && sourceId !== targetId) {
                 setTabs((prev) => {
                   const sourceIndex = prev.findIndex((t) => t.id === sourceId);
                   const targetIndex = prev.findIndex((t) => t.id === targetId);
+                  if (sourceIndex < 0 || targetIndex < 0) return prev;
                   const newTabs = [...prev];
                   const [moved] = newTabs.splice(sourceIndex, 1);
                   newTabs.splice(targetIndex, 0, moved);
@@ -1703,138 +1732,42 @@ function App() {
           )}
 
           {!activeTab?.initialUrl && !activeTab?.internalPage && (
-            <main
-              className="canvas-ambient flex-1 min-w-0 flex flex-col items-center px-gutter-xl py-section-sm overflow-y-auto transition-all duration-300"
-              style={{
-                backgroundImage: `radial-gradient(640px 260px at 50% 0%, ${activeWorkspace.color}14, transparent 70%)`,
+            <WorkspaceOverview
+              key={activeWorkspaceId}
+              activeWorkspace={activeWorkspace}
+              workspaceTabs={workspaceTabs}
+              folders={tabFolders}
+              query={query}
+              onQueryChange={setQuery}
+              homeSearchInputRef={homeSearchInputRef}
+              searchEngineId={searchEngineId}
+              onSearchEngineChange={setSearchEngineId}
+              isDark={isDark}
+              onSearch={navigateTo}
+              onAskAI={(prompt) => {
+                setAiOpen(true);
+                setPendingAiPrompt({ id: Date.now(), text: prompt });
+                setQuery("");
               }}
-            >
-              <div className="w-full max-w-3xl flex flex-col gap-section-sm my-auto">
-                {/* Greeting + signature AI search bar */}
-                <div className="w-full flex flex-col items-center gap-gutter-lg">
-                  <header className="flex flex-col items-center text-center gap-gutter-xs">
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container-low/80 border border-outline-subtle/70 mb-1">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: activeWorkspace.color }}
-                        aria-hidden="true"
-                      />
-                      <span className="font-label text-[11px] text-on-surface-variant">
-                        {activeWorkspace.name} · {workspaceTabs.length} {workspaceTabs.length === 1 ? "tab" : "tabs"}
-                      </span>
-                    </div>
-                    <h1 className="font-display text-display-lg-mobile md:text-display-lg text-on-surface text-balance">{greeting}.</h1>
-                    <p className="font-body text-body-lg text-on-surface-variant/85 text-pretty">What would you like to explore today?</p>
-                  </header>
-
-                  <HomeSearchComposer
-                    query={query}
-                    onQueryChange={setQuery}
-                    inputRef={homeSearchInputRef}
-                    searchEngineId={searchEngineId}
-                    onSearchEngineChange={setSearchEngineId}
-                    isDark={isDark}
-                    onSearch={navigateTo}
-                    onAskAI={(prompt) => {
-                      setAiOpen(true);
-                      setPendingAiPrompt({ id: Date.now(), text: prompt });
-                      setQuery("");
-                    }}
-                  />
-                </div>
-
-                {/* Quick Access — live shortcuts */}
-                <section aria-labelledby="quick-access-heading" className="flex flex-col gap-gutter-md">
-                  <div className="flex items-center justify-between px-gutter-xs">
-                    <h2 id="quick-access-heading" className="font-label text-label-md text-neutral-90">Quick Access</h2>
-                  </div>
-                  <ShortcutsGrid shortcuts={shortcuts} onNavigate={navigateTo} onRemove={removeShortcut} onOpenAdd={() => { setNewName(""); setNewUrl(""); setAddError(""); setAddOpen(true); }} />
-                </section>
-
-                {/* Continue Browsing — recent bookmarks */}
-                {bookmarks.length > 0 && (
-                  <section aria-labelledby="continue-browsing-heading" className="flex flex-col gap-gutter-md">
-                    <div className="flex items-center justify-between px-gutter-xs">
-                      <h2 id="continue-browsing-heading" className="font-label text-label-md text-neutral-90">Continue Browsing</h2>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-stretch">
-                      {bookmarks.slice(0, 3).map((b) => (
-                        <button
-                          key={b.id}
-                          type="button"
-                          className="group glass-tile h-full rounded-lg p-gutter-md flex items-center gap-gutter-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus text-left"
-                          onClick={() => navigateTo(b.url)}
-                          title={b.url}
-                        >
-                          <span className="w-9 h-9 rounded-md bg-surface-container border border-outline-subtle flex items-center justify-center shrink-0 text-on-surface">
-                            <SiteFavicon url={b.url} favicon={b.favicon} className="w-4 h-4 rounded-sm object-contain" iconClassName="text-[16px]" />
-                          </span>
-                          <span className="min-w-0 flex-1 flex flex-col gap-gutter-xs">
-                            <span className="font-title text-title-md text-on-surface truncate">{b.title}</span>
-                            <span className="font-body text-body-sm text-on-surface-variant truncate">{hostnameOf(b.url)}</span>
-                          </span>
-                          <span className="material-symbols-outlined text-[16px] text-on-surface-variant opacity-0 group-hover:opacity-100 transition-opacity duration-hover-shift shrink-0" aria-hidden="true">arrow_outward</span>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {/* Recent Activity — recent history */}
-                {historyEntries.length > 0 && (
-                  <section aria-labelledby="recent-activity-heading" className="flex flex-col gap-gutter-sm">
-                    <div className="flex items-center justify-between px-gutter-xs">
-                      <h2 id="recent-activity-heading" className="font-label text-label-md text-neutral-90">Recent Activity</h2>
-                    </div>
-                    <ul className="flex flex-col divide-y divide-outline-subtle/70 rounded-xl bg-surface-container-low/50 border border-outline-subtle/60 px-gutter-lg">
-                      {historyEntries.slice(0, 3).map((h) => (
-                        <li key={h.id} className="py-gutter-md flex items-center justify-between gap-gutter-lg">
-                          <button type="button" className="flex items-center gap-gutter-md min-w-0 flex-1 text-left hover:opacity-80 transition-opacity" onClick={() => navigateTo(h.url)} title={h.url}>
-                            <SiteFavicon url={h.url} favicon={h.favicon} className="w-4 h-4 rounded-sm shrink-0 object-contain" iconClassName="text-[15px]" />
-                            <span className="font-body text-body-sm text-on-surface truncate">{h.title}</span>
-                          </button>
-                          <span className="font-label text-label-sm text-on-surface-variant tabular-nums shrink-0">{formatRelativeTime(h.visitedAt)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-
-                {addOpen && (
-                  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onMouseDown={() => setAddOpen(false)}>
-                    <form
-                      className="w-full max-w-sm mx-gutter-lg rounded-lg bg-surface-container border border-outline-subtle shadow-[0_22px_56px_-12px_rgba(0,0,0,0.8)] p-gutter-lg flex flex-col gap-gutter-md"
-                      onMouseDown={(e) => e.stopPropagation()}
-                      onSubmit={handleAddShortcut}
-                    >
-                      <h3 className="font-headline text-headline-md text-on-surface">Add shortcut</h3>
-                      <label className="font-label text-label-sm text-on-surface-variant">Name</label>
-                      <input
-                        value={newName}
-                        onChange={(e) => setNewName(e.target.value)}
-                        autoFocus
-                        className="w-full rounded-md bg-surface border border-outline-subtle px-gutter-md py-gutter-sm font-body text-body-md text-on-surface focus:border-outline-focus focus:ring-2 focus:ring-outline-focus/25 focus:outline-none"
-                      />
-                      <label className="font-label text-label-sm text-on-surface-variant">Website address</label>
-                      <input
-                        value={newUrl}
-                        onChange={(e) => { setNewUrl(e.target.value); setAddError(""); }}
-                        placeholder="example.com"
-                        className="w-full rounded-md bg-surface border border-outline-subtle px-gutter-md py-gutter-sm font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-outline-focus focus:ring-2 focus:ring-outline-focus/25 focus:outline-none"
-                      />
-                      {addError && <p className="font-body text-body-sm text-red-400">{addError}</p>}
-                      <div className="flex items-center justify-end gap-gutter-sm pt-gutter-xs">
-                        <button type="button" className="px-gutter-md py-gutter-sm rounded-md font-label text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-hover-shift" onClick={() => setAddOpen(false)}>Cancel</button>
-                        <button type="submit" className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-md bg-primary text-on-primary font-label text-label-md hover:bg-primary-70 transition-colors duration-hover-shift">
-                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
-                          Add shortcut
-                        </button>
-                      </div>
-                    </form>
-                  </div>
-                )}
-              </div>
-            </main>
+              onNavigate={navigateTo}
+              onSelectTab={(id) => {
+                selectTab(id);
+                setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
+              }}
+              onCloseTab={(id) => closeTab(id)}
+              onTogglePinTab={togglePinTab}
+              onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
+              onSummarizeWorkspace={handleSummarizeWorkspace}
+              shortcuts={shortcuts}
+              onRemoveShortcut={removeShortcut}
+              onOpenAddShortcut={() => {
+                setNewName("");
+                setNewUrl("");
+                setAddError("");
+                setAddOpen(true);
+              }}
+              bookmarks={bookmarks}
+            />
           )}
             </>
           )}
@@ -1915,6 +1848,39 @@ function App() {
         onClose={() => setWorkspaceModal({ open: false, mode: "create" })}
         onSubmit={workspaceModal.mode === "edit" ? handleEditWorkspaceSubmit : handleCreateWorkspaceSubmit}
       />
+      {addOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onMouseDown={() => setAddOpen(false)}>
+          <form
+            className="w-full max-w-sm mx-gutter-lg rounded-lg bg-surface-container border border-outline-subtle shadow-[0_22px_56px_-12px_rgba(0,0,0,0.8)] p-gutter-lg flex flex-col gap-gutter-md"
+            onMouseDown={(e) => e.stopPropagation()}
+            onSubmit={handleAddShortcut}
+          >
+            <h3 className="font-headline text-headline-md text-on-surface">Add shortcut</h3>
+            <label className="font-label text-label-sm text-on-surface-variant">Name</label>
+            <input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              autoFocus
+              className="w-full rounded-md bg-surface border border-outline-subtle px-gutter-md py-gutter-sm font-body text-body-md text-on-surface focus:border-outline-focus focus:ring-2 focus:ring-outline-focus/25 focus:outline-none"
+            />
+            <label className="font-label text-label-sm text-on-surface-variant">Website address</label>
+            <input
+              value={newUrl}
+              onChange={(e) => { setNewUrl(e.target.value); setAddError(""); }}
+              placeholder="example.com"
+              className="w-full rounded-md bg-surface border border-outline-subtle px-gutter-md py-gutter-sm font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-outline-focus focus:ring-2 focus:ring-outline-focus/25 focus:outline-none"
+            />
+            {addError && <p className="font-body text-body-sm text-red-400">{addError}</p>}
+            <div className="flex items-center justify-end gap-gutter-sm pt-gutter-xs">
+              <button type="button" className="px-gutter-md py-gutter-sm rounded-md font-label text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-hover-shift" onClick={() => setAddOpen(false)}>Cancel</button>
+              <button type="submit" className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-md bg-primary text-on-primary font-label text-label-md hover:bg-primary-70 transition-colors duration-hover-shift">
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
+                Add shortcut
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       <Toast toast={toast} />
     </div>
   );

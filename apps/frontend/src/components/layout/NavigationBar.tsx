@@ -59,6 +59,11 @@ interface NavigationBarProps {
   onOpenCommandPalette?: () => void;
   isSplitView?: boolean;
   onToggleSplitView?: () => void;
+  unifiedTopBar?: boolean;
+  sidebarCollapsed?: boolean;
+  onToggleSidebarCollapse?: () => void;
+  onSwitchToTopTabs?: () => void;
+  workspaceColor?: string;
 }
 
 export const NavigationBar: React.FC<NavigationBarProps> = ({
@@ -99,6 +104,11 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onOpenCommandPalette,
   isSplitView = false,
   onToggleSplitView,
+  unifiedTopBar = false,
+  sidebarCollapsed = false,
+  onToggleSidebarCollapse,
+  onSwitchToTopTabs,
+  workspaceColor,
 }) => {
   const formRef = useRef<HTMLFormElement>(null);
   const [addressFocused, setAddressFocused] = useState(false);
@@ -273,16 +283,45 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
     "nav-btn w-8 h-8 rounded-md inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus disabled:opacity-40 disabled:pointer-events-none";
   const toolBtn =
     "nav-btn w-8 h-8 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus relative";
+  const winBtn =
+    "w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift";
 
   return (
     <nav
       aria-label="Browser navigation"
       className="chrome-drag relative z-30 w-full bg-surface-container-low border-b border-outline-subtle px-gutter-md py-gutter-sm flex items-center gap-gutter-md"
     >
-      {/* Back / Forward / Reload(Stop) — left region of a 3-equal-area layout
-          so the address bar stays window-centered (not offset by the wider
-          right cluster). */}
-      <div className="flex-1 flex items-center justify-start gap-gutter-xs min-w-0">
+      {unifiedTopBar && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] transition-all duration-300"
+          style={{
+            background: workspaceColor
+              ? `linear-gradient(90deg, ${workspaceColor}cc, ${workspaceColor}33 45%, transparent 80%)`
+              : undefined,
+          }}
+        />
+      )}
+
+      {/* Left cluster: (optional sidebar toggle in unified mode) + Back / Forward / Reload(Stop) */}
+      <div
+        className={`flex items-center justify-start gap-gutter-xs ${
+          unifiedTopBar ? "flex-1 basis-0 min-w-fit" : "flex-1 min-w-0"
+        }`}
+      >
+        {unifiedTopBar && onToggleSidebarCollapse && (
+          <button
+            type="button"
+            className={`${toolBtn} chrome-no-drag`}
+            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={onToggleSidebarCollapse}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              {sidebarCollapsed ? "left_panel_open" : "left_panel_close"}
+            </span>
+          </button>
+        )}
         <button
           type="button"
           className={`nav-btn-back ${navBtn} ${canGoBack ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
@@ -320,7 +359,9 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
       <form
         ref={formRef}
         role="search"
-        className="relative flex-1 max-w-2xl mx-auto flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-surface border border-outline-subtle hover:border-neutral-30 focus-within:border-outline-focus focus-within:ring-2 focus-within:ring-outline-focus/25 transition-colors duration-focus-glow"
+        className={`relative flex-1 ${
+          unifiedTopBar ? "max-w-xl min-w-[240px]" : "max-w-2xl"
+        } mx-auto flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-surface border border-outline-subtle hover:border-neutral-30 focus-within:border-outline-focus focus-within:ring-2 focus-within:ring-outline-focus/25 transition-colors duration-focus-glow`}
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           if (showSuggestions && highlightedIndex >= 0) {
@@ -467,8 +508,12 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         )}
       </form>
 
-      {/* Right cluster: Split View / History / Downloads / Menu / AI Assistant — right region */}
-      <div className="flex-1 flex items-center justify-end gap-gutter-xs min-w-0">
+      {/* Right cluster */}
+      <div
+        className={`flex items-center justify-end gap-gutter-xs ${
+          unifiedTopBar ? "flex-1 basis-0 min-w-fit" : "flex-1 min-w-0"
+        }`}
+      >
         {onToggleSplitView && (
           <button
             type="button"
@@ -481,9 +526,11 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">vertical_split</span>
           </button>
         )}
-        <button type="button" title="History (Ctrl+H)" aria-label="History" className={toolBtn} onClick={onOpenHistory}>
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
-        </button>
+        {!unifiedTopBar && (
+          <button type="button" title="History (Ctrl+H)" aria-label="History" className={toolBtn} onClick={onOpenHistory}>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
+          </button>
+        )}
         <button type="button" title="Downloads (Ctrl+J)" aria-label="Downloads" className={toolBtn} onClick={onOpenDownloads}>
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
           {downloadsActiveCount > 0 && (
@@ -492,6 +539,32 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             </span>
           )}
         </button>
+
+        {unifiedTopBar && onSwitchToTopTabs && (
+          <button
+            type="button"
+            title="Switch to top tabs"
+            aria-label="Switch to top tabs"
+            className={`${toolBtn} chrome-no-drag`}
+            onClick={onSwitchToTopTabs}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">tab</span>
+          </button>
+        )}
+
+        {unifiedTopBar && (
+          <button
+            type="button"
+            title={aiOpen ? "Hide AI Assistant" : "Open AI Assistant"}
+            aria-label="Open AI Assistant"
+            aria-pressed={aiOpen}
+            onClick={() => setAiOpen((open) => !open)}
+            className={`nav-ai-btn chrome-no-drag inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
+          >
+            <span className="material-symbols-outlined text-primary text-[15px]" aria-hidden="true">auto_awesome</span>
+            <span>AI Assistant</span>
+          </button>
+        )}
 
         {/* Control center — 3-dot main menu (aether-menu-panel design) */}
         <div className="relative" ref={menuContainerRef}>
@@ -609,20 +682,54 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           )}
         </div>
 
-        <div className="w-px h-4 bg-outline-subtle mx-gutter-xs" aria-hidden="true" />
+        {unifiedTopBar ? (
+          <>
+            <div className="w-px h-4 bg-outline-subtle mx-1" aria-hidden="true" />
+            <div className="flex items-center gap-gutter-xs shrink-0 chrome-no-drag" aria-label="Window controls">
+              <button
+                type="button"
+                aria-label="Minimize window"
+                className={winBtn}
+                onClick={() => window.electronAPI?.minimize?.()}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">remove</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Maximize window"
+                className={winBtn}
+                onClick={() => window.electronAPI?.maximize?.()}
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">crop_square</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Close window"
+                className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-red-500/85 hover:text-white transition-colors duration-hover-shift"
+                onClick={() => window.electronAPI?.close?.()}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="w-px h-4 bg-outline-subtle mx-gutter-xs" aria-hidden="true" />
 
-        {/* AI Assistant — opens the chat sidebar (works on any tab). */}
-        <button
-          type="button"
-          title={aiOpen ? "Hide AI Assistant" : "Open AI Assistant"}
-          aria-label="Open AI Assistant"
-          aria-pressed={aiOpen}
-          onClick={() => setAiOpen((open) => !open)}
-          className={`nav-ai-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
-        >
-          <span className="material-symbols-outlined text-primary text-[15px]" aria-hidden="true">auto_awesome</span>
-          <span>AI Assistant</span>
-        </button>
+            {/* AI Assistant — opens the chat sidebar (works on any tab). */}
+            <button
+              type="button"
+              title={aiOpen ? "Hide AI Assistant" : "Open AI Assistant"}
+              aria-label="Open AI Assistant"
+              aria-pressed={aiOpen}
+              onClick={() => setAiOpen((open) => !open)}
+              className={`nav-ai-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
+            >
+              <span className="material-symbols-outlined text-primary text-[15px]" aria-hidden="true">auto_awesome</span>
+              <span>AI Assistant</span>
+            </button>
+          </>
+        )}
       </div>
     </nav>
   );

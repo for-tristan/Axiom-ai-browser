@@ -6,6 +6,7 @@ interface WorkspaceSwitcherProps {
   activeWorkspace: Workspace;
   tabCountByWorkspace: Record<string, number>;
   compact?: boolean;
+  fullWidth?: boolean;
   inlineStrip?: boolean;
   align?: "left" | "right";
   onSelectWorkspace: (id: string) => void;
@@ -20,6 +21,7 @@ export function WorkspaceSwitcher({
   activeWorkspace,
   tabCountByWorkspace,
   compact = false,
+  fullWidth = false,
   inlineStrip = false,
   align = "left",
   onSelectWorkspace,
@@ -58,7 +60,10 @@ export function WorkspaceSwitcher({
   const otherWorkspaces = workspaces.filter((ws) => ws.id !== activeWorkspace.id);
 
   return (
-    <div ref={containerRef} className="relative shrink-0 flex items-center gap-1">
+    <div
+      ref={containerRef}
+      className={`relative flex items-center gap-1 ${fullWidth && !compact ? "w-full" : "shrink-0"}`}
+    >
       {compact ? (
         <button
           type="button"
@@ -66,11 +71,36 @@ export function WorkspaceSwitcher({
           title={`Workspace: ${activeWorkspace.name}`}
           aria-label={`Switch workspace (current: ${activeWorkspace.name})`}
           aria-expanded={open}
-          className="w-8 h-8 rounded-md inline-flex items-center justify-center bg-surface-container-low/80 hover:bg-surface-container border border-outline-subtle/70 transition-colors"
+          className="tactile-press w-8 h-8 rounded-md inline-flex items-center justify-center bg-surface-container-low/80 hover:bg-surface-container border border-outline-subtle/70 transition-colors"
           style={{ color: activeWorkspace.color }}
         >
           <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
             {activeWorkspace.icon}
+          </span>
+        </button>
+      ) : fullWidth ? (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-label={`Switch workspace (current: ${activeWorkspace.name})`}
+          aria-expanded={open}
+          className="tactile-press w-full h-9 px-3 rounded-lg bg-surface-container/75 hover:bg-surface-container border border-outline-subtle/80 flex items-center justify-between text-on-surface transition-colors"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: activeWorkspace.color }}
+              aria-hidden="true"
+            />
+            <span className="font-label text-label-sm truncate">{activeWorkspace.name}</span>
+          </span>
+          <span
+            className={`material-symbols-outlined text-[16px] text-on-surface-variant shrink-0 transition-transform duration-150 ${
+              open ? "rotate-180" : ""
+            }`}
+            aria-hidden="true"
+          >
+            expand_more
           </span>
         </button>
       ) : (
@@ -100,7 +130,7 @@ export function WorkspaceSwitcher({
         </button>
       )}
 
-      {inlineStrip && !compact && (
+      {inlineStrip && !compact && !fullWidth && (
         <div className="flex items-center gap-0.5" aria-label="Quick switch workspace">
           {otherWorkspaces.map((ws) => {
             const count = tabCountByWorkspace[ws.id] ?? 0;
@@ -125,8 +155,10 @@ export function WorkspaceSwitcher({
                   if (!onDropTabToWorkspace) return;
                   e.preventDefault();
                   setDragOverWsId(null);
-                  const sourceId = Number(e.dataTransfer.getData("text/plain"));
-                  if (sourceId) onDropTabToWorkspace(sourceId, ws.id);
+                  const sourceId =
+                    Number(e.dataTransfer.getData("application/x-axiom-tab-id")) ||
+                    Number(e.dataTransfer.getData("text/plain"));
+                  if (Number.isFinite(sourceId) && sourceId > 0) onDropTabToWorkspace(sourceId, ws.id);
                 }}
                 className={`w-[26px] h-[26px] rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all ${
                   isDragOver ? "scale-105 bg-surface-container text-on-surface" : ""
@@ -161,7 +193,9 @@ export function WorkspaceSwitcher({
         <div
           role="menu"
           aria-label="Workspaces"
-          className={`aether-menu-panel !w-[260px] absolute top-full mt-1.5 z-50 rounded-xl p-1.5 flex flex-col gap-1 ${
+          className={`aether-menu-panel ${
+            fullWidth && !compact ? "!w-full min-w-[220px]" : "!w-[260px]"
+          } absolute top-full mt-1.5 z-50 rounded-xl p-1.5 flex flex-col gap-1 ${
             align === "right" ? "right-0" : "left-0"
           }`}
         >

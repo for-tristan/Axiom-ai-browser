@@ -1,6 +1,10 @@
-import { useState } from "react";
-import type { DragEvent as ReactDragEvent, MouseEvent } from "react";
-import type { Tab, Workspace } from "../../types/browser";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type {
+  DragEvent as ReactDragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent,
+} from "react";
+import type { Tab, TabFolder, Workspace } from "../../types/browser";
 import { SiteFavicon } from "../common/SiteFavicon";
 import { WorkspaceSwitcher } from "../workspaces/WorkspaceSwitcher";
 
@@ -14,6 +18,16 @@ interface VerticalTabBarProps {
   workspaces: Workspace[];
   activeWorkspace: Workspace;
   tabCountByWorkspace: Record<string, number>;
+  folders: TabFolder[];
+  onCreateFolder: (name: string) => void;
+  onRenameFolder: (folderId: string, name: string) => void;
+  onDeleteFolder: (folderId: string) => void;
+  onToggleFolder: (folderId: string) => void;
+  onMoveTabToFolder: (tabId: number, folderId: string | undefined) => void;
+  onTogglePinTab: (id: number) => void;
+  onDuplicateTab: (id: number) => void;
+  onCloseOthers: (id: number) => void;
+  onSplitTab?: (id: number) => void;
   onSelectWorkspace: (id: string) => void;
   onCreateWorkspace: () => void;
   onEditWorkspace: (workspace: Workspace) => void;
@@ -30,16 +44,41 @@ interface VerticalTabBarProps {
   setDraggedTabId: (id: number | null) => void;
 }
 
+interface ContextMenuState {
+  id: number;
+  x: number;
+  y: number;
+}
+
+type ContextMenuItem =
+  | { kind: "separator" }
+  | {
+      kind: "item";
+      label: string;
+      icon?: string;
+      disabled: boolean;
+      destructive?: boolean;
+      action: (event: MouseEvent<HTMLButtonElement>) => void;
+    };
+
 export function VerticalTabBar({
   tabs,
   activeTabId,
   collapsed,
-  onToggleCollapse,
-  onSwitchToTopTabs,
   splitTabIds,
   workspaces,
   activeWorkspace,
   tabCountByWorkspace,
+  folders,
+  onCreateFolder,
+  onRenameFolder,
+  onDeleteFolder,
+  onToggleFolder,
+  onMoveTabToFolder,
+  onTogglePinTab,
+  onDuplicateTab,
+  onCloseOthers,
+  onSplitTab,
   onSelectWorkspace,
   onCreateWorkspace,
   onEditWorkspace,
@@ -56,14 +95,152 @@ export function VerticalTabBar({
   setDraggedTabId,
 }: VerticalTabBarProps) {
   const [dragOverWsId, setDragOverWsId] = useState<string | null>(null);
+  const [dragOverPinned, setDragOverPinned] = useState(false);
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [dragOverToday, setDragOverToday] = useState(false);
+
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const newFolderInputRef = useRef<HTMLInputElement>(null);
+
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const renameInputRef = useRef<HTMLInputElement>(null);
+
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [highlighted, setHighlighted] = useState(0);
+  const menuRef = useRef<HTMLDivElement>(null);
+
   const singleTab = tabs.length === 1;
+  const workspaceFolders = folders.filter((f) => f.workspaceId === activeWorkspace.id);
+  const workspaceFolderIds = new Set(workspaceFolders.map((f) => f.id));
   const pinnedTabs = tabs.filter((t) => t.pinned);
-  const regularTabs = tabs.filter((t) => !t.pinned);
+  const regularTabs = tabs.filter(
+    (t) => !t.pinned && (!t.folderId || !workspaceFolderIds.has(t.folderId)),
+  );
+  const otherWorkspaces = workspaces.filter((ws) => ws.id !== activeWorkspace.id);
+
+  useEffect(() => {
+    if (creatingFolder) {
+      newFolderInputRef.current?.focus();
+    }
+  }, [creatingFolder]);
+
+  useEffect(() => {
+    if (renamingFolderId) {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    }
+  }, [renamingFolderId]);
+
+  const menuTab = menu ? tabs.find((tab) => tab.id === menu.id) : undefined;
+
+  function closeMenu() {
+    setMenu(null);
+    setHighlighted(0);
+  }
+
+  useLayoutEffect(() => {
+    const element = menuRef.current;
+    if (!menu || !menuTab || !element) return;
+    const { width, height } = element.getBoundingClientRect();
+    const left =
+      menu.x + width > window.innerWidth - 8
+        ? Math.max(8, menu.x - width)
+        : Math.max(8, menu.x);
+    const top =
+      menu.y + height > window.innerHeight - 8
+        ? Math.max(8, menu.y - height)
+        : Math.max(8, menu.y);
+    element.style.left = `${left}px`;
+    element.style.top = `${top}px`;
+  }, [menu, menuTab]);
+
+  useEffect(() => {
+    if (!menu || !menuTab) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) closeMenu();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        closeMenu();
+      }
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) closeMenu();
+    };
+    const onDismiss = () => closeMenu();
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", onDismiss);
+    window.addEventListener("resize", onDismiss);
+    window.addEventListener("scroll", onDismiss, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", onDismiss);
+      window.removeEventListener("resize", onDismiss);
+      window.removeEventListener("scroll", onDismiss, true);
+    };
+  }, [menu, menuTab]);
+
+  function getDroppedTabId(event: ReactDragEvent): number {
+    const raw =
+      Number(event.dataTransfer.getData("application/x-axiom-tab-id")) ||
+      Number(event.dataTransfer.getData("text/plain")) ||
+      draggedTabId ||
+      0;
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  }
+
+  function clearDragHighlights() {
+    setDragOverWsId(null);
+    setDragOverPinned(false);
+    setDragOverFolderId(null);
+    setDragOverToday(false);
+    setDraggedTabId(null);
+    setDragOverTabId(null);
+  }
+
+  function submitNewFolder() {
+    const trimmed = newFolderName.trim();
+    if (trimmed) onCreateFolder(trimmed);
+    setNewFolderName("");
+    setCreatingFolder(false);
+  }
+
+  function startRenameFolder(folder: TabFolder) {
+    setRenamingFolderId(folder.id);
+    setRenameValue(folder.name);
+  }
+
+  function submitRenameFolder(folder: TabFolder) {
+    const trimmed = renameValue.trim();
+    if (trimmed && trimmed !== folder.name) {
+      onRenameFolder(folder.id, trimmed);
+    }
+    setRenamingFolderId(null);
+    setRenameValue("");
+  }
+
+  function handleOpenContextMenu(event: MouseEvent, tab: Tab) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (tab.closing) return;
+    setHighlighted(0);
+    setMenu({ id: tab.id, x: event.clientX, y: event.clientY });
+  }
 
   function renderTabIcon(tab: Tab) {
     if (tab.loading) {
       return (
-        <span className="material-symbols-outlined text-[15px] text-primary shrink-0 is-spinning" aria-hidden="true">
+        <span
+          className="material-symbols-outlined text-[15px] text-primary shrink-0 is-spinning"
+          aria-hidden="true"
+        >
           progress_activity
         </span>
       );
@@ -79,20 +256,235 @@ export function VerticalTabBar({
       );
     }
     return (
-      <span className="material-symbols-outlined text-primary text-[15px] shrink-0" aria-hidden="true">
+      <span
+        className="material-symbols-outlined text-primary text-[15px] shrink-0"
+        aria-hidden="true"
+      >
         auto_awesome
       </span>
     );
   }
 
+  function renderTabRow(tab: Tab) {
+    const isActive = tab.id === activeTabId;
+    return (
+      <div
+        key={tab.id}
+        role="tab"
+        aria-selected={isActive}
+        aria-haspopup="menu"
+        tabIndex={0}
+        title={collapsed ? tab.title : undefined}
+        onClick={() => onSelectTab(tab.id)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onSelectTab(tab.id);
+          }
+        }}
+        onContextMenu={(e) => handleOpenContextMenu(e, tab)}
+        draggable
+        onDragStart={(e) => onTabDragStart(e, tab.id)}
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          setDragOverTabId(tab.id);
+        }}
+        onDrop={(e) => {
+          onTabDrop(e, tab.id);
+          clearDragHighlights();
+        }}
+        onDragEnd={clearDragHighlights}
+        onMouseDown={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
+        onAuxClick={(e) => {
+          if (e.button === 1 && !singleTab) {
+            e.preventDefault();
+            onCloseTab(e as unknown as MouseEvent, tab.id);
+          }
+        }}
+        className={`${tab.closing ? "tab-exit" : "tab-enter"} tactile-press group flex items-center ${
+          collapsed ? "justify-center px-0" : "gap-2 px-2.5"
+        } py-1.5 rounded-lg cursor-pointer border transition-colors ${
+          isActive
+            ? "text-on-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+            : "text-on-surface-variant hover:bg-surface-container/65 hover:text-on-surface border-transparent"
+        } ${draggedTabId === tab.id ? "opacity-50" : ""} ${
+          dragOverTabId === tab.id && draggedTabId !== tab.id
+            ? "ring-2 ring-outline-focus/60"
+            : ""
+        }`}
+        style={
+          isActive
+            ? {
+                backgroundColor: `${activeWorkspace.color}1c`,
+                borderColor: `${activeWorkspace.color}45`,
+              }
+            : undefined
+        }
+      >
+        {renderTabIcon(tab)}
+
+        {!collapsed && (
+          <>
+            <span className="font-label text-label-sm truncate flex-1">{tab.title}</span>
+            {splitTabIds?.has(tab.id) && (
+              <span
+                className="material-symbols-outlined text-[12px] text-primary shrink-0"
+                title="In Split View"
+                aria-hidden="true"
+              >
+                vertical_split
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={singleTab}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCloseTab(e, tab.id);
+              }}
+              aria-label={`Close ${tab.title}`}
+              className={`w-4 h-4 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-opacity shrink-0 ${
+                singleTab
+                  ? "opacity-0 pointer-events-none"
+                  : "opacity-0 group-hover:opacity-100"
+              }`}
+            >
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  const moveFolderTargets = menuTab
+    ? workspaceFolders.filter((folder) => folder.id !== menuTab.folderId)
+    : [];
+
+  const menuItems: ContextMenuItem[] = menuTab
+    ? [
+        {
+          kind: "item",
+          label: menuTab.pinned ? "Unpin tab" : "Pin tab",
+          icon: "keep",
+          disabled: false,
+          action: () => onTogglePinTab(menuTab.id),
+        },
+        ...(onSplitTab
+          ? [
+              {
+                kind: "item" as const,
+                label: "Open in Split View",
+                icon: "vertical_split",
+                disabled: false,
+                action: () => onSplitTab(menuTab.id),
+              },
+            ]
+          : []),
+        {
+          kind: "item",
+          label: "Duplicate tab",
+          icon: "content_copy",
+          disabled: false,
+          action: () => onDuplicateTab(menuTab.id),
+        },
+        ...(moveFolderTargets.length > 0 || menuTab.folderId
+          ? [
+              { kind: "separator" as const },
+              ...moveFolderTargets.map((folder) => ({
+                kind: "item" as const,
+                label: `Move to "${folder.name}"`,
+                icon: "folder",
+                disabled: false,
+                action: () => {
+                  if (menuTab.pinned) onTogglePinTab(menuTab.id);
+                  onMoveTabToFolder(menuTab.id, folder.id);
+                },
+              })),
+              ...(menuTab.folderId
+                ? [
+                    {
+                      kind: "item" as const,
+                      label: "Remove from folder",
+                      icon: "folder_off",
+                      disabled: false,
+                      action: () => onMoveTabToFolder(menuTab.id, undefined),
+                    },
+                  ]
+                : []),
+            ]
+          : []),
+        ...(onDropTabToWorkspace && otherWorkspaces.length > 0
+          ? [
+              { kind: "separator" as const },
+              ...otherWorkspaces.map((ws) => ({
+                kind: "item" as const,
+                label: `Move to ${ws.name}`,
+                icon: ws.icon,
+                disabled: false,
+                action: () => onDropTabToWorkspace(menuTab.id, ws.id),
+              })),
+            ]
+          : []),
+        { kind: "separator" },
+        {
+          kind: "item",
+          label: "Close other tabs",
+          icon: "tab_close_right",
+          disabled: singleTab,
+          action: () => onCloseOthers(menuTab.id),
+        },
+        {
+          kind: "item",
+          label: "Close tab",
+          icon: "close",
+          disabled: singleTab,
+          destructive: true,
+          action: (event) => onCloseTab(event, menuTab.id),
+        },
+      ]
+    : [];
+
+  function handleMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const enabled = menuItems
+      .map((item, index) => (item.kind === "item" && !item.disabled ? index : -1))
+      .filter((index) => index >= 0);
+    if (enabled.length === 0) return;
+    const position = enabled.indexOf(highlighted);
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const next = position < 0 ? 0 : (position + step + enabled.length) % enabled.length;
+      setHighlighted(enabled[next]);
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      const item = menuItems[highlighted];
+      if (item?.kind === "item" && !item.disabled) {
+        event.preventDefault();
+        const syntheticEvent = event as unknown as MouseEvent<HTMLButtonElement>;
+        closeMenu();
+        item.action(syntheticEvent);
+      }
+    }
+  }
+
+  const showPinnedSection = pinnedTabs.length > 0 || draggedTabId !== null;
+
   return (
     <aside
-      aria-label="Vertical tabs"
-      className={`relative shrink-0 bg-surface-container-low border-r border-outline-subtle/70 flex flex-col select-none transition-[width] duration-150 ${
-        collapsed ? "w-[54px]" : "w-[228px]"
+      aria-label="Workspace sidebar"
+      className={`relative z-20 shrink-0 bg-surface-container-low border-r border-outline-subtle/70 flex flex-col select-none transition-[width] duration-150 ${
+        collapsed ? "w-[56px]" : "w-[244px]"
       }`}
       style={{
-        backgroundImage: `linear-gradient(180deg, ${activeWorkspace.color}14 0%, transparent 120px)`,
+        backgroundImage: `linear-gradient(180deg, ${activeWorkspace.color}12 0%, transparent 120px)`,
       }}
     >
       <div
@@ -100,227 +492,712 @@ export function VerticalTabBar({
         className="pointer-events-none absolute top-0 bottom-0 left-0 w-[2px] opacity-80 transition-colors duration-300"
         style={{ backgroundColor: activeWorkspace.color }}
       />
-      <div className={`flex items-center ${collapsed ? "flex-col gap-1.5 py-2" : "justify-between gap-1 px-2 py-2"} border-b border-outline-subtle/60`}>
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          title={collapsed ? "Expand tab sidebar" : "Collapse tab sidebar"}
-          aria-label={collapsed ? "Expand tab sidebar" : "Collapse tab sidebar"}
-          className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors shrink-0"
-        >
-          <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-            {collapsed ? "left_panel_open" : "left_panel_close"}
-          </span>
-        </button>
 
+      {/* Top Workspace Switcher */}
+      <div className={collapsed ? "px-2 pt-2.5 pb-1.5 flex justify-center" : "px-2.5 pt-2.5 pb-1.5"}>
         <WorkspaceSwitcher
           workspaces={workspaces}
           activeWorkspace={activeWorkspace}
           tabCountByWorkspace={tabCountByWorkspace}
+          fullWidth={!collapsed}
           compact={collapsed}
+          align="left"
           onSelectWorkspace={onSelectWorkspace}
           onCreateWorkspace={onCreateWorkspace}
           onEditWorkspace={onEditWorkspace}
           onDeleteWorkspace={onDeleteWorkspace}
+          onDropTabToWorkspace={onDropTabToWorkspace}
         />
+      </div>
 
-        {!collapsed && (
-          <button
-            type="button"
-            onClick={onSwitchToTopTabs}
-            title="Switch to top tabs"
-            aria-label="Switch to top tabs"
-            className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors shrink-0"
+      {/* Main Scrollable Tab Area */}
+      <div
+        key={activeWorkspace.id}
+        className="ws-view-fade flex-1 overflow-y-auto overflow-x-hidden flex flex-col pb-2"
+        role="tablist"
+        aria-label="Open browser tabs"
+      >
+        {/* 2x2 Pinned Essentials Grid */}
+        {showPinnedSection && (
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              if (!dragOverPinned) setDragOverPinned(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDragOverPinned(false);
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const sourceId = getDroppedTabId(e);
+              const sourceTab = tabs.find((t) => t.id === sourceId);
+              if (sourceTab && !sourceTab.pinned) {
+                onTogglePinTab(sourceId);
+              }
+              clearDragHighlights();
+            }}
+            className={`${
+              collapsed
+                ? "flex flex-col gap-1 px-2 pt-2 pb-1"
+                : "grid grid-cols-2 gap-1.5 px-2.5 pt-2.5 pb-1"
+            } rounded-lg transition-colors ${
+              dragOverPinned ? "bg-surface-container/60" : ""
+            }`}
+            style={
+              dragOverPinned
+                ? { boxShadow: `inset 0 0 0 1.5px ${activeWorkspace.color}88` }
+                : undefined
+            }
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">tab</span>
-          </button>
-        )}
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-1" role="tablist" aria-label="Open browser tabs">
-        {pinnedTabs.length > 0 && (
-          <>
-            <div className={collapsed ? "flex flex-col gap-1" : "grid grid-cols-2 gap-1"}>
-              {pinnedTabs.map((tab) => {
-                const isActive = tab.id === activeTabId;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    title={tab.title}
-                    onClick={() => onSelectTab(tab.id)}
-                    className={`flex items-center ${
-                      collapsed ? "justify-center px-0 py-1.5" : "gap-1.5 px-2 py-1.5"
-                    } rounded-md border transition-colors min-w-0 ${
-                      isActive
-                        ? "bg-surface-container border-outline-subtle/90 text-on-surface"
-                        : "bg-surface-container/40 border-outline-subtle/40 text-on-surface-variant hover:bg-surface-container/70 hover:text-on-surface"
-                    }`}
-                  >
-                    {renderTabIcon(tab)}
-                    {!collapsed && (
-                      <span className="font-label text-[11px] truncate">{tab.title}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="h-px bg-outline-subtle/50 my-1" />
-          </>
-        )}
-
-        {regularTabs.map((tab) => {
-          const isActive = tab.id === activeTabId;
-          return (
-            <div
-              key={tab.id}
-              role="tab"
-              aria-selected={isActive}
-              tabIndex={0}
-              title={collapsed ? tab.title : undefined}
-              onClick={() => onSelectTab(tab.id)}
-              draggable
-              onDragStart={(e) => onTabDragStart(e, tab.id)}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOverTabId(tab.id);
-              }}
-              onDrop={(e) => onTabDrop(e, tab.id)}
-              onDragEnd={() => {
-                setDraggedTabId(null);
-                setDragOverTabId(null);
-              }}
-              onMouseDown={(e) => {
-                if (e.button === 1) e.preventDefault();
-              }}
-              onAuxClick={(e) => {
-                if (e.button === 1 && !singleTab) {
-                  e.preventDefault();
-                  onCloseTab(e as unknown as MouseEvent, tab.id);
-                }
-              }}
-              className={`${tab.closing ? "tab-exit" : "tab-enter"} group flex items-center ${
-                collapsed ? "justify-center px-0" : "gap-2 px-2.5"
-              } py-1.5 rounded-md cursor-pointer transition-colors ${
-                isActive
-                  ? "bg-surface-container border border-outline-subtle/90 text-on-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-                  : "text-on-surface-variant hover:bg-surface-container/60 hover:text-on-surface border border-transparent"
-              } ${draggedTabId === tab.id ? "opacity-50" : ""} ${
-                dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-2 ring-outline-focus/60" : ""
-              }`}
-            >
-              {renderTabIcon(tab)}
-
-              {!collapsed && (
-                <>
-                  <span className="font-label text-label-sm truncate flex-1">{tab.title}</span>
-                  {splitTabIds?.has(tab.id) && (
-                    <span className="material-symbols-outlined text-[12px] text-primary shrink-0" title="In Split View" aria-hidden="true">
-                      vertical_split
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    disabled={singleTab}
-                    onClick={(e) => onCloseTab(e, tab.id)}
-                    aria-label={`Close ${tab.title}`}
-                    className={`w-4 h-4 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-opacity shrink-0 ${
-                      singleTab ? "opacity-0 pointer-events-none" : "opacity-0 group-hover:opacity-100"
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
-                  </button>
-                </>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="p-1.5 border-t border-outline-subtle/60 flex flex-col gap-1">
-        <button
-          type="button"
-          onClick={onAddTab}
-          title="New tab"
-          aria-label="New tab"
-          className={`w-full py-1.5 rounded-md inline-flex items-center ${
-            collapsed ? "justify-center px-0" : "gap-2 px-2.5"
-          } text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors font-label text-label-sm`}
-        >
-          <span className="material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">add</span>
-          {!collapsed && <span>New Tab</span>}
-        </button>
-
-        {!collapsed && (
-          <div className="flex items-center gap-1 pt-1 border-t border-outline-subtle/40 overflow-x-auto">
-            {workspaces.map((ws) => {
-              const isActive = ws.id === activeWorkspace.id;
-              const isDragOver = !isActive && dragOverWsId === ws.id;
+            {pinnedTabs.map((tab) => {
+              const isActive = tab.id === activeTabId;
               return (
-                <button
-                  key={ws.id}
-                  type="button"
-                  onClick={() => onSelectWorkspace(ws.id)}
+                <div
+                  key={tab.id}
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-haspopup="menu"
+                  tabIndex={0}
+                  title={tab.title}
+                  onClick={() => onSelectTab(tab.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSelectTab(tab.id);
+                    }
+                  }}
+                  onContextMenu={(e) => handleOpenContextMenu(e, tab)}
+                  draggable
+                  onDragStart={(e) => onTabDragStart(e, tab.id)}
                   onDragOver={(e) => {
-                    if (isActive || !onDropTabToWorkspace) return;
                     e.preventDefault();
                     e.dataTransfer.dropEffect = "move";
-                    if (dragOverWsId !== ws.id) setDragOverWsId(ws.id);
-                  }}
-                  onDragLeave={() => {
-                    if (dragOverWsId === ws.id) setDragOverWsId(null);
+                    setDragOverTabId(tab.id);
                   }}
                   onDrop={(e) => {
-                    if (isActive || !onDropTabToWorkspace) return;
                     e.preventDefault();
-                    setDragOverWsId(null);
-                    const sourceId = Number(e.dataTransfer.getData("text/plain"));
-                    if (sourceId) onDropTabToWorkspace(sourceId, ws.id);
+                    e.stopPropagation();
+                    const sourceId = getDroppedTabId(e);
+                    const sourceTab = tabs.find((t) => t.id === sourceId);
+                    if (sourceTab && !sourceTab.pinned) {
+                      onTogglePinTab(sourceId);
+                    } else if (sourceTab && sourceId !== tab.id) {
+                      onTabDrop(e, tab.id);
+                    }
+                    clearDragHighlights();
                   }}
-                  title={ws.name}
-                  aria-label={`Switch to ${ws.name} workspace`}
-                  className={`relative w-7 h-7 rounded-md inline-flex items-center justify-center shrink-0 transition-all ${
+                  onDragEnd={clearDragHighlights}
+                  onMouseDown={(e) => {
+                    if (e.button === 1) e.preventDefault();
+                  }}
+                  onAuxClick={(e) => {
+                    if (e.button === 1 && !singleTab) {
+                      e.preventDefault();
+                      onCloseTab(e as unknown as MouseEvent, tab.id);
+                    }
+                  }}
+                  className={`tactile-press ${
+                    collapsed ? "h-9 w-full" : "h-10"
+                  } rounded-lg border flex items-center justify-center relative group transition-all cursor-pointer ${
                     isActive
-                      ? "bg-surface-container-high text-on-surface"
-                      : isDragOver
-                        ? "scale-105 bg-surface-container text-on-surface"
-                        : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                      ? "bg-surface-container border-outline-subtle text-on-surface"
+                      : "bg-surface-container/45 border-outline-subtle/60 hover:bg-surface-container text-on-surface-variant hover:text-on-surface"
+                  } ${draggedTabId === tab.id ? "opacity-50" : ""} ${
+                    dragOverTabId === tab.id && draggedTabId !== tab.id
+                      ? "ring-2 ring-outline-focus/60"
+                      : ""
                   }`}
                   style={
                     isActive
-                      ? { color: ws.color }
-                      : isDragOver
-                        ? { boxShadow: `0 0 0 2px ${ws.color}`, color: ws.color }
-                        : undefined
+                      ? {
+                          boxShadow: `0 0 0 1px ${activeWorkspace.color}55`,
+                          borderColor: `${activeWorkspace.color}80`,
+                        }
+                      : undefined
                   }
                 >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                    {ws.icon}
-                  </span>
+                  {renderTabIcon(tab)}
                   {isActive && (
                     <span
-                      className="absolute bottom-0.5 w-1 h-1 rounded-full"
-                      style={{ backgroundColor: ws.color }}
+                      className="absolute bottom-1 w-1 h-1 rounded-full"
+                      style={{ backgroundColor: activeWorkspace.color }}
                       aria-hidden="true"
                     />
                   )}
-                </button>
+                  {splitTabIds?.has(tab.id) && (
+                    <span
+                      className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary"
+                      title="In Split View"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
               );
             })}
+
+            {pinnedTabs.length === 0 && draggedTabId !== null && (
+              <div
+                className={`${
+                  collapsed ? "h-9 px-0" : "col-span-2 h-10 px-2"
+                } rounded-lg border border-dashed border-outline-subtle flex items-center justify-center gap-1.5 text-on-surface-variant/80`}
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  keep
+                </span>
+                {!collapsed && (
+                  <span className="font-label text-[11px]">Drop to pin</span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Subtle Divider */}
+        {showPinnedSection && (
+          <div className={collapsed ? "h-px bg-outline-subtle/50 mx-2 my-1.5" : "h-px bg-outline-subtle/50 mx-2.5 my-1.5"} />
+        )}
+
+        {/* Inline Folder Creator (Expanded Mode) */}
+        {!collapsed && creatingFolder && (
+          <div className="px-2.5 pb-1.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                submitNewFolder();
+              }}
+              className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-surface-container border border-outline-subtle"
+            >
+              <span
+                className="material-symbols-outlined text-[15px] text-on-surface-variant shrink-0"
+                aria-hidden="true"
+              >
+                folder
+              </span>
+              <input
+                ref={newFolderInputRef}
+                type="text"
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setNewFolderName("");
+                    setCreatingFolder(false);
+                  }
+                }}
+                onBlur={() => {
+                  if (!newFolderName.trim()) {
+                    setCreatingFolder(false);
+                  }
+                }}
+                placeholder="Folder name"
+                aria-label="New folder name"
+                className="flex-1 min-w-0 bg-transparent text-[12px] font-label text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none"
+              />
+              <button
+                type="submit"
+                onMouseDown={(e) => e.preventDefault()}
+                title="Create folder"
+                aria-label="Create folder"
+                className="w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors shrink-0"
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  check
+                </span>
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* Collapsible Tab Folders */}
+        {workspaceFolders.length > 0 && (
+          <div className={collapsed ? "flex flex-col gap-1 px-2 pb-1" : "flex flex-col gap-1 px-2 pb-1"}>
+            {workspaceFolders.map((folder) => {
+              const folderTabs = tabs.filter(
+                (t) => !t.pinned && t.folderId === folder.id,
+              );
+              const isDropTarget = dragOverFolderId === folder.id;
+              const isRenaming = renamingFolderId === folder.id;
+
+              if (collapsed) {
+                return (
+                  <div key={folder.id} className="flex flex-col gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onToggleFolder(folder.id)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (dragOverFolderId !== folder.id) setDragOverFolderId(folder.id);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverFolderId === folder.id) setDragOverFolderId(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const sourceId = getDroppedTabId(e);
+                        const sourceTab = tabs.find((t) => t.id === sourceId);
+                        if (sourceTab) {
+                          if (sourceTab.pinned) onTogglePinTab(sourceId);
+                          onMoveTabToFolder(sourceId, folder.id);
+                        }
+                        clearDragHighlights();
+                      }}
+                      title={`${folder.name} (${folderTabs.length})`}
+                      aria-label={`${folder.collapsed ? "Expand" : "Collapse"} folder ${folder.name}`}
+                      aria-expanded={!folder.collapsed}
+                      className={`tactile-press w-full h-8 rounded-lg inline-flex items-center justify-center transition-colors ${
+                        isDropTarget
+                          ? "bg-surface-container text-on-surface"
+                          : "text-on-surface-variant hover:bg-surface-container/65 hover:text-on-surface"
+                      }`}
+                      style={
+                        isDropTarget
+                          ? { boxShadow: `0 0 0 1.5px ${activeWorkspace.color}` }
+                          : undefined
+                      }
+                    >
+                      <span
+                        className="material-symbols-outlined text-[16px]"
+                        style={
+                          !folder.collapsed ? { color: activeWorkspace.color } : undefined
+                        }
+                        aria-hidden="true"
+                      >
+                        folder
+                      </span>
+                    </button>
+                    <div
+                      className={`ws-folder-accordion ${!folder.collapsed ? "is-open" : ""}`}
+                    >
+                      <div className="overflow-hidden flex flex-col gap-0.5 pt-0.5">
+                        {folderTabs.map((tab) => renderTabRow(tab))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div key={folder.id} className="flex flex-col">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={!folder.collapsed}
+                    onClick={() => {
+                      if (!isRenaming) onToggleFolder(folder.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (isRenaming) return;
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onToggleFolder(folder.id);
+                      }
+                    }}
+                    onDoubleClick={() => startRenameFolder(folder)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                      if (dragOverFolderId !== folder.id) setDragOverFolderId(folder.id);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                        if (dragOverFolderId === folder.id) setDragOverFolderId(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const sourceId = getDroppedTabId(e);
+                      const sourceTab = tabs.find((t) => t.id === sourceId);
+                      if (sourceTab) {
+                        if (sourceTab.pinned) onTogglePinTab(sourceId);
+                        onMoveTabToFolder(sourceId, folder.id);
+                      }
+                      clearDragHighlights();
+                    }}
+                    className={`group flex items-center gap-1.5 px-2 py-1.5 rounded-lg cursor-pointer transition-colors ${
+                      isDropTarget
+                        ? "bg-surface-container text-on-surface"
+                        : "text-on-surface-variant hover:bg-surface-container/60 hover:text-on-surface"
+                    }`}
+                    style={
+                      isDropTarget
+                        ? { boxShadow: `0 0 0 1.5px ${activeWorkspace.color}` }
+                        : undefined
+                    }
+                  >
+                    <span
+                      className={`material-symbols-outlined text-[14px] text-on-surface-variant shrink-0 transition-transform duration-200 ${
+                        !folder.collapsed ? "rotate-90" : ""
+                      }`}
+                      aria-hidden="true"
+                    >
+                      chevron_right
+                    </span>
+                    <span
+                      className="material-symbols-outlined text-[15px] shrink-0"
+                      style={
+                        !folder.collapsed ? { color: activeWorkspace.color } : undefined
+                      }
+                      aria-hidden="true"
+                    >
+                      folder
+                    </span>
+
+                    {isRenaming ? (
+                      <input
+                        ref={renameInputRef}
+                        type="text"
+                        value={renameValue}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          e.stopPropagation();
+                          if (e.key === "Enter") submitRenameFolder(folder);
+                          if (e.key === "Escape") {
+                            setRenamingFolderId(null);
+                            setRenameValue("");
+                          }
+                        }}
+                        onBlur={() => submitRenameFolder(folder)}
+                        aria-label="Rename folder"
+                        className="flex-1 min-w-0 bg-surface-container border border-outline-subtle rounded px-1.5 py-0.5 text-[12px] font-label text-on-surface focus:outline-none focus:border-outline-focus"
+                      />
+                    ) : (
+                      <>
+                        <span className="font-label text-[12px] truncate flex-1">
+                          {folder.name}
+                        </span>
+                        <span className="text-[10px] font-label tabular-nums text-on-surface-variant/80 px-1.5 py-0.5 rounded bg-surface-container/60 shrink-0 group-hover:hidden">
+                          {folderTabs.length}
+                        </span>
+                        <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            title="Rename folder"
+                            aria-label={`Rename ${folder.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              startRenameFolder(folder);
+                            }}
+                            className="w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                          >
+                            <span
+                              className="material-symbols-outlined text-[13px]"
+                              aria-hidden="true"
+                            >
+                              edit
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete folder"
+                            aria-label={`Delete ${folder.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteFolder(folder.id);
+                            }}
+                            className="w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-red-400 hover:bg-surface-container-high transition-colors"
+                          >
+                            <span
+                              className="material-symbols-outlined text-[13px]"
+                              aria-hidden="true"
+                            >
+                              delete
+                            </span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  <div
+                    className={`ws-folder-accordion ${!folder.collapsed ? "is-open" : ""}`}
+                  >
+                    <div className="overflow-hidden flex flex-col gap-0.5 pl-3 pt-0.5">
+                      {folderTabs.length > 0 ? (
+                        folderTabs.map((tab) => renderTabRow(tab))
+                      ) : (
+                        <div className="px-2.5 py-1 text-[11px] font-label text-on-surface-variant/60 italic">
+                          Empty folder
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Today's Tabs Header (Drop Zone to Unpin / Unfolder) */}
+        {!collapsed ? (
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              if (!dragOverToday) setDragOverToday(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDragOverToday(false);
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const sourceId = getDroppedTabId(e);
+              const sourceTab = tabs.find((t) => t.id === sourceId);
+              if (sourceTab) {
+                if (sourceTab.folderId) onMoveTabToFolder(sourceId, undefined);
+                if (sourceTab.pinned) onTogglePinTab(sourceId);
+              }
+              clearDragHighlights();
+            }}
+            className={`font-label text-[11px] text-on-surface-variant/85 px-2.5 pt-2 pb-1 flex items-center justify-between mx-1 rounded-md transition-colors ${
+              dragOverToday ? "bg-surface-container/80 text-on-surface" : ""
+            }`}
+            style={
+              dragOverToday
+                ? { boxShadow: `inset 0 0 0 1.5px ${activeWorkspace.color}80` }
+                : undefined
+            }
+          >
+            <span>Today&apos;s Tabs</span>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatingFolder(true);
+                  setNewFolderName("");
+                }}
+                title="New folder"
+                aria-label="New folder"
+                className="tactile-press w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  create_new_folder
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={onAddTab}
+                title="New tab"
+                aria-label="New tab"
+                className="tactile-press w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  add
+                </span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="px-2 pt-1 pb-1">
             <button
               type="button"
-              onClick={onCreateWorkspace}
-              title="New workspace"
-              aria-label="New workspace"
-              className="w-7 h-7 rounded-md inline-flex items-center justify-center shrink-0 text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors ml-auto"
+              onClick={onAddTab}
+              title="New tab"
+              aria-label="New tab"
+              className="tactile-press w-full h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
             >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">add</span>
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                add
+              </span>
             </button>
           </div>
         )}
+
+        {/* Regular Tab Rows */}
+        <div className="flex flex-col gap-0.5 px-2">
+          {regularTabs.map((tab) => renderTabRow(tab))}
+        </div>
       </div>
+
+      {/* Bottom Workspace Dock */}
+      {collapsed ? (
+        <div className="border-t border-outline-subtle/70 px-2 py-2 flex flex-col items-center gap-1">
+          {workspaces.map((ws) => {
+            const isActive = ws.id === activeWorkspace.id;
+            const isDragOver = !isActive && dragOverWsId === ws.id;
+            return (
+              <button
+                key={ws.id}
+                type="button"
+                onClick={() => onSelectWorkspace(ws.id)}
+                onDragOver={(e) => {
+                  if (isActive || !onDropTabToWorkspace) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dragOverWsId !== ws.id) setDragOverWsId(ws.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverWsId === ws.id) setDragOverWsId(null);
+                }}
+                onDrop={(e) => {
+                  if (isActive || !onDropTabToWorkspace) return;
+                  e.preventDefault();
+                  const sourceId = getDroppedTabId(e);
+                  if (sourceId) onDropTabToWorkspace(sourceId, ws.id);
+                  clearDragHighlights();
+                }}
+                title={ws.name}
+                aria-label={`Switch to ${ws.name} workspace`}
+                aria-pressed={isActive}
+                className={`tactile-press w-full h-9 rounded-lg inline-flex items-center justify-center transition-all ${
+                  isActive
+                    ? "text-on-surface"
+                    : isDragOver
+                      ? "scale-105 bg-surface-container text-on-surface"
+                      : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                }`}
+                style={
+                  isActive
+                    ? { color: ws.color, backgroundColor: `${ws.color}18` }
+                    : isDragOver
+                      ? { boxShadow: `0 0 0 2px ${ws.color}`, color: ws.color }
+                      : undefined
+                }
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  {ws.icon}
+                </span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={onCreateWorkspace}
+            title="New workspace"
+            aria-label="New workspace"
+            className="tactile-press w-full h-9 rounded-lg border border-outline-subtle/70 inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              add
+            </span>
+          </button>
+        </div>
+      ) : (
+        <div className="border-t border-outline-subtle/70 px-2 py-2 flex items-center gap-1">
+          {workspaces.map((ws) => {
+            const isActive = ws.id === activeWorkspace.id;
+            const isDragOver = !isActive && dragOverWsId === ws.id;
+            return (
+              <button
+                key={ws.id}
+                type="button"
+                onClick={() => onSelectWorkspace(ws.id)}
+                onDragOver={(e) => {
+                  if (isActive || !onDropTabToWorkspace) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dragOverWsId !== ws.id) setDragOverWsId(ws.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverWsId === ws.id) setDragOverWsId(null);
+                }}
+                onDrop={(e) => {
+                  if (isActive || !onDropTabToWorkspace) return;
+                  e.preventDefault();
+                  const sourceId = getDroppedTabId(e);
+                  if (sourceId) onDropTabToWorkspace(sourceId, ws.id);
+                  clearDragHighlights();
+                }}
+                title={ws.name}
+                aria-label={`Switch to ${ws.name} workspace`}
+                aria-pressed={isActive}
+                className={`tactile-press flex-1 min-w-0 py-1.5 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-all ${
+                  isActive
+                    ? "text-on-surface"
+                    : isDragOver
+                      ? "scale-105 bg-surface-container text-on-surface"
+                      : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                }`}
+                style={
+                  isActive
+                    ? { color: ws.color, backgroundColor: `${ws.color}18` }
+                    : isDragOver
+                      ? { boxShadow: `0 0 0 2px ${ws.color}`, color: ws.color }
+                      : undefined
+                }
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  {ws.icon}
+                </span>
+                <span className="text-[10px] font-label truncate max-w-full leading-tight">
+                  {ws.name}
+                </span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={onCreateWorkspace}
+            title="New workspace"
+            aria-label="New workspace"
+            className="tactile-press w-8 h-10 rounded-lg border border-outline-subtle/70 inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container shrink-0 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              add
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Right-Click Context Menu */}
+      {menu && menuTab && menuItems.length > 0 && (
+        <div
+          ref={menuRef}
+          className="aether-menu-panel !w-auto min-w-[210px] max-w-[260px] fixed z-50 rounded-xl py-1.5 flex flex-col"
+          role="menu"
+          aria-label="Tab options"
+          style={{ left: menu.x, top: menu.y }}
+          onKeyDown={handleMenuKeyDown}
+        >
+          {menuItems.map((item, index) =>
+            item.kind === "separator" ? (
+              <div
+                key={`sep-${index}`}
+                role="separator"
+                className="my-1 mx-2.5 h-px bg-outline-subtle/70"
+              />
+            ) : (
+              <button
+                key={`${item.label}-${index}`}
+                type="button"
+                role="menuitem"
+                disabled={item.disabled}
+                aria-disabled={item.disabled}
+                autoFocus={index === highlighted}
+                onMouseEnter={() => setHighlighted(index)}
+                onClick={(event) => {
+                  closeMenu();
+                  item.action(event);
+                }}
+                className={`aether-menu-item mx-1 px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left font-label text-label-sm transition-colors disabled:opacity-40 disabled:pointer-events-none ${
+                  item.destructive
+                    ? "!text-red-400 hover:!text-red-400"
+                    : "text-on-surface"
+                } ${index === highlighted ? "aether-menu-item-highlighted" : ""}`}
+              >
+                {item.icon && (
+                  <span
+                    className={`menu-item-icon material-symbols-outlined text-[15px] shrink-0 ${
+                      item.destructive ? "text-red-400" : "text-on-surface-variant"
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {item.icon}
+                  </span>
+                )}
+                <span className="truncate">{item.label}</span>
+              </button>
+            ),
+          )}
+        </div>
+      )}
     </aside>
   );
 }

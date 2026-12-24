@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { DragEvent as ReactDragEvent } from 'react';
-import type { Tab, Workspace } from '../../types/browser';
+import type { Tab, TabFolder, Workspace } from '../../types/browser';
 import { SiteFavicon } from '../common/SiteFavicon';
 import { WorkspaceSwitcher } from '../workspaces/WorkspaceSwitcher';
 
@@ -25,6 +25,8 @@ interface TabBarProps {
   onDuplicateTab: (id: number) => void;
   onTogglePinTab?: (id: number) => void;
   onMoveTabToWorkspace?: (tabId: number, workspaceId: string) => void;
+  folders?: TabFolder[];
+  onMoveTabToFolder?: (tabId: number, folderId: string | undefined) => void;
   workspaces: Workspace[];
   activeWorkspace: Workspace;
   tabCountByWorkspace: Record<string, number>;
@@ -67,6 +69,8 @@ export const TabBar: React.FC<TabBarProps> = ({
   onDuplicateTab,
   onTogglePinTab,
   onMoveTabToWorkspace,
+  folders,
+  onMoveTabToFolder,
   workspaces,
   activeWorkspace,
   tabCountByWorkspace,
@@ -148,6 +152,10 @@ export const TabBar: React.FC<TabBarProps> = ({
   }, [menu]);
 
   const menuTab = menu ? tabs.find((tab) => tab.id === menu.id) : undefined;
+  const workspaceFolders = (folders ?? []).filter((f) => f.workspaceId === activeWorkspace.id);
+  const moveFolderTargets = menuTab
+    ? workspaceFolders.filter((folder) => folder.id !== menuTab.folderId)
+    : [];
   const otherWorkspaces = workspaces.filter((ws) => ws.id !== activeWorkspace.id);
   const items: ContextMenuItem[] = menu
     ? [
@@ -172,6 +180,28 @@ export const TabBar: React.FC<TabBarProps> = ({
               disabled: false,
               action: () => { closeMenu(); onSplitTab(menu.id); },
             }]
+          : []),
+        ...(onMoveTabToFolder && (moveFolderTargets.length > 0 || menuTab?.folderId)
+          ? [
+              { kind: 'separator' as const },
+              ...moveFolderTargets.map((folder) => ({
+                kind: 'item' as const,
+                label: `Move to "${folder.name}"`,
+                disabled: false,
+                action: () => {
+                  if (menuTab?.pinned && onTogglePinTab) onTogglePinTab(menu.id);
+                  onMoveTabToFolder(menu.id, folder.id);
+                },
+              })),
+              ...(menuTab?.folderId
+                ? [{
+                    kind: 'item' as const,
+                    label: 'Remove from folder',
+                    disabled: false,
+                    action: () => onMoveTabToFolder(menu.id, undefined),
+                  }]
+                : []),
+            ]
           : []),
         ...(onMoveTabToWorkspace && otherWorkspaces.length > 0
           ? [
@@ -234,6 +264,8 @@ export const TabBar: React.FC<TabBarProps> = ({
   const winBtn =
     "w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift";
 
+  if (verticalTabs) return null;
+
   return (
     <header
       className="chrome-drag relative w-full bg-surface border-b border-outline-subtle/70 px-gutter-md py-1 flex items-center justify-between gap-gutter-md select-none transition-colors duration-300"
@@ -248,22 +280,6 @@ export const TabBar: React.FC<TabBarProps> = ({
           background: `linear-gradient(90deg, ${activeWorkspace.color}cc, ${activeWorkspace.color}33 45%, transparent 80%)`,
         }}
       />
-      {verticalTabs ? (
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <span className="font-label text-label-sm text-on-surface-variant px-1">Axiom</span>
-          {onToggleVerticalTabs && (
-            <button
-              type="button"
-              onClick={onToggleVerticalTabs}
-              title="Switch to top tabs"
-              aria-label="Switch to top tabs"
-              className={winBtn}
-            >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">tab</span>
-            </button>
-          )}
-        </div>
-      ) : (
       <div className="flex items-center gap-gutter-xs min-w-0 flex-1" role="tablist" aria-label="Open browser tabs">
         <WorkspaceSwitcher
           workspaces={workspaces}
@@ -402,10 +418,9 @@ export const TabBar: React.FC<TabBarProps> = ({
           <span className="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>
         </button>
       </div>
-      )}
 
       <div className="flex items-center gap-gutter-xs shrink-0" aria-label="Window controls">
-        {!verticalTabs && onToggleVerticalTabs && (
+        {onToggleVerticalTabs && (
           <button
             type="button"
             onClick={onToggleVerticalTabs}

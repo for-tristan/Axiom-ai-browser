@@ -13,6 +13,7 @@ interface SessionTab {
   active?: boolean;
   workspaceId?: string;
   pinned?: boolean;
+  folderId?: string;
 }
 
 /**
@@ -31,7 +32,7 @@ function loadPendingSession(): SessionTab[] {
     const session: SessionTab[] = [];
     for (const entry of saved.slice(0, MAX_RESTORED_TABS)) {
       if (!entry || typeof entry !== 'object') continue;
-      const { url, title, favicon, active, workspaceId, pinned } = entry as Partial<SessionTab>;
+      const { url, title, favicon, active, workspaceId, pinned, folderId } = entry as Partial<SessionTab>;
       if (typeof title !== 'string' || typeof url !== 'string') continue;
       if (!/^https?:\/\//i.test(url)) continue; // only real pages reopen
       session.push({
@@ -41,6 +42,7 @@ function loadPendingSession(): SessionTab[] {
         ...(active === true ? { active: true } : {}),
         ...(typeof workspaceId === 'string' ? { workspaceId } : {}),
         ...(pinned === true ? { pinned: true } : {}),
+        ...(typeof folderId === 'string' && pinned !== true ? { folderId } : {}),
       });
     }
     return session;
@@ -80,6 +82,7 @@ export function useTabs(activeWorkspaceId: string) {
           active: tab.active,
           workspaceId: tab.workspaceId,
           pinned: tab.pinned,
+          folderId: tab.folderId,
         }));
       if (session.length > 0) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
     } catch { /* storage unavailable: this session stays in memory only */ }
@@ -261,7 +264,34 @@ export function useTabs(activeWorkspaceId: string) {
 
   function togglePinTab(id: number) {
     setTabs((prev) =>
-      prev.map((tab) => (tab.id === id ? { ...tab, pinned: !tab.pinned } : tab)),
+      prev.map((tab) => {
+        if (tab.id !== id) return tab;
+        const nextPinned = !tab.pinned;
+        return {
+          ...tab,
+          pinned: nextPinned,
+          ...(nextPinned ? { folderId: undefined } : {}),
+        };
+      }),
+    );
+  }
+
+  function moveTabToFolder(tabId: number, folderId: string | undefined) {
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.id !== tabId) return tab;
+        return {
+          ...tab,
+          folderId,
+          ...(folderId ? { pinned: false } : {}),
+        };
+      }),
+    );
+  }
+
+  function clearFolderFromTabs(folderId: string) {
+    setTabs((prev) =>
+      prev.map((tab) => (tab.folderId === folderId ? { ...tab, folderId: undefined } : tab)),
     );
   }
 
@@ -296,7 +326,7 @@ export function useTabs(activeWorkspaceId: string) {
     setTabs((prev) => {
       const updated = prev.map((t) => {
         if (t.id === tabId) {
-          return { ...t, workspaceId: targetWorkspaceId, active: false };
+          return { ...t, workspaceId: targetWorkspaceId, folderId: undefined, active: false };
         }
         if (movedWasActive) {
           return { ...t, active: t.id === nextActiveId };
@@ -385,6 +415,7 @@ export function useTabs(activeWorkspaceId: string) {
         initialUrl: item.url,
         workspaceId: item.workspaceId ?? activeWorkspaceIdRef.current,
         ...(item.pinned ? { pinned: true } : {}),
+        ...(item.folderId && !item.pinned ? { folderId: item.folderId } : {}),
         ...(item.favicon ? { favicon: item.favicon } : {}),
       };
     });
@@ -412,6 +443,8 @@ export function useTabs(activeWorkspaceId: string) {
     closeTabsToRight,
     duplicateTab,
     togglePinTab,
+    moveTabToFolder,
+    clearFolderFromTabs,
     moveTabToWorkspace,
     switchWorkspace,
     reassignWorkspaceTabs,
