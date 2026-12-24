@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { KeyboardEvent, RefObject } from "react";
 import { HomeSearchComposer } from "../search/HomeSearchComposer";
 import { ShortcutsGrid } from "../search/ShortcutsGrid";
@@ -35,6 +35,10 @@ export interface WorkspaceOverviewProps {
   onRemoveShortcut: (id: string) => void;
   onOpenAddShortcut: () => void;
   bookmarks: BookmarkEntry[];
+  workspaces?: Workspace[];
+  tabCountByWorkspace?: Record<string, number>;
+  onSelectWorkspace?: (id: string) => void;
+  onCreateWorkspace?: () => void;
 }
 
 const INTERNAL_PAGE_INFO: Record<
@@ -60,6 +64,11 @@ const INTERNAL_PAGE_INFO: Record<
     icon: "download",
     label: "Downloads",
     description: "Downloaded files",
+  },
+  workspaces: {
+    icon: "grid_view",
+    label: "Workspaces",
+    description: "Workspace hub & open tabs",
   },
   pdf: {
     icon: "picture_as_pdf",
@@ -212,7 +221,13 @@ export function WorkspaceOverview({
   onRemoveShortcut,
   onOpenAddShortcut,
   bookmarks,
+  workspaces,
+  tabCountByWorkspace,
+  onSelectWorkspace,
+  onCreateWorkspace,
 }: WorkspaceOverviewProps) {
+  const [activeFilter, setActiveFilter] = useState<string>("all");
+
   const activeTabs = useMemo(
     () => workspaceTabs.filter((t) => !t.closing),
     [workspaceTabs],
@@ -221,6 +236,11 @@ export function WorkspaceOverview({
   const openContentTabs = useMemo(
     () => activeTabs.filter((t) => Boolean(t.initialUrl || t.internalPage)),
     [activeTabs],
+  );
+
+  const pinnedTabCount = useMemo(
+    () => openContentTabs.filter((t) => Boolean(t.pinned)).length,
+    [openContentTabs],
   );
 
   const webTabCount = useMemo(
@@ -235,6 +255,30 @@ export function WorkspaceOverview({
     }
     return map;
   }, [folders]);
+
+  const folderTabCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const tab of openContentTabs) {
+      if (tab.folderId) {
+        counts.set(tab.folderId, (counts.get(tab.folderId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [openContentTabs]);
+
+  const hasFilterPills = pinnedTabCount > 0 || folders.length > 0;
+
+  const effectiveFilter = useMemo(() => {
+    if (activeFilter === "all") return "all";
+    if (activeFilter === "pinned") return pinnedTabCount > 0 ? "pinned" : "all";
+    return folderById.has(activeFilter) ? activeFilter : "all";
+  }, [activeFilter, pinnedTabCount, folderById]);
+
+  const filteredTabs = useMemo(() => {
+    if (effectiveFilter === "all") return openContentTabs;
+    if (effectiveFilter === "pinned") return openContentTabs.filter((t) => Boolean(t.pinned));
+    return openContentTabs.filter((t) => t.folderId === effectiveFilter);
+  }, [effectiveFilter, openContentTabs]);
 
   function handleCardKeyDown(e: KeyboardEvent<HTMLDivElement>, tabId: number) {
     if (e.target !== e.currentTarget) return;
@@ -314,6 +358,79 @@ export function WorkspaceOverview({
         </div>
       </header>
 
+      {/* Top Workspace Switcher Strip */}
+      {workspaces && workspaces.length > 0 && (
+        <nav
+          aria-label="Workspace switcher"
+          className="w-full px-6 py-2 border-b border-outline-subtle/50 bg-surface-container-low/40 flex items-center gap-2 overflow-x-auto shrink-0"
+        >
+          {workspaces.map((ws) => {
+            const isActive = ws.id === activeWorkspace.id;
+            const count =
+              tabCountByWorkspace?.[ws.id] ?? (isActive ? activeTabs.length : 0);
+
+            return (
+              <button
+                key={ws.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => onSelectWorkspace?.(ws.id)}
+                style={
+                  isActive
+                    ? {
+                        backgroundColor: `${ws.color}1c`,
+                        borderColor: `${ws.color}66`,
+                      }
+                    : undefined
+                }
+                className={`tactile-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-label text-[12px] whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                  isActive
+                    ? "text-on-surface font-medium"
+                    : "bg-surface-container-low border-outline-subtle/70 text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: ws.color }}
+                  aria-hidden="true"
+                />
+                <span
+                  className="material-symbols-outlined text-[14px] shrink-0"
+                  style={isActive ? { color: ws.color } : undefined}
+                  aria-hidden="true"
+                >
+                  {ws.icon}
+                </span>
+                <span>{ws.name}</span>
+                <span className="text-[11px] opacity-75 tabular-nums">{count}</span>
+                {ws.isolatedSession && (
+                  <span
+                    className="material-symbols-outlined text-[13px] text-primary shrink-0"
+                    title="Isolated session"
+                    aria-hidden="true"
+                  >
+                    shield_person
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          {onCreateWorkspace && (
+            <button
+              type="button"
+              onClick={onCreateWorkspace}
+              className="tactile-press inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-dashed border-outline-subtle/80 hover:border-outline-focus/50 bg-transparent hover:bg-surface-container font-label text-[12px] text-on-surface-variant hover:text-on-surface whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                add
+              </span>
+              <span>New</span>
+            </button>
+          )}
+        </nav>
+      )}
+
       {/* Scrollable Workspace Overview Canvas */}
       <div className="ws-view-fade flex-1 overflow-y-auto px-6 py-8 flex flex-col items-center relative">
         <div
@@ -366,7 +483,7 @@ export function WorkspaceOverview({
             </section>
           ) : (
             <section aria-labelledby="open-tabs-heading" className="flex flex-col gap-3">
-              <div className="flex items-center justify-between px-1">
+              <div className="flex items-center justify-between gap-3 flex-wrap px-1">
                 <div className="flex items-center gap-2">
                   <h2
                     id="open-tabs-heading"
@@ -375,13 +492,122 @@ export function WorkspaceOverview({
                     Open Tabs
                   </h2>
                   <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-surface-container-low border border-outline-subtle/70 font-label text-[11px] text-on-surface-variant tabular-nums">
-                    {openContentTabs.length}
+                    {filteredTabs.length}
                   </span>
                 </div>
+
+                {hasFilterPills && (
+                  <div
+                    role="group"
+                    aria-label="Filter open tabs"
+                    className="flex items-center gap-1.5 flex-wrap"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={effectiveFilter === "all"}
+                      onClick={() => setActiveFilter("all")}
+                      style={
+                        effectiveFilter === "all"
+                          ? {
+                              backgroundColor: `${activeWorkspace.color}1c`,
+                              borderColor: `${activeWorkspace.color}66`,
+                            }
+                          : undefined
+                      }
+                      className={`tactile-press inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-label text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                        effectiveFilter === "all"
+                          ? "text-on-surface font-medium"
+                          : "bg-surface-container-low border-outline-subtle/70 text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                      }`}
+                    >
+                      <span>All</span>
+                      <span className="opacity-70 tabular-nums">{openContentTabs.length}</span>
+                    </button>
+
+                    {pinnedTabCount > 0 && (
+                      <button
+                        type="button"
+                        aria-pressed={effectiveFilter === "pinned"}
+                        onClick={() => setActiveFilter("pinned")}
+                        style={
+                          effectiveFilter === "pinned"
+                            ? {
+                                backgroundColor: `${activeWorkspace.color}1c`,
+                                borderColor: `${activeWorkspace.color}66`,
+                              }
+                            : undefined
+                        }
+                        className={`tactile-press inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-label text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                          effectiveFilter === "pinned"
+                            ? "text-on-surface font-medium"
+                            : "bg-surface-container-low border-outline-subtle/70 text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                        }`}
+                      >
+                        <span
+                          className="material-symbols-outlined text-[12px]"
+                          style={
+                            effectiveFilter === "pinned"
+                              ? { color: activeWorkspace.color }
+                              : undefined
+                          }
+                          aria-hidden="true"
+                        >
+                          keep
+                        </span>
+                        <span>Pinned</span>
+                        <span className="opacity-70 tabular-nums">{pinnedTabCount}</span>
+                      </button>
+                    )}
+
+                    {folders.map((folder) => {
+                      const isActive = effectiveFilter === folder.id;
+                      const count = folderTabCounts.get(folder.id) ?? 0;
+
+                      return (
+                        <button
+                          key={folder.id}
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() => setActiveFilter(folder.id)}
+                          style={
+                            isActive
+                              ? {
+                                  backgroundColor: `${activeWorkspace.color}1c`,
+                                  borderColor: `${activeWorkspace.color}66`,
+                                }
+                              : undefined
+                          }
+                          className={`tactile-press inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-label text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                            isActive
+                              ? "text-on-surface font-medium"
+                              : "bg-surface-container-low border-outline-subtle/70 text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                          }`}
+                        >
+                          <span
+                            className="material-symbols-outlined text-[12px]"
+                            style={isActive ? { color: activeWorkspace.color } : undefined}
+                            aria-hidden="true"
+                          >
+                            folder
+                          </span>
+                          <span>{folder.name}</span>
+                          <span className="opacity-70 tabular-nums">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
+              {filteredTabs.length === 0 ? (
+                <div className="rounded-xl bg-surface-container-low/60 border border-outline-subtle/60 px-6 py-8 text-center">
+                  <p className="font-body text-body-sm text-on-surface-variant">
+                    No open tabs match this filter.
+                  </p>
+                </div>
+              ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {openContentTabs.map((tab, idx) => {
+                {filteredTabs.map((tab, idx) => {
                   const tabTitle = getTabTitle(tab);
                   const tabUrl = getTabUrl(tab);
                   const tabSubtitle = getTabSubtitle(tab);
@@ -595,6 +821,7 @@ export function WorkspaceOverview({
                   );
                 })}
               </div>
+              )}
             </section>
           )}
 

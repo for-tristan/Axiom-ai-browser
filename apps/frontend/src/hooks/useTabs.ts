@@ -104,7 +104,7 @@ export function useTabs(activeWorkspaceId: string) {
     // An axiom:// URL (e.g. "axiom://downloads") is an *internal* page, not a
     // web page to load. Detect it here so the new tab renders the React page
     // component instead of a <webview> that tries to fetch the axiom:// URL.
-    const internalMatch = url.match(/^axiom:\/\/(settings|history|bookmarks|downloads)$/i);
+    const internalMatch = url.match(/^axiom:\/\/(settings|history|bookmarks|downloads|workspaces)$/i);
     const internalPage = internalMatch
       ? (internalMatch[1].toLowerCase() as InternalPageId)
       : undefined;
@@ -113,6 +113,7 @@ export function useTabs(activeWorkspaceId: string) {
       : internalPage === 'history' ? 'History'
       : internalPage === 'bookmarks' ? 'Bookmarks'
       : internalPage === 'downloads' ? 'Downloads'
+      : internalPage === 'workspaces' ? 'Workspaces'
       : undefined;
 
     setTabs((currentTabs) => [

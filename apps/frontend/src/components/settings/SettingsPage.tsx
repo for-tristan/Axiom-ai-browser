@@ -176,9 +176,10 @@ export function SettingsPage({
   });
   const [startupUrl, setStartupUrl] = useState(() => localStorage.getItem("axiom-startup-url") ?? "");
   const [homepageUrl, setHomepageUrl] = useState(() => localStorage.getItem("axiom-homepage-url") ?? "axiom://home");
-  const [newTabDest, setNewTabDest] = useState<"browser-home" | "blank">(() =>
-    localStorage.getItem("axiom-new-tab-dest") === "blank" ? "blank" : "browser-home",
-  );
+  const [newTabDest, setNewTabDest] = useState<"browser-home" | "workspace-hub" | "blank">(() => {
+    const saved = localStorage.getItem("axiom-new-tab-dest");
+    return saved === "blank" || saved === "workspace-hub" ? saved : "browser-home";
+  });
   const [confirmQuit, setConfirmQuit] = useState(() => localStorage.getItem("axiom-confirm-quit") === "1");
   const [preloadShortcuts, setPreloadShortcuts] = useState(() => localStorage.getItem("axiom-preload-shortcuts") !== "0");
   const [openExternalBg, setOpenExternalBg] = useState(() => localStorage.getItem("axiom-open-external-bg") === "1");
@@ -411,13 +412,16 @@ export function SettingsPage({
                       id="new-tab-select"
                       value={newTabDest}
                       onChange={(e) => {
-                        const val = e.target.value === "blank" ? "blank" : "browser-home";
+                        const raw = e.target.value;
+                        const val =
+                          raw === "blank" || raw === "workspace-hub" ? raw : "browser-home";
                         setNewTabDest(val);
                         persistString("axiom-new-tab-dest", val);
                       }}
                       className="w-60 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle font-body text-body-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
                     >
                       <option value="browser-home">Open Axiom Home</option>
+                      <option value="workspace-hub">Open Workspace Hub</option>
                       <option value="blank">Open blank page</option>
                     </select>
                   </div>

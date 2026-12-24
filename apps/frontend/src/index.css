@@ -1272,3 +1272,103 @@ html:not(.theme-dark) .composer-frame:focus-within {
 html:not(.theme-dark) .settings-card-row:hover {
   background-color: rgba(15, 23, 42, 0.03);
 }
+
+/* =========================================================================
+   Morphing Bento Grid — Workspaces toolbar button micro-animation
+   ========================================================================= */
+.ws-bento-btn {
+  --ws-accent: rgb(var(--c-primary));
+  position: relative;
+  overflow: visible;
+  transition:
+    background-color 180ms cubic-bezier(0.2, 0, 0, 1),
+    color 180ms cubic-bezier(0.2, 0, 0, 1),
+    transform 150ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ws-bento-btn:hover:not(:disabled),
+.ws-bento-btn.is-active {
+  background-color: color-mix(in srgb, var(--ws-accent) 14%, transparent);
+  color: rgb(var(--c-on-surface));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ws-accent) 32%, transparent),
+    0 0 14px -2px color-mix(in srgb, var(--ws-accent) 45%, transparent);
+}
+
+.ws-bento-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.ws-bento-sq {
+  transition:
+    transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 180ms ease,
+    fill 180ms ease;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ws-bento-btn:hover .ws-bento-sq.sq-tl,
+.ws-bento-btn.is-active .ws-bento-sq.sq-tl {
+  transform: translate(-1.1px, -1.1px);
+  fill: var(--ws-accent);
+}
+
+.ws-bento-btn:hover .ws-bento-sq.sq-tr,
+.ws-bento-btn.is-active .ws-bento-sq.sq-tr {
+  transform: translate(1.1px, -1.1px);
+  fill: color-mix(in srgb, var(--ws-accent) 72%, currentColor);
+}
+
+.ws-bento-btn:hover .ws-bento-sq.sq-bl,
+.ws-bento-btn.is-active .ws-bento-sq.sq-bl {
+  transform: translate(-1.1px, 1.1px);
+  fill: color-mix(in srgb, var(--ws-accent) 72%, currentColor);
+}
+
+.ws-bento-btn:hover .ws-bento-sq.sq-br,
+.ws-bento-btn.is-active .ws-bento-sq.sq-br {
+  transform: translate(1.1px, 1.1px);
+  fill: var(--ws-accent);
+}
+
+@keyframes wsBentoRipple {
+  0% {
+    transform: scale(0.5);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.ws-bento-ripple {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  border: 1.5px solid var(--ws-accent);
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--ws-accent) 32%, transparent) 0%,
+    transparent 70%
+  );
+  animation: wsBentoRipple 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-bento-btn,
+  .ws-bento-sq {
+    transition: none;
+  }
+  .ws-bento-btn:hover .ws-bento-sq,
+  .ws-bento-btn.is-active .ws-bento-sq {
+    transform: none;
+  }
+  .ws-bento-ripple {
+    animation: none;
+    display: none;
+  }
+}

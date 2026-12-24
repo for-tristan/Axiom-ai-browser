@@ -45,3 +45,9 @@ export const LazyReadingModeOverlay = React.lazy(() =>
     default: m.ReadingModeOverlay,
   }))
 );
+
+export const LazyWorkspaceOverview = React.lazy(() =>
+  import("../components/workspaces/WorkspaceOverview").then((m) => ({
+    default: m.WorkspaceOverview,
+  })),
+);

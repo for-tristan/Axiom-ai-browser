@@ -8,7 +8,7 @@ export interface Shortcut {
 }
 
 /** Internal browser pages rendered in place of a webview (axiom://...). */
-export type InternalPageId = "settings" | "history" | "bookmarks" | "downloads" | "pdf";
+export type InternalPageId = "settings" | "history" | "bookmarks" | "downloads" | "workspaces" | "pdf";
 
 export interface Workspace {
   id: string;

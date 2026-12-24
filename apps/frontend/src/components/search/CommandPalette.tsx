@@ -6,6 +6,7 @@ import { SiteFavicon } from "../common/SiteFavicon";
 
 export type CommandActionId =
   | "new-tab"
+  | "workspaces"
   | "new-workspace"
   | "split-view"
   | "vertical-tabs"
@@ -147,6 +148,14 @@ function CommandPaletteContent({
     }
 
     const actions: Array<Extract<PaletteItem, { kind: "action" }>> = [
+      {
+        kind: "action",
+        id: "act-workspaces",
+        actionId: "workspaces",
+        title: "Open Workspace Hub",
+        subtitle: "View and manage all workspaces",
+        icon: "grid_view",
+      },
       {
         kind: "action",
         id: "act-new-ws",

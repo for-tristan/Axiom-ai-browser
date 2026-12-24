@@ -10,7 +10,7 @@ import { SplitPanePicker } from "../components/split/SplitPanePicker";
 import { Toast, type ToastData } from "../components/common/Toast";
 import { LazyFallback } from "../components/common/LazyFallback";
 import { WorkspaceModal } from "../components/workspaces/WorkspaceModal";
-import { WorkspaceOverview } from "../components/workspaces/WorkspaceOverview";
+import { HomePage } from "../components/home/HomePage";
 import { SelectionToolbar, type SelectionToolbarAction } from "../components/webview/SelectionToolbar";
 import { WebviewContextMenu, type WebviewMenuState } from "../components/webview/WebviewContextMenu";
 import {
@@ -22,6 +22,7 @@ import {
   LazyPdfViewer,
   LazyReadingModeOverlay,
   LazySettingsPage,
+  LazyWorkspaceOverview,
 } from "./lazyPages";
 import type { WebviewAudioStatePayload, WebviewContextMenuPayload } from "../types/electron";
 import { useTabs } from "../hooks/useTabs";
@@ -52,6 +53,7 @@ const INTERNAL_PAGE_META: Record<InternalPageId, { title: string; url: string }>
   history: { title: "History", url: "axiom://history" },
   bookmarks: { title: "Bookmarks", url: "axiom://bookmarks" },
   downloads: { title: "Downloads", url: "axiom://downloads" },
+  workspaces: { title: "Workspaces", url: "axiom://workspaces" },
   // "pdf" is a special internal page: it isn't addressed as axiom://pdf in
   // the address bar (it needs a local file path). The url here is a stable
   // identifier shown in the address bar; the actual PDF is rendered by
@@ -596,20 +598,12 @@ function App() {
     const offContext = api.on("webview-context-menu", (raw) => {
       const payload = raw as WebviewContextMenuPayload;
       if (!payload || typeof payload.webContentsId !== "number") return;
-      let screenX = payload.x;
-      let screenY = payload.y;
-      for (const [, wv] of webviewRefs.current.entries()) {
-        if (safeGetWebContentsId(wv) === payload.webContentsId) {
-          const rect = wv.getBoundingClientRect();
-          screenX = rect.left + payload.x;
-          screenY = rect.top + payload.y;
-          break;
-        }
-      }
+      // Electron's context-menu params.x / params.y are already BrowserWindow
+      // viewport coordinates, so pass them straight through without adding rect.left/top.
       setSelectionToolbar(null);
       setContextMenu({
-        x: screenX,
-        y: screenY,
+        x: payload.x,
+        y: payload.y,
         localX: payload.x,
         localY: payload.y,
         webContentsId: payload.webContentsId,
@@ -988,7 +982,7 @@ function App() {
 
     // Typing an axiom:// address (e.g. "axiom://history") opens the matching
     // internal page instead of a webview.
-    const internalMatch = url.match(/^axiom:\/\/(settings|history|bookmarks|downloads)$/i);
+    const internalMatch = url.match(/^axiom:\/\/(settings|history|bookmarks|downloads|workspaces)$/i);
     if (internalMatch) {
       openInternalPage(internalMatch[1].toLowerCase() as InternalPageId);
       setQuery("");
@@ -1300,6 +1294,87 @@ function App() {
     webviewRefs.current.get(tabId)?.loadURL(url);
   }
 
+  function renderWorkspaceHub() {
+    return (
+      <Suspense fallback={<LazyFallback />}>
+        <LazyWorkspaceOverview
+          key={activeWorkspaceId}
+          activeWorkspace={activeWorkspace}
+          workspaces={workspaces}
+          tabCountByWorkspace={tabCountByWorkspace}
+          onSelectWorkspace={handleSwitchWorkspace}
+          onCreateWorkspace={() => setWorkspaceModal({ open: true, mode: "create" })}
+          workspaceTabs={workspaceTabs}
+          folders={tabFolders}
+          query={query}
+          onQueryChange={setQuery}
+          homeSearchInputRef={homeSearchInputRef}
+          searchEngineId={searchEngineId}
+          onSearchEngineChange={setSearchEngineId}
+          isDark={isDark}
+          onSearch={navigateTo}
+          onAskAI={(prompt) => {
+            setAiOpen(true);
+            setPendingAiPrompt({ id: Date.now(), text: prompt });
+            setQuery("");
+          }}
+          onNavigate={navigateTo}
+          onSelectTab={(id) => {
+            selectTab(id);
+            setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
+          }}
+          onCloseTab={(id) => closeTab(id)}
+          onTogglePinTab={togglePinTab}
+          onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
+          onSummarizeWorkspace={handleSummarizeWorkspace}
+          shortcuts={shortcuts}
+          onRemoveShortcut={removeShortcut}
+          onOpenAddShortcut={() => {
+            setNewName("");
+            setNewUrl("");
+            setAddError("");
+            setAddOpen(true);
+          }}
+          bookmarks={bookmarks}
+        />
+      </Suspense>
+    );
+  }
+
+  function renderNewTabContent() {
+    const dest = localStorage.getItem("axiom-new-tab-dest");
+    if (dest === "workspace-hub") return renderWorkspaceHub();
+    if (dest === "blank") return <div className="flex-1 bg-surface" />;
+    return (
+      <HomePage
+        activeWorkspace={activeWorkspace}
+        tabCount={workspaceTabs.length}
+        query={query}
+        onQueryChange={setQuery}
+        homeSearchInputRef={homeSearchInputRef}
+        searchEngineId={searchEngineId}
+        onSearchEngineChange={setSearchEngineId}
+        isDark={isDark}
+        onSearch={navigateTo}
+        onAskAI={(prompt) => {
+          setAiOpen(true);
+          setPendingAiPrompt({ id: Date.now(), text: prompt });
+          setQuery("");
+        }}
+        onNavigate={navigateTo}
+        shortcuts={shortcuts}
+        onRemoveShortcut={removeShortcut}
+        onOpenAddShortcut={() => {
+          setNewName("");
+          setNewUrl("");
+          setAddError("");
+          setAddOpen(true);
+        }}
+        bookmarks={bookmarks}
+      />
+    );
+  }
+
   function renderNonWebviewContent(tab: Tab) {
     if (tab.error) {
       return (
@@ -1397,6 +1472,10 @@ function App() {
       );
     }
 
+    if (tab.internalPage === "workspaces") {
+      return renderWorkspaceHub();
+    }
+
     if (tab.internalPage === "pdf" && tab.pdfPath) {
       return (
         <Suspense fallback={<LazyFallback />}>
@@ -1405,44 +1484,7 @@ function App() {
       );
     }
 
-    return (
-      <WorkspaceOverview
-        key={activeWorkspaceId}
-        activeWorkspace={activeWorkspace}
-        workspaceTabs={workspaceTabs}
-        folders={tabFolders}
-        query={query}
-        onQueryChange={setQuery}
-        homeSearchInputRef={homeSearchInputRef}
-        searchEngineId={searchEngineId}
-        onSearchEngineChange={setSearchEngineId}
-        isDark={isDark}
-        onSearch={navigateTo}
-        onAskAI={(prompt) => {
-          setAiOpen(true);
-          setPendingAiPrompt({ id: Date.now(), text: prompt });
-          setQuery("");
-        }}
-        onNavigate={navigateTo}
-        onSelectTab={(id) => {
-          selectTab(id);
-          setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
-        }}
-        onCloseTab={(id) => closeTab(id)}
-        onTogglePinTab={togglePinTab}
-        onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
-        onSummarizeWorkspace={handleSummarizeWorkspace}
-        shortcuts={shortcuts}
-        onRemoveShortcut={removeShortcut}
-        onOpenAddShortcut={() => {
-          setNewName("");
-          setNewUrl("");
-          setAddError("");
-          setAddOpen(true);
-        }}
-        bookmarks={bookmarks}
-      />
-    );
+    return renderNewTabContent();
   }
 
   async function extractSingleTabContent(tab: Tab | undefined): Promise<string> {
@@ -1637,6 +1679,8 @@ function App() {
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         isSplitView={Boolean(activeSplitPair)}
         onToggleSplitView={handleToggleSplitView}
+        isWorkspacesPage={activeTab?.internalPage === "workspaces"}
+        onOpenWorkspaces={() => openInternalPage("workspaces")}
         canReadingMode={Boolean(activeTab?.initialUrl && !activeTab?.internalPage)}
         isReadingMode={Boolean(readingArticleByTab[activeTabId])}
         onToggleReadingMode={() => void handleToggleReadingMode()}
@@ -1972,50 +2016,15 @@ function App() {
             </Suspense>
           )}
 
+          {activeTab?.internalPage === "workspaces" && renderWorkspaceHub()}
+
           {activeTab?.internalPage === "pdf" && activeTab?.pdfPath && (
             <Suspense fallback={<LazyFallback />}>
               <LazyPdfViewer pdfPath={activeTab.pdfPath} title={activeTab.title} />
             </Suspense>
           )}
 
-          {!activeTab?.initialUrl && !activeTab?.internalPage && (
-            <WorkspaceOverview
-              key={activeWorkspaceId}
-              activeWorkspace={activeWorkspace}
-              workspaceTabs={workspaceTabs}
-              folders={tabFolders}
-              query={query}
-              onQueryChange={setQuery}
-              homeSearchInputRef={homeSearchInputRef}
-              searchEngineId={searchEngineId}
-              onSearchEngineChange={setSearchEngineId}
-              isDark={isDark}
-              onSearch={navigateTo}
-              onAskAI={(prompt) => {
-                setAiOpen(true);
-                setPendingAiPrompt({ id: Date.now(), text: prompt });
-                setQuery("");
-              }}
-              onNavigate={navigateTo}
-              onSelectTab={(id) => {
-                selectTab(id);
-                setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
-              }}
-              onCloseTab={(id) => closeTab(id)}
-              onTogglePinTab={togglePinTab}
-              onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
-              onSummarizeWorkspace={handleSummarizeWorkspace}
-              shortcuts={shortcuts}
-              onRemoveShortcut={removeShortcut}
-              onOpenAddShortcut={() => {
-                setNewName("");
-                setNewUrl("");
-                setAddError("");
-                setAddOpen(true);
-              }}
-              bookmarks={bookmarks}
-            />
-          )}
+          {!activeTab?.initialUrl && !activeTab?.internalPage && renderNewTabContent()}
           {readingArticleByTab[activeTabId] && (
             <Suspense fallback={<LazyFallback />}>
             <LazyReadingModeOverlay
@@ -2093,6 +2102,7 @@ function App() {
         onNavigate={(url) => navigateTo(url)}
         onAction={(actionId: CommandActionId) => {
           switch (actionId) {
+            case "workspaces": openInternalPage("workspaces"); break;
             case "new-tab": addTab(); break;
             case "new-workspace": setWorkspaceModal({ open: true, mode: "create" }); break;
             case "split-view": handleToggleSplitView(); break;
