@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { DragEvent as ReactDragEvent } from 'react';
-import type { Tab } from '../../types/browser';
+import type { Tab, TabFolder, Workspace } from '../../types/browser';
+import { SiteFavicon } from '../common/SiteFavicon';
 
 interface TabBarProps {
   tabs: Tab[];
@@ -21,6 +22,23 @@ interface TabBarProps {
   onCloseOthers: (id: number) => void;
   onCloseTabsToRight: (id: number) => void;
   onDuplicateTab: (id: number) => void;
+  onTogglePinTab?: (id: number) => void;
+  onToggleMuteTab?: (id: number) => void;
+  onSleepTab?: (id: number) => void;
+  onMoveTabToWorkspace?: (tabId: number, workspaceId: string) => void;
+  folders?: TabFolder[];
+  onMoveTabToFolder?: (tabId: number, folderId: string | undefined) => void;
+  workspaces: Workspace[];
+  activeWorkspace: Workspace;
+  tabCountByWorkspace: Record<string, number>;
+  onSelectWorkspace: (id: string) => void;
+  onCreateWorkspace: () => void;
+  onEditWorkspace: (workspace: Workspace) => void;
+  onDeleteWorkspace: (workspace: Workspace) => void;
+  splitTabIds?: Set<number>;
+  onSplitTab?: (id: number) => void;
+  verticalTabs?: boolean;
+  onToggleVerticalTabs?: () => void;
 }
 
 interface ContextMenuState {
@@ -32,12 +50,6 @@ interface ContextMenuState {
 type ContextMenuItem =
   | { kind: 'separator' }
   | { kind: 'item'; label: string; hint?: string; disabled: boolean; action: () => void };
-
-/** Which Ctrl+<number> jumps to the tab at this position (8+ = Ctrl+9 for the last). */
-function tabShortcut(index: number, total: number): string {
-  const isLast = index === total - 1;
-  return index >= 8 || isLast ? 'Ctrl+9' : `Ctrl+${index + 1}`;
-}
 
 export const TabBar: React.FC<TabBarProps> = ({
   tabs,
@@ -56,10 +68,38 @@ export const TabBar: React.FC<TabBarProps> = ({
   onCloseOthers,
   onCloseTabsToRight,
   onDuplicateTab,
+  onTogglePinTab,
+  onToggleMuteTab,
+  onSleepTab,
+  onMoveTabToWorkspace,
+  folders,
+  onMoveTabToFolder,
+  workspaces,
+  activeWorkspace,
+  splitTabIds,
+  onSplitTab,
+  verticalTabs = false,
+  onToggleVerticalTabs,
 }) => {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [highlighted, setHighlighted] = useState(0);
+  const [hoveredTab, setHoveredTab] = useState<{ tab: Tab; x: number; y: number } | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  function cancelHoverPreview() {
+    if (hoverTimerRef.current != null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setHoveredTab(null);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current != null) window.clearTimeout(hoverTimerRef.current);
+    };
+  }, []);
 
   const menuIndex = menu ? tabs.findIndex((tab) => tab.id === menu.id) : -1;
   const singleTab = tabs.length === 1;
@@ -91,33 +131,107 @@ export const TabBar: React.FC<TabBarProps> = ({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.stopPropagation(); closeMenu(); }
     };
+    const onFocusIn = (event: FocusEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) closeMenu();
+    };
     const onBlur = () => closeMenu();
     document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('focusin', onFocusIn);
     document.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('blur', onBlur);
     window.addEventListener('resize', onBlur);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', onBlur);
     };
   }, [menu]);
 
+  const menuTab = menu ? tabs.find((tab) => tab.id === menu.id) : undefined;
+  const workspaceFolders = (folders ?? []).filter((f) => f.workspaceId === activeWorkspace.id);
+  const moveFolderTargets = menuTab
+    ? workspaceFolders.filter((folder) => folder.id !== menuTab.folderId)
+    : [];
+  const otherWorkspaces = workspaces.filter((ws) => ws.id !== activeWorkspace.id);
   const items: ContextMenuItem[] = menu
     ? [
         {
           kind: 'item',
           label: 'Duplicate tab',
-          hint: 'Ctrl+Shift+D',
           disabled: false,
           action: () => onDuplicateTab(menu.id),
         },
+        ...(onTogglePinTab
+          ? [{
+              kind: 'item' as const,
+              label: menuTab?.pinned ? 'Unpin tab' : 'Pin tab',
+              disabled: false,
+              action: () => onTogglePinTab(menu.id),
+            }]
+          : []),
+        ...(onToggleMuteTab && (menuTab?.audible || menuTab?.muted)
+          ? [{
+              kind: 'item' as const,
+              label: menuTab.muted ? 'Unmute tab' : 'Mute tab',
+              disabled: false,
+              action: () => onToggleMuteTab(menu.id),
+            }]
+          : []),
+        ...(onSleepTab && menuTab && !menuTab.active && !menuTab.pinned && !menuTab.sleeping && menuTab.initialUrl && !menuTab.internalPage
+          ? [{
+              kind: 'item' as const,
+              label: 'Sleep tab',
+              disabled: false,
+              action: () => onSleepTab(menu.id),
+            }]
+          : []),
+        ...(onSplitTab
+          ? [{
+              kind: 'item' as const,
+              label: 'Open in Split View',
+              disabled: false,
+              action: () => { closeMenu(); onSplitTab(menu.id); },
+            }]
+          : []),
+        ...(onMoveTabToFolder && (moveFolderTargets.length > 0 || menuTab?.folderId)
+          ? [
+              { kind: 'separator' as const },
+              ...moveFolderTargets.map((folder) => ({
+                kind: 'item' as const,
+                label: `Move to "${folder.name}"`,
+                disabled: false,
+                action: () => {
+                  if (menuTab?.pinned && onTogglePinTab) onTogglePinTab(menu.id);
+                  onMoveTabToFolder(menu.id, folder.id);
+                },
+              })),
+              ...(menuTab?.folderId
+                ? [{
+                    kind: 'item' as const,
+                    label: 'Remove from folder',
+                    disabled: false,
+                    action: () => onMoveTabToFolder(menu.id, undefined),
+                  }]
+                : []),
+            ]
+          : []),
+        ...(onMoveTabToWorkspace && otherWorkspaces.length > 0
+          ? [
+              { kind: 'separator' as const },
+              ...otherWorkspaces.map((ws) => ({
+                kind: 'item' as const,
+                label: `Move to ${ws.name}`,
+                disabled: false,
+                action: () => onMoveTabToWorkspace(menu.id, ws.id),
+              })),
+            ]
+          : []),
         { kind: 'separator' },
         {
           kind: 'item',
           label: 'Close tab',
-          hint: 'Ctrl+W',
           disabled: singleTab,
           action: () => onCloseTabById(menu.id),
         },
@@ -159,92 +273,291 @@ export const TabBar: React.FC<TabBarProps> = ({
     }
   }
 
+  // Frameless window (titleBarStyle: 'hidden') — the tab strip owns the
+  // minimize / maximize / close controls, wired to the preload IPC.
+  const winBtn =
+    "w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift";
+
+  if (verticalTabs) return null;
+
   return (
-    <header className="top-tab-bar">
-      <div className="tabs-container">
-        {tabs.map((tab, index) => (
-          <div
-            key={tab.id}
-            className={`tab-item ${tab.id === activeTabId ? "active" : ""} ${draggedTabId === tab.id ? "dragging" : ""} ${dragOverTabId === tab.id && draggedTabId !== tab.id ? "drag-over" : ""} ${tab.closing ? "closing" : ""}`}
-            onClick={() => onSelectTab(tab.id)}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              if (tab.closing) return;
-              setHighlighted(0);
-              setMenu({ id: tab.id, x: event.clientX, y: event.clientY });
-            }}
-            draggable
-            onDragStart={(event) => onTabDragStart(event, tab.id)}
-            onDragOver={(event) => {
-              event.preventDefault();
-              setDragOverTabId(tab.id);
-            }}
-            onDrop={(event) => onTabDrop(event, tab.id)}
-            onDragEnd={() => {
-              setDraggedTabId(null);
-              setDragOverTabId(null);
-            }}
-            onMouseDown={(event) => {
-              if (event.button === 1) event.preventDefault();
-            }}
-            onAuxClick={(event) => {
-              if (event.button === 1) {
+    <header
+      className="chrome-drag relative w-full bg-surface border-b border-outline-subtle/70 px-gutter-md py-1 flex items-center justify-between gap-gutter-md select-none transition-colors duration-300"
+      style={{
+        backgroundImage: `linear-gradient(90deg, ${activeWorkspace.color}14 0%, transparent 34%)`,
+      }}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] transition-all duration-300"
+        style={{
+          background: `linear-gradient(90deg, ${activeWorkspace.color}cc, ${activeWorkspace.color}33 45%, transparent 80%)`,
+        }}
+      />
+      <div className="flex items-center gap-gutter-xs min-w-0 flex-1" role="tablist" aria-label="Open browser tabs">
+        {tabs.map((tab) => {
+          const isActive = tab.id === activeTabId;
+          return (
+            <div
+              key={tab.id}
+              className={`${tab.closing ? "tab-exit" : "tab-enter"} group relative flex items-center gap-gutter-sm px-2.5 py-1 h-[28px] rounded-md min-w-0 ${tab.pinned ? "max-w-[140px] shrink-0" : "max-w-xs"} cursor-pointer transition-colors duration-hover-shift
+                ${isActive ? "bg-surface-container border border-outline-subtle/90 text-on-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]" : "text-on-surface-variant hover:bg-surface-container-low/60 hover:text-on-surface border border-transparent"}
+                ${tab.sleeping ? "opacity-65" : ""}
+                ${draggedTabId === tab.id ? "opacity-50" : ""}
+                ${dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-2 ring-outline-focus/60" : ""}`}
+              onClick={() => { cancelHoverPreview(); onSelectTab(tab.id); }}
+              onMouseEnter={(event) => {
+                if (tab.id === activeTabId || tab.closing || menu) return;
+                const rect = event.currentTarget.getBoundingClientRect();
+                if (hoverTimerRef.current != null) window.clearTimeout(hoverTimerRef.current);
+                hoverTimerRef.current = window.setTimeout(() => {
+                  setHoveredTab({ tab, x: rect.left, y: rect.bottom });
+                }, 320);
+              }}
+              onMouseLeave={cancelHoverPreview}
+              onContextMenu={(event) => {
                 event.preventDefault();
-                onCloseTab(event as unknown as MouseEvent, tab.id);
-              }
-            }}
-            role="tab"
-            aria-selected={tab.id === activeTabId}
-            aria-haspopup="menu"
-            tabIndex={0}
-            title={`${tab.title}\n${tabShortcut(index, tabs.length)}`}
-          >
-            {tab.loading ? (
-              <span className="tab-spinner" aria-hidden="true"></span>
-            ) : tab.favicon ? (
-              <img
-                className="tab-favicon"
-                src={tab.favicon}
-                alt=""
-                onError={() =>
-                  setTabs((currentTabs) =>
-                    currentTabs.map((currentTab) =>
-                      currentTab.id === tab.id
-                        ? { ...currentTab, favicon: undefined }
-                        : currentTab,
-                    ),
-                  )
+                cancelHoverPreview();
+                if (tab.closing) return;
+                setHighlighted(0);
+                setMenu({ id: tab.id, x: event.clientX, y: event.clientY });
+              }}
+              draggable
+              onDragStart={(event) => { cancelHoverPreview(); onTabDragStart(event, tab.id); }}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragOverTabId(tab.id);
+              }}
+              onDrop={(event) => onTabDrop(event, tab.id)}
+              onDragEnd={() => {
+                setDraggedTabId(null);
+                setDragOverTabId(null);
+              }}
+              onMouseDown={(event) => {
+                if (event.button === 1) event.preventDefault();
+              }}
+              onAuxClick={(event) => {
+                if (event.button === 1) {
+                  event.preventDefault();
+                  onCloseTab(event as unknown as MouseEvent, tab.id);
                 }
-              />
-            ) : (
-              <i className="fa-solid fa-globe tab-icon"></i>
-            )}
-            <span className="tab-title">{tab.title}</span>
-            <button
-              className="close-tab-btn"
-              onClick={(e) => onCloseTab(e, tab.id)}
-              title="Close tab (Ctrl+W)"
-              aria-label={`Close ${tab.title}`}
-              disabled={tabs.length === 1}
+              }}
+              role="tab"
+              aria-selected={isActive}
+              aria-haspopup="menu"
+              tabIndex={0}
             >
-              <i className="fa-solid fa-xmark"></i>
-            </button>
-          </div>
-        ))}
+              {isActive && (
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-200"
+                  style={{ backgroundColor: activeWorkspace.color }}
+                  aria-hidden="true"
+                />
+              )}
+              {tab.loading ? (
+                <span
+                  className="tab-loading-ring shrink-0"
+                  style={{ color: activeWorkspace.color }}
+                  aria-hidden="true"
+                />
+              ) : tab.favicon ? (
+                <img
+                  className="w-3.5 h-3.5 rounded-sm shrink-0 object-contain"
+                  src={tab.favicon}
+                  alt=""
+                  onError={() =>
+                    setTabs((currentTabs) =>
+                      currentTabs.map((currentTab) =>
+                        currentTab.id === tab.id
+                          ? { ...currentTab, favicon: undefined }
+                          : currentTab,
+                      ),
+                    )
+                  }
+                />
+              ) : tab.initialUrl || tab.url ? (
+                <span className="material-symbols-outlined text-[15px] text-on-surface-variant shrink-0" aria-hidden="true">
+                  public
+                </span>
+              ) : (
+                <span className="material-symbols-outlined text-primary text-[15px] shrink-0" aria-hidden="true">
+                  auto_awesome
+                </span>
+              )}
+              <span className="font-label text-label-sm truncate">{tab.title}</span>
+              {tab.sleeping && (
+                <span
+                  className="material-symbols-outlined text-[12px] text-on-surface-variant/80 shrink-0"
+                  title="Sleeping"
+                  aria-hidden="true"
+                >
+                  bedtime
+                </span>
+              )}
+              {(tab.audible || tab.muted) && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleMuteTab?.(tab.id);
+                  }}
+                  title={tab.muted ? "Unmute tab" : "Mute tab"}
+                  aria-label={tab.muted ? `Unmute ${tab.title}` : `Mute ${tab.title}`}
+                  className="w-4 h-4 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors shrink-0"
+                >
+                  {tab.muted ? (
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      volume_off
+                    </span>
+                  ) : (
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      volume_up
+                    </span>
+                  )}
+                </button>
+              )}
+              {tab.pinned && (
+                <span className="material-symbols-outlined text-[12px] text-on-surface-variant shrink-0" title="Pinned" aria-hidden="true">
+                  keep
+                </span>
+              )}
+              {splitTabIds?.has(tab.id) && (
+                <span
+                  className="material-symbols-outlined text-[12px] text-primary shrink-0"
+                  title="In Split View"
+                  aria-hidden="true"
+                >
+                  vertical_split
+                </span>
+              )}
+              <button
+                type="button"
+                className={`ml-gutter-sm w-4 h-4 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-opacity transition-colors duration-hover-shift shrink-0
+                  ${singleTab ? "opacity-0 pointer-events-none" : isActive ? "opacity-100" : "opacity-60 group-hover:opacity-100"}`}
+                onClick={(e) => onCloseTab(e, tab.id)}
+                title="Close tab (Ctrl+W)"
+                aria-label={`Close ${tab.title}`}
+                disabled={singleTab}
+              >
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
+              </button>
+            </div>
+          );
+        })}
         <button
-          className="add-tab-btn"
+          type="button"
+          className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-hover-shift shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
           onClick={onAddTab}
           title="New tab (Ctrl+T)"
           aria-label="New tab"
         >
-          <i className="fa-solid fa-plus"></i>
+          <span className="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>
         </button>
       </div>
+
+      <div className="flex items-center gap-gutter-xs shrink-0" aria-label="Window controls">
+        {onToggleVerticalTabs && (
+          <button
+            type="button"
+            onClick={onToggleVerticalTabs}
+            title="Switch to vertical tabs"
+            aria-label="Switch to vertical tabs"
+            className={winBtn}
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">view_sidebar</span>
+          </button>
+        )}
+        <button type="button" aria-label="Minimize window" className={winBtn} onClick={() => window.electronAPI.minimize()}>
+          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">remove</span>
+        </button>
+        <button type="button" aria-label="Maximize window" className={winBtn} onClick={() => window.electronAPI.maximize()}>
+          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">crop_square</span>
+        </button>
+        <button
+          type="button"
+          aria-label="Close window"
+          className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-red-500/85 hover:text-white transition-colors duration-hover-shift"
+          onClick={() => window.electronAPI.close()}
+        >
+          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      {hoveredTab && !menu && (
+        <div
+          role="tooltip"
+          className="aether-menu-panel !w-[248px] fixed z-50 pointer-events-none rounded-xl p-2 flex flex-col"
+          style={{
+            left: Math.max(8, Math.min(hoveredTab.x, window.innerWidth - 256)),
+            top: hoveredTab.y + 6,
+          }}
+        >
+          {hoveredTab.tab.thumbnail && (
+            <img
+              src={hoveredTab.tab.thumbnail}
+              alt=""
+              className="w-full aspect-[16/10] object-cover object-top rounded-md border border-outline-subtle/70 mb-2"
+            />
+          )}
+          <div className="flex items-start gap-2 min-w-0">
+            <span className="w-6 h-6 rounded-md bg-surface-container-low border border-outline-subtle flex items-center justify-center shrink-0 mt-0.5">
+              {hoveredTab.tab.initialUrl || hoveredTab.tab.url ? (
+                <SiteFavicon
+                  url={hoveredTab.tab.url || hoveredTab.tab.initialUrl || ""}
+                  favicon={hoveredTab.tab.favicon}
+                  className="w-3.5 h-3.5 rounded-sm object-contain"
+                  iconClassName="text-[14px]"
+                />
+              ) : (
+                <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
+                  auto_awesome
+                </span>
+              )}
+            </span>
+            <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+              <span className="font-label text-label-sm text-on-surface line-clamp-2">
+                {hoveredTab.tab.title || "New Tab"}
+              </span>
+              <span className="font-body text-[11px] text-on-surface-variant truncate">
+                {(() => {
+                  const raw = hoveredTab.tab.url || hoveredTab.tab.initialUrl;
+                  if (!raw) return "axiom://home";
+                  try {
+                    return new URL(raw).hostname.replace(/^www\./, "");
+                  } catch {
+                    return raw;
+                  }
+                })()}
+              </span>
+            </span>
+          </div>
+          {(hoveredTab.tab.sleeping || hoveredTab.tab.muted || hoveredTab.tab.audible) && (
+            <div className="mt-1.5 flex items-center gap-1">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-surface-container text-[10px] font-label text-on-surface-variant border border-outline-subtle/60">
+                <span className="material-symbols-outlined text-[11px]" aria-hidden="true">
+                  {hoveredTab.tab.sleeping
+                    ? "bedtime"
+                    : hoveredTab.tab.muted
+                      ? "volume_off"
+                      : "volume_up"}
+                </span>
+                <span>
+                  {hoveredTab.tab.sleeping
+                    ? "Sleeping"
+                    : hoveredTab.tab.muted
+                      ? "Muted"
+                      : "Playing audio"}
+                </span>
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {menu && items.length > 0 && (
         <div
           ref={menuRef}
-          className="tab-context-menu"
+          className="fixed z-50 min-w-[220px] rounded-lg bg-surface-container border border-outline-subtle shadow-[0_18px_46px_-12px_rgba(0,0,0,0.72)] py-gutter-xs"
           role="menu"
           aria-label="Tab options"
           style={{ left: menu.x, top: menu.y }}
@@ -252,13 +565,13 @@ export const TabBar: React.FC<TabBarProps> = ({
         >
           {items.map((item, index) =>
             item.kind === 'separator' ? (
-              <div key={`sep-${index}`} className="tab-context-menu-separator" role="separator" />
+              <div key={`sep-${index}`} role="separator" className="my-gutter-xs h-px bg-outline-subtle" />
             ) : (
               <button
                 key={item.label}
                 type="button"
                 role="menuitem"
-                className={`tab-context-menu-item ${index === highlighted ? "is-highlighted" : ""}`}
+                className={`w-full flex items-center justify-between gap-gutter-md px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-hover-shift ${index === highlighted ? "bg-surface-container-high" : ""}`}
                 aria-disabled={item.disabled}
                 disabled={item.disabled}
                 autoFocus={index === highlighted}
@@ -269,7 +582,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                 }}
               >
                 <span>{item.label}</span>
-                {item.hint && <span className="tab-context-menu-hint">{item.hint}</span>}
+                {item.hint && <span className="font-mono text-mono-sm text-on-surface-variant">{item.hint}</span>}
               </button>
             ),
           )}

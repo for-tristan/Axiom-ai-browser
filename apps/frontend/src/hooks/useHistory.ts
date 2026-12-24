@@ -58,9 +58,15 @@ export function useHistory() {
     setEntries((prev) => {
       // Avoid duplicate consecutive entry within 10 seconds for same URL
       if (prev.length > 0 && prev[0].url === url && Date.now() - prev[0].visitedAt < 10000) {
-        if (title && prev[0].title !== title) {
+        const titleChanged = Boolean(title && prev[0].title !== title);
+        const faviconChanged = Boolean(favicon && prev[0].favicon !== favicon);
+        if (titleChanged || faviconChanged) {
           const updated = [...prev];
-          updated[0] = { ...updated[0], title, favicon: favicon || updated[0].favicon };
+          updated[0] = {
+            ...updated[0],
+            title: title || updated[0].title,
+            favicon: favicon || updated[0].favicon,
+          };
           return updated;
         }
         return prev;

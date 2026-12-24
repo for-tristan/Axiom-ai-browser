@@ -1,22 +1,57 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+const ALLOWED_ON_CHANNELS = new Set([
+  'webview-zoom',
+  'toggle-command-palette',
+  'webview-context-menu',
+  'webview-audio-state',
+  'webview-open-url',
+  'download-update',
+]);
+
+const ALLOWED_SEND_CHANNELS = new Set([
+  'theme-changed',
+]);
+
 contextBridge.exposeInMainWorld('electronAPI', {
   // ── Window controls ────────────────────────────────────────────────
   minimize: () => ipcRenderer.send('window-minimize'),
   maximize: () => ipcRenderer.send('window-maximize'),
   close: () => ipcRenderer.send('window-close'),
+  // Control center → window actions
+  newWindow: () => ipcRenderer.send('window-new'),
+  newIncognitoWindow: () => ipcRenderer.send('window-new-incognito'),
+  // Control center → Clear Browsing Data (cache + cookies + service workers)
+  clearBrowsingData: () => ipcRenderer.invoke('clear-browsing-data'),
+  // Workspace → clear isolated partition cache + storage
+  clearWorkspaceSession: (workspaceId) => ipcRenderer.invoke('workspace:clear-session', workspaceId),
+  // Settings → Privacy: toggle Do Not Track header on outgoing requests
+  setDnt: (enabled) => ipcRenderer.send('set-dnt', enabled),
+  // Settings → Downloads: toggle the save dialog
+  setAlwaysAskDownloads: (enabled) => ipcRenderer.send('set-always-ask-downloads', enabled),
+  // Settings → Downloads: open the OS Downloads folder
+  openDownloadsFolder: () => ipcRenderer.invoke('open-downloads-folder'),
 
-  // ── Generic IPC (on/send/invoke) ───────────────────────────────────
+  // ── Allowlisted generic IPC (on/send) ──────────────────────────────
   on: (channel, callback) => {
+    if (!ALLOWED_ON_CHANNELS.has(channel)) return () => {};
     const subscription = (_event, ...args) => callback(...args);
     ipcRenderer.on(channel, subscription);
     return () => ipcRenderer.removeListener(channel, subscription);
   },
-  send: (channel, data) => ipcRenderer.send(channel, data),
-  invoke: (channel, data) => ipcRenderer.invoke(channel, data),
+  send: (channel, data) => {
+    if (!ALLOWED_SEND_CHANNELS.has(channel)) return;
+    ipcRenderer.send(channel, data);
+  },
 
   // ── DevTools ───────────────────────────────────────────────────────
   toggleDevTools: () => ipcRenderer.send('toggle-devtools'),
+
+  // ── Webview actions & thumbnails ───────────────────────────────────
+  inspectWebviewElement: (webContentsId, x, y) => ipcRenderer.send('webview:inspect', { webContentsId, x, y }),
+  copyWebviewImageAt: (webContentsId, x, y) => ipcRenderer.send('webview:copy-image', { webContentsId, x, y }),
+  saveWebviewImage: (webContentsId, url) => ipcRenderer.send('webview:save-image', { webContentsId, url }),
+  captureWebviewThumbnail: (webContentsId) => ipcRenderer.invoke('webview:capture-thumbnail', webContentsId),
 
   // ── Address bar autocomplete ───────────────────────────────────────
   getSearchSuggestions: (query) => ipcRenderer.invoke('search-suggestions', query),

@@ -6,6 +6,20 @@ import type { BookmarkEntry } from '../../hooks/useBookmarks';
 import type { SearchEngineId } from '../../hooks/useSearchEngine';
 import { buildAddressSuggestions } from '../../features/addressBar/suggestions';
 import type { AddressSuggestion, SearchSuggestion } from '../../features/addressBar/suggestions';
+import { SiteFavicon } from '../common/SiteFavicon';
+import { SiteInfoPopover } from '../common/SiteInfoPopover';
+
+function splitUrlForDisplay(raw: string): { host: string; rest: string } | null {
+  if (!/^https?:\/\//i.test(raw)) return null;
+  try {
+    const u = new URL(raw);
+    const host = u.host.replace(/^www\./, "");
+    const rest = `${u.pathname === "/" ? "" : u.pathname}${u.search}${u.hash}`;
+    return { host, rest };
+  } catch {
+    return null;
+  }
+}
 
 interface NavigationBarProps {
   activeTab?: Tab;
@@ -23,6 +37,8 @@ interface NavigationBarProps {
   onForward: () => void;
   onReload: () => void;
   onStop: () => void;
+  onHome?: () => void;
+  isOnHome?: boolean;
   onAddressSearch: (text?: string) => void;
   setAddressQuery: (query: string) => void;
   setAiOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
@@ -32,6 +48,34 @@ interface NavigationBarProps {
   onOpenSettings: () => void;
   onOpenDownloads: () => void;
   downloadsActiveCount?: number;
+  // Control center (main menu) actions — wired in App.tsx.
+  onNewTab?: () => void;
+  onNewWindow?: () => void;
+  onNewIncognitoWindow?: () => void;
+  onClearBrowsingData?: () => void;
+  onZoomIn?: () => void;
+  onZoomOut?: () => void;
+  onZoomReset?: () => void;
+  zoomLevel?: number;
+  onPrint?: () => void;
+  onFindInPage?: () => void;
+  onOpenCommandPalette?: () => void;
+  isSplitView?: boolean;
+  onToggleSplitView?: () => void;
+  isWorkspacesPage?: boolean;
+  onOpenWorkspaces?: () => void;
+  isReadingMode?: boolean;
+  canReadingMode?: boolean;
+  onToggleReadingMode?: () => void;
+  unifiedTopBar?: boolean;
+  sidebarCollapsed?: boolean;
+  onToggleSidebarCollapse?: () => void;
+  onSwitchToTopTabs?: () => void;
+  workspaceColor?: string;
+  workspaceName?: string;
+  isIncognito?: boolean;
+  isIsolatedWorkspace?: boolean;
+  onClearWorkspaceSession?: () => void;
 }
 
 export const NavigationBar: React.FC<NavigationBarProps> = ({
@@ -50,6 +94,8 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onForward,
   onReload,
   onStop,
+  onHome,
+  isOnHome = false,
   onAddressSearch,
   setAddressQuery,
   setAiOpen,
@@ -59,18 +105,74 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onOpenSettings,
   onOpenDownloads,
   downloadsActiveCount = 0,
+  onNewTab,
+  onNewWindow,
+  onNewIncognitoWindow,
+  onClearBrowsingData,
+  onZoomIn,
+  onZoomOut,
+  onZoomReset,
+  zoomLevel = 100,
+  onPrint,
+  onFindInPage,
+  onOpenCommandPalette,
+  isSplitView = false,
+  onToggleSplitView,
+  isWorkspacesPage = false,
+  onOpenWorkspaces,
+  isReadingMode = false,
+  canReadingMode = false,
+  onToggleReadingMode,
+  unifiedTopBar = false,
+  sidebarCollapsed = false,
+  onToggleSidebarCollapse,
+  onSwitchToTopTabs,
+  workspaceColor,
+  workspaceName,
+  isIncognito = false,
+  isIsolatedWorkspace = false,
+  onClearWorkspaceSession,
 }) => {
   const formRef = useRef<HTMLFormElement>(null);
+  const [addressFocused, setAddressFocused] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [siteInfoOpen, setSiteInfoOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [webSuggestions, setWebSuggestions] = useState<SearchSuggestion[]>([]);
+
+  const urlParts = !addressFocused ? splitUrlForDisplay(addressQuery) : null;
 
   // 3-dot "more" dropdown menu state.
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
 
-  // Close the more-menu on outside click / Escape (mirrors the
-  // suggestions-dropdown handler below, kept separate for clarity).
+  // Morphing Bento Grid ripple trigger state.
+  const [wsRippleKey, setWsRippleKey] = useState(0);
+  const wsRippleTimerRef = useRef<number | null>(null);
+  const [wsRippleActive, setWsRippleActive] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (wsRippleTimerRef.current !== null) {
+        window.clearTimeout(wsRippleTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleWorkspacesClick = () => {
+    setWsRippleKey((k) => k + 1);
+    setWsRippleActive(true);
+    if (wsRippleTimerRef.current !== null) {
+      window.clearTimeout(wsRippleTimerRef.current);
+    }
+    wsRippleTimerRef.current = window.setTimeout(() => {
+      setWsRippleActive(false);
+      wsRippleTimerRef.current = null;
+    }, 420);
+    onOpenWorkspaces?.();
+  };
+
+  // Close the more-menu on outside click / Escape / webview focus (window blur).
   useEffect(() => {
     if (!menuOpen) return;
     const handleOutsideClick = (e: globalThis.MouseEvent) => {
@@ -78,13 +180,23 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         setMenuOpen(false);
       }
     };
+    const handleFocusIn = (e: FocusEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleWindowBlur = () => setMenuOpen(false);
     const handleEsc = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") setMenuOpen(false);
     };
     document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("focusin", handleFocusIn);
+    window.addEventListener("blur", handleWindowBlur);
     document.addEventListener("keydown", handleEsc);
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("focusin", handleFocusIn);
+      window.removeEventListener("blur", handleWindowBlur);
       document.removeEventListener("keydown", handleEsc);
     };
   }, [menuOpen]);
@@ -138,17 +250,29 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
 
   const showSuggestions = suggestionsOpen && suggestions.length > 0;
 
-  // Close the list when the user clicks anywhere outside the address bar.
+  // Close the list when the user clicks anywhere outside the address bar
+  // or focuses a webview (which triggers window blur / focusin).
   useEffect(() => {
     if (!showSuggestions) return;
     const handlePointerDown = (event: PointerEvent) => {
       if (!formRef.current?.contains(event.target as Node)) {
-        setSuggestionsOpen(false);
-        setHighlightedIndex(-1);
+        closeSuggestions();
       }
     };
+    const handleFocusIn = (event: FocusEvent) => {
+      if (!formRef.current?.contains(event.target as Node)) {
+        closeSuggestions();
+      }
+    };
+    const handleWindowBlur = () => closeSuggestions();
     document.addEventListener('pointerdown', handlePointerDown);
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('focusin', handleFocusIn);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('focusin', handleFocusIn);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
   }, [showSuggestions]);
 
   function closeSuggestions() {
@@ -205,44 +329,106 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
     if (event.key === 'Tab') closeSuggestions();
   }
 
+  const navBtn =
+    "nav-btn w-8 h-8 rounded-md inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus disabled:opacity-40 disabled:pointer-events-none";
+  const toolBtn =
+    "nav-btn w-8 h-8 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus relative";
+  const winBtn =
+    "w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift";
+
+  const canReload = Boolean(activeTab?.loading || (activeTab?.initialUrl && !activeTab?.internalPage));
+
   return (
-    <div className="navigation-bar">
-      <div className="nav-arrows">
+    <nav
+      aria-label="Browser navigation"
+      className={`${unifiedTopBar ? "chrome-drag " : ""}relative z-30 w-full bg-surface-container-low border-b border-outline-subtle px-gutter-md py-gutter-sm flex items-center gap-gutter-md`}
+    >
+      {unifiedTopBar && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] transition-all duration-300"
+          style={{
+            background: workspaceColor
+              ? `linear-gradient(90deg, ${workspaceColor}cc, ${workspaceColor}33 45%, transparent 80%)`
+              : undefined,
+          }}
+        />
+      )}
+
+      {/* Left cluster: (optional sidebar toggle in unified mode) + Back / Forward / Reload(Stop) */}
+      <div
+        className={`flex items-center justify-start gap-gutter-xs ${
+          unifiedTopBar ? "flex-1 basis-0 min-w-fit" : "flex-1 min-w-0"
+        }`}
+      >
+        {unifiedTopBar && onToggleSidebarCollapse && (
+          <button
+            type="button"
+            className={`${toolBtn} chrome-no-drag`}
+            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={onToggleSidebarCollapse}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              {sidebarCollapsed ? "left_panel_open" : "left_panel_close"}
+            </span>
+          </button>
+        )}
         <button
-          className="nav-arrow-btn"
+          type="button"
+          className={`nav-btn-back ${navBtn} ${canGoBack ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
           title="Back (Alt+Left)"
           aria-label="Back"
           onClick={onBack}
           disabled={!canGoBack}
         >
-          <i className="fa-solid fa-arrow-left"></i>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
         </button>
         <button
-          className="nav-arrow-btn"
+          type="button"
+          className={`nav-btn-forward ${navBtn} ${canGoForward ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
           title="Forward (Alt+Right)"
           aria-label="Forward"
           onClick={onForward}
           disabled={!canGoForward}
         >
-          <i className="fa-solid fa-arrow-right"></i>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
         </button>
         <button
-          className={`nav-arrow-btn ${activeTab?.loading ? "is-loading" : ""}`}
+          type="button"
+          className={`nav-btn-reload ${navBtn} ${activeTab?.loading ? "is-spinning" : ""} ${canReload ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
           title={activeTab?.loading ? "Stop loading (Esc)" : "Reload (Ctrl+R)"}
-          aria-label={activeTab?.loading ? "Stop loading" : "Reload"}
+          aria-label={activeTab?.loading ? "Stop loading" : "Reload page"}
           onClick={activeTab?.loading ? onStop : onReload}
+          disabled={!canReload}
         >
-          {activeTab?.loading ? (
-            <span className="reload-ring-spinner" aria-hidden="true"></span>
-          ) : (
-            <i className="fa-solid fa-rotate-right"></i>
-          )}
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            {activeTab?.loading ? "close" : "refresh"}
+          </span>
         </button>
+        {onHome && (
+          <button
+            type="button"
+            className={`nav-btn-home ${navBtn} ${!isOnHome ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
+            title="Home"
+            aria-label="Home"
+            onClick={onHome}
+            disabled={isOnHome}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              home
+            </span>
+          </button>
+        )}
       </div>
 
+      {/* Address + search form */}
       <form
         ref={formRef}
-        className="address-bar-form"
+        role="search"
+        className={`relative flex-1 ${
+          unifiedTopBar ? "max-w-xl min-w-[240px]" : "max-w-2xl"
+        } mx-auto flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-surface border border-outline-subtle hover:border-neutral-30 focus-within:border-outline-focus focus-within:ring-2 focus-within:ring-outline-focus/25 transition-colors duration-focus-glow`}
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           if (showSuggestions && highlightedIndex >= 0) {
@@ -253,53 +439,146 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onAddressSearch();
         }}
       >
-        <i className={`fa-solid ${activeTab?.url?.startsWith("https://") ? "fa-lock" : "fa-globe"} address-lock`}></i>
-        <input
-          ref={addressInputRef}
-          type="text"
-          className="address-input"
-          value={addressQuery}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={showSuggestions}
-          aria-controls={showSuggestions ? "address-suggestions" : undefined}
-          onChange={(e) => {
-            setAddressQuery(e.target.value);
-            setWebSuggestions([]);
-            setSuggestionsOpen(true);
-            setHighlightedIndex(-1);
-          }}
-          onFocus={(e) => {
-            setSuggestionsOpen(true);
-            e.currentTarget.select();
-          }}
-          onKeyDown={handleInputKeyDown}
-          placeholder="Search or enter address"
-        />
-        {/* Page-aware "Ask AI" is only offered when a real page is open. On a
-            new tab the "Ask AI" sparkle button in the search bar opens the
-            AI chat sidebar instead. */}
-        {activeTab?.url && (
+        <div className="relative shrink-0">
           <button
             type="button"
-            className={`address-ai-btn ${aiOpen ? "active" : ""}`}
-            title={aiOpen ? "Hide AI Assistant" : "Show AI Assistant"}
-            aria-pressed={aiOpen}
+            title={isIsolatedWorkspace ? `Site security & permissions (Isolated: ${workspaceName || 'Workspace'})` : "Site security & permissions"}
+            aria-label="Site information"
+            aria-expanded={siteInfoOpen}
             onClick={() => {
               closeSuggestions();
-              setAiOpen((open) => !open);
+              setSiteInfoOpen((v) => !v);
             }}
+            className={`w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift shrink-0 ${
+              isIsolatedWorkspace ? "text-primary" : "text-on-surface-variant"
+            }`}
           >
-            <i className="fa-solid fa-wand-magic-sparkles"></i> Ask AI
+            <span
+              className={`material-symbols-outlined text-[15px] ${
+                isIsolatedWorkspace
+                  ? "text-primary"
+                  : activeTab?.url?.startsWith("https://")
+                    ? "text-emerald-400/85"
+                    : ""
+              }`}
+              aria-hidden="true"
+            >
+              {isIsolatedWorkspace
+                ? "shield_person"
+                : activeTab?.url?.startsWith("https://")
+                  ? "lock"
+                  : activeTab?.url?.startsWith("axiom://")
+                    ? "auto_awesome"
+                    : !activeTab?.url
+                      ? "search"
+                      : "public"}
+            </span>
+          </button>
+          <SiteInfoPopover
+            isOpen={siteInfoOpen}
+            url={activeTab?.url ?? ""}
+            isIncognito={isIncognito}
+            isIsolatedWorkspace={isIsolatedWorkspace}
+            workspaceName={workspaceName}
+            zoomLevel={zoomLevel}
+            onResetZoom={onZoomReset}
+            onClearWorkspaceSession={onClearWorkspaceSession}
+            onOpenSettings={onOpenSettings}
+            onClose={() => setSiteInfoOpen(false)}
+          />
+        </div>
+        <div className="relative flex-1 min-w-0 flex items-center">
+          {urlParts && (
+            <div
+              aria-hidden="true"
+              onClick={() => {
+                addressInputRef.current?.focus();
+                addressInputRef.current?.select();
+              }}
+              className="absolute inset-0 flex items-center font-body text-body-sm truncate cursor-text pointer-events-auto"
+            >
+              <span className="text-on-surface font-medium shrink-0">{urlParts.host}</span>
+              {urlParts.rest && (
+                <span className="text-on-surface-variant/75 truncate">{urlParts.rest}</span>
+              )}
+            </div>
+          )}
+          <input
+            ref={addressInputRef}
+            type="text"
+            aria-label="Address and search bar"
+            value={addressQuery}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={showSuggestions}
+            aria-controls={showSuggestions ? "address-suggestions" : undefined}
+            onChange={(e) => {
+              setAddressQuery(e.target.value);
+              setWebSuggestions([]);
+              setSuggestionsOpen(true);
+              setHighlightedIndex(-1);
+            }}
+            onFocus={(e) => {
+              setAddressFocused(true);
+              setSuggestionsOpen(true);
+              e.currentTarget.select();
+            }}
+            onBlur={() => setAddressFocused(false)}
+            onKeyDown={handleInputKeyDown}
+            placeholder="Search or enter website name"
+            className={`w-full bg-transparent border-0 p-0 font-body text-body-sm placeholder:text-on-surface-variant focus:ring-0 focus:outline-none ${
+              urlParts ? "text-transparent caret-transparent selection:bg-transparent" : "text-on-surface"
+            }`}
+          />
+        </div>
+        {zoomLevel !== 100 && onZoomReset && (
+          <button
+            type="button"
+            onClick={onZoomReset}
+            title="Reset zoom to 100% (Ctrl+0)"
+            aria-label={`Zoom ${zoomLevel}%, click to reset`}
+            className="px-1.5 py-0.5 rounded bg-primary/15 border border-primary/30 text-primary font-mono text-[11px] leading-none hover:bg-primary/25 transition-colors shrink-0"
+          >
+            {zoomLevel}%
           </button>
         )}
-
+        {canReadingMode && onToggleReadingMode && (
+          <button
+            type="button"
+            title="Reading Mode"
+            aria-label="Toggle Reading Mode"
+            aria-pressed={isReadingMode}
+            onClick={() => { closeSuggestions(); onToggleReadingMode(); }}
+            className={`nav-btn nav-btn-reader w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${isReadingMode ? "text-primary bg-primary/15" : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"}`}
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+              menu_book
+            </span>
+          </button>
+        )}
+        {/* Bookmark this page — star lives in the address bar (design). */}
+        <button
+          type="button"
+          title={isCurrentBookmarked ? "Bookmarked (Click to remove)" : "Bookmark this page (Ctrl+D)"}
+          aria-label="Bookmark this page"
+          aria-pressed={isCurrentBookmarked}
+          onClick={() => { closeSuggestions(); onToggleBookmark(); }}
+          className={`nav-btn nav-btn-bookmark w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${isCurrentBookmarked ? "text-primary" : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"}`}
+        >
+          <span
+            className={`material-symbols-outlined text-[16px] ${isCurrentBookmarked ? "is-popped" : ""}`}
+            aria-hidden="true"
+            style={isCurrentBookmarked ? { fontVariationSettings: "'FILL' 1" } : undefined}
+          >
+            star
+          </span>
+        </button>
         {showSuggestions && (
           <div
-            className="address-suggestions"
             id="address-suggestions"
             role="listbox"
             aria-label="Address suggestions"
+            className="aether-menu-panel !w-full absolute left-0 right-0 top-full mt-gutter-xs rounded-xl py-gutter-xs overflow-hidden z-50"
           >
             {suggestions.map((suggestion, index) => (
               <button
@@ -307,141 +586,340 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
                 type="button"
                 role="option"
                 aria-selected={index === highlightedIndex}
-                className={`address-suggestion ${index === highlightedIndex ? "is-highlighted" : ""}`}
+                className={`w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm text-left transition-colors duration-hover-shift ${index === highlightedIndex ? "bg-surface-container-high" : "hover:bg-surface-container-high/60"}`}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setHighlightedIndex(index)}
                 onClick={() => chooseSuggestion(suggestion)}
               >
-                <span className="address-suggestion-icon" aria-hidden="true">
-                  <i className={suggestion.icon}></i>
-                  {suggestion.favicon && (
-                    <img
-                      className="address-suggestion-favicon"
-                      src={suggestion.favicon}
-                      alt=""
-                      onError={(event) => {
-                        event.currentTarget.style.display = "none";
-                      }}
+                <span className="w-5 h-5 shrink-0 inline-flex items-center justify-center text-on-surface-variant" aria-hidden="true">
+                  {suggestion.kind === "search" ? (
+                    <span className="material-symbols-outlined text-[17px]">search</span>
+                  ) : (
+                    <SiteFavicon
+                      url={suggestion.url}
+                      className="w-4 h-4 rounded-sm object-contain"
+                      iconClassName="text-[16px]"
                     />
                   )}
                 </span>
-                <span className="address-suggestion-text">
-                  <span className="address-suggestion-title">{suggestion.title}</span>
-                  <span className="address-suggestion-subtitle">{suggestion.subtitle}</span>
+                <span className="min-w-0 flex-1 flex flex-col">
+                  <span className="font-body text-body-sm text-on-surface truncate">{suggestion.title}</span>
+                  <span className="font-body text-body-sm text-on-surface-variant truncate">{suggestion.subtitle}</span>
                 </span>
-                {suggestion.kind === "url" && (
-                  <span className="address-suggestion-kind">Open</span>
-                )}
-                {suggestion.kind === "search" && (
-                  <span className="address-suggestion-kind">Search</span>
-                )}
-                {suggestion.kind === "bookmark" && (
-                  <span className="address-suggestion-kind">Bookmark</span>
-                )}
+                {suggestion.kind === "url" && <span className="font-label text-label-sm text-on-surface-variant shrink-0">Open</span>}
+                {suggestion.kind === "search" && <span className="font-label text-label-sm text-on-surface-variant shrink-0">Search</span>}
+                {suggestion.kind === "bookmark" && <span className="font-label text-label-sm text-primary shrink-0">Bookmark</span>}
               </button>
             ))}
           </div>
         )}
       </form>
 
-      <div className="browser-tools">
-        {/* Bookmark this page — toggles a bookmark on the current page.
-            It does NOT open the Bookmarks page (that's in the 3-dot menu
-            below); the star's only job is save/un-save the current URL. */}
+      {/* Right cluster */}
+      <div
+        className={`flex items-center justify-end gap-gutter-xs ${
+          unifiedTopBar ? "flex-1 basis-0 min-w-fit" : "flex-1 min-w-0"
+        }`}
+      >
+        {isIncognito && (
+          <div
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container border border-outline-subtle text-on-surface-variant font-label text-label-sm shrink-0 mr-1"
+            title="Private Window"
+          >
+            <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
+              visibility_off
+            </span>
+            <span>Private</span>
+          </div>
+        )}
+        {onToggleSplitView && (
+          <button
+            type="button"
+            title="Split View (Ctrl+\)"
+            aria-label="Toggle Split View"
+            aria-pressed={isSplitView}
+            className={`nav-btn-split ${toolBtn} ${isSplitView ? "nav-btn-active" : ""}`}
+            onClick={onToggleSplitView}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">vertical_split</span>
+          </button>
+        )}
+        {onOpenWorkspaces && (
+          <button
+            type="button"
+            title={workspaceName ? `Workspaces — ${workspaceName}` : "Workspaces"}
+            aria-label="Open Workspaces"
+            aria-pressed={isWorkspacesPage}
+            style={{ "--ws-accent": workspaceColor || "rgb(var(--c-primary))" } as React.CSSProperties}
+            className={`${!unifiedTopBar && workspaceName ? "nav-btn h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus relative" : toolBtn} ws-bento-btn ${isWorkspacesPage ? "is-active" : ""}`}
+            onClick={handleWorkspacesClick}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+              className="pointer-events-none shrink-0"
+            >
+              <rect
+                x="1.75"
+                y="1.75"
+                width="5.25"
+                height="5.25"
+                rx="1.5"
+                className="ws-bento-sq sq-tl"
+                fill="var(--ws-accent)"
+              />
+              <rect
+                x="9"
+                y="1.75"
+                width="5.25"
+                height="5.25"
+                rx="1.5"
+                className="ws-bento-sq sq-tr"
+                fill="currentColor"
+              />
+              <rect
+                x="1.75"
+                y="9"
+                width="5.25"
+                height="5.25"
+                rx="1.5"
+                className="ws-bento-sq sq-bl"
+                fill="currentColor"
+              />
+              <rect
+                x="9"
+                y="9"
+                width="5.25"
+                height="5.25"
+                rx="1.5"
+                className="ws-bento-sq sq-br"
+                fill="currentColor"
+              />
+            </svg>
+            {!unifiedTopBar && workspaceName && (
+              <span className="font-label text-label-sm max-w-[96px] truncate">
+                {workspaceName}
+              </span>
+            )}
+            {wsRippleActive && (
+              <span key={wsRippleKey} className="ws-bento-ripple" aria-hidden="true" />
+            )}
+          </button>
+        )}
+        {!unifiedTopBar && (
+          <button type="button" title="History (Ctrl+H)" aria-label="History" className={`nav-btn-history ${toolBtn}`} onClick={onOpenHistory}>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
+          </button>
+        )}
         <button
           type="button"
-          className={`tool-btn ${isCurrentBookmarked ? "bookmarked-active" : ""}`}
-          title={isCurrentBookmarked ? "Bookmarked (Click to remove)" : "Bookmark this page"}
-          aria-label="Bookmark this page"
-          aria-pressed={isCurrentBookmarked}
-          onClick={onToggleBookmark}
-        >
-          <i className={isCurrentBookmarked ? "fa-solid fa-star text-gold" : "fa-regular fa-star"} aria-hidden="true"></i>
-        </button>
-
-        {/* History Button */}
-        <button
-          className="tool-btn"
-          title="History (Visited pages & customize)"
-          aria-label="History"
-          onClick={onOpenHistory}
-        >
-          <i className="fa-solid fa-clock-rotate-left"></i>
-        </button>
-
-        {/* Downloads Button */}
-        <button
-          className="tool-btn downloads-btn"
-          title="Downloads"
+          title="Downloads (Ctrl+J)"
           aria-label="Downloads"
+          className={`nav-btn-downloads ${toolBtn} ${downloadsActiveCount > 0 ? "is-active-dl" : ""}`}
           onClick={onOpenDownloads}
         >
-          <i className="fa-solid fa-download"></i>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
           {downloadsActiveCount > 0 && (
-            <span className="downloads-badge">{downloadsActiveCount}</span>
+            <span className="dl-badge-pulse absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary font-label text-label-sm flex items-center justify-center">
+              {downloadsActiveCount}
+            </span>
           )}
         </button>
 
-        {/* 3-dot "more" menu: History / Bookmarks / Downloads / Settings */}
-        <div className="more-menu-wrapper" ref={menuContainerRef}>
+        {unifiedTopBar && onSwitchToTopTabs && (
           <button
             type="button"
-            className={`tool-btn ${menuOpen ? "active" : ""}`}
-            title="More options"
-            aria-label="More options"
+            title="Switch to top tabs"
+            aria-label="Switch to top tabs"
+            className={`${toolBtn} chrome-no-drag`}
+            onClick={onSwitchToTopTabs}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">tab</span>
+          </button>
+        )}
+
+        {unifiedTopBar && (
+          <button
+            type="button"
+            title={aiOpen ? "Hide AI Assistant" : "Open AI Assistant"}
+            aria-label="Open AI Assistant"
+            aria-pressed={aiOpen}
+            onClick={() => setAiOpen((open) => !open)}
+            className={`nav-ai-btn chrome-no-drag inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
+          >
+            <span className="material-symbols-outlined text-primary text-[15px]" aria-hidden="true">auto_awesome</span>
+            <span>AI Assistant</span>
+          </button>
+        )}
+
+        {/* Control center — 3-dot main menu (aether-menu-panel design) */}
+        <div className="relative" ref={menuContainerRef}>
+          <button
+            type="button"
+            className={`nav-btn-more ${toolBtn} ${menuOpen ? "bg-surface-container text-on-surface" : ""}`}
+            title="Customize and control Axiom"
+            aria-label="Main menu"
             aria-expanded={menuOpen}
+            aria-haspopup="menu"
             onClick={() => setMenuOpen((prev) => !prev)}
           >
-            <i className="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">more_vert</span>
           </button>
 
           {menuOpen && (
-            <div className="more-dropdown-menu" role="menu">
-              <button
-                type="button"
-                className="more-menu-item"
-                role="menuitem"
-                onClick={() => selectMenuItem(onOpenHistory)}
-              >
-                <i className="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
-                <span>History</span>
-              </button>
+            <div
+              role="menu"
+              aria-label="Browser main menu"
+              className="aether-menu-panel absolute right-0 top-full mt-gutter-xs rounded-xl py-gutter-sm z-50"
+            >
+              {/* Group 1: Tabs & Windows */}
+              <div className="px-gutter-xs flex flex-col gap-gutter-xs">
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewTab?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">tab</span>
+                  <span className="font-body text-body-sm">New Tab</span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewWindow?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">open_in_new</span>
+                  <span className="font-body text-body-sm">New Window</span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewIncognitoWindow?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">visibility_off</span>
+                  <span className="font-body text-body-sm">Private Window</span>
+                </button>
+              </div>
 
-              <button
-                type="button"
-                className="more-menu-item"
-                role="menuitem"
-                onClick={() => selectMenuItem(onOpenBookmarks)}
-              >
-                <i className="fa-regular fa-bookmark" aria-hidden="true"></i>
-                <span>Bookmarks</span>
-              </button>
+              <div className="aether-menu-divider my-gutter-sm mx-gutter-md" role="separator" />
 
-              <button
-                type="button"
-                className="more-menu-item"
-                role="menuitem"
-                onClick={() => selectMenuItem(onOpenDownloads)}
-              >
-                <i className="fa-solid fa-download" aria-hidden="true"></i>
-                <span>Downloads</span>
-              </button>
+              {/* Group 2: Library & Data */}
+              <div className="px-gutter-xs flex flex-col gap-gutter-xs">
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenBookmarks)}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">bookmarks</span>
+                  <span className="font-body text-body-sm">Bookmarks</span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenHistory)}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">history</span>
+                  <span className="font-body text-body-sm">History</span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenDownloads)}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">download</span>
+                  <span className="font-body text-body-sm">Downloads</span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant hover:text-red-400" onClick={() => selectMenuItem(() => onClearBrowsingData?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">delete_sweep</span>
+                  <span className="font-body text-body-sm">Clear Browsing Data</span>
+                </button>
+              </div>
 
-              <div className="more-menu-divider" />
+              <div className="aether-menu-divider my-gutter-sm mx-gutter-md" role="separator" />
 
-              <button
-                type="button"
-                className="more-menu-item"
-                role="menuitem"
-                onClick={() => selectMenuItem(onOpenSettings)}
-              >
-                <i className="fa-solid fa-gear" aria-hidden="true"></i>
-                <span>Settings</span>
-              </button>
+              {/* Group 3: Zoom (stays open so the user can step repeatedly) */}
+              <div className="px-gutter-xs">
+                <div className="w-full px-gutter-md py-gutter-xs flex items-center justify-between gap-gutter-sm">
+                  <span className="flex items-center gap-gutter-md min-w-0">
+                    <span className="material-symbols-outlined text-[17px] text-on-surface-variant shrink-0" aria-hidden="true">zoom_in</span>
+                    <span className="font-body text-body-sm text-on-surface">Zoom</span>
+                  </span>
+                  <div className="flex items-center gap-gutter-xs shrink-0">
+                    <div className="flex items-center rounded-md bg-surface border border-outline-subtle p-0.5">
+                      <button type="button" aria-label="Zoom out" className="w-6 h-6 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift" onClick={() => onZoomOut?.()}>
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">remove</span>
+                      </button>
+                      <button type="button" aria-label="Reset zoom" title="Reset zoom" className="font-mono text-mono-sm text-on-surface tabular-nums px-gutter-sm min-w-[44px] text-center hover:text-primary transition-colors" onClick={() => onZoomReset?.()}>
+                        {zoomLevel}%
+                      </button>
+                      <button type="button" aria-label="Zoom in" className="w-6 h-6 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift" onClick={() => onZoomIn?.()}>
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">add</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="aether-menu-divider my-gutter-sm mx-gutter-md" role="separator" />
+
+              {/* Group 4: Page Actions */}
+              <div className="px-gutter-xs flex flex-col gap-gutter-xs">
+                {onOpenCommandPalette && (
+                  <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenCommandPalette)}>
+                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">terminal</span>
+                    <span className="font-body text-body-sm">Command Palette</span>
+                  </button>
+                )}
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onPrint?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">print</span>
+                  <span className="font-body text-body-sm">Print</span>
+                </button>
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onFindInPage?.())}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">find_in_page</span>
+                  <span className="font-body text-body-sm">Find in Page</span>
+                </button>
+              </div>
+
+              <div className="aether-menu-divider my-gutter-sm mx-gutter-md" role="separator" />
+
+              {/* Group 5: Settings */}
+              <div className="px-gutter-xs">
+                <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenSettings)}>
+                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">settings</span>
+                  <span className="font-body text-body-sm">Settings</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
+
+        {unifiedTopBar ? (
+          <>
+            <div className="w-px h-4 bg-outline-subtle mx-1" aria-hidden="true" />
+            <div className="flex items-center gap-gutter-xs shrink-0 chrome-no-drag" aria-label="Window controls">
+              <button
+                type="button"
+                aria-label="Minimize window"
+                className={winBtn}
+                onClick={() => window.electronAPI?.minimize?.()}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">remove</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Maximize window"
+                className={winBtn}
+                onClick={() => window.electronAPI?.maximize?.()}
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">crop_square</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Close window"
+                className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-red-500/85 hover:text-white transition-colors duration-hover-shift"
+                onClick={() => window.electronAPI?.close?.()}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="w-px h-4 bg-outline-subtle mx-gutter-xs" aria-hidden="true" />
+
+            {/* AI Assistant — opens the chat sidebar (works on any tab). */}
+            <button
+              type="button"
+              title={aiOpen ? "Hide AI Assistant" : "Open AI Assistant"}
+              aria-label="Open AI Assistant"
+              aria-pressed={aiOpen}
+              onClick={() => setAiOpen((open) => !open)}
+              className={`nav-ai-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
+            >
+              <span className="material-symbols-outlined text-primary text-[15px]" aria-hidden="true">auto_awesome</span>
+              <span>AI Assistant</span>
+            </button>
+          </>
+        )}
       </div>
-    </div>
+    </nav>
   );
 };

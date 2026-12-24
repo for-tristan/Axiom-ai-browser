@@ -5,8 +5,66 @@ const BG_DARK_KEY = "axiom-bg-dark";
 // "light" | "dark" | "system". When "system", we follow the OS preference
 // and re-evaluate whenever it changes.
 const THEME_MODE_KEY = "axiom-theme-mode";
+const BRAND_ACCENT_KEY = "axiom-brand-accent";
 
 export type ThemeMode = "light" | "dark" | "system";
+export type BrandAccentId = "violet" | "cobalt" | "jade" | "ember";
+
+export interface BrandAccentPreset {
+  id: BrandAccentId;
+  label: string;
+  shortLabel: string;
+  light: string;
+  dark: string;
+  softLight: string;
+  softDark: string;
+  swatch: string;
+}
+
+export const BRAND_ACCENTS: Record<BrandAccentId, BrandAccentPreset> = {
+  violet: {
+    id: "violet",
+    label: "Axiom Violet",
+    shortLabel: "Violet",
+    light: "109 92 246",
+    dark: "139 124 255",
+    softLight: "237 233 254",
+    softDark: "45 40 78",
+    swatch: "#8B7CFF",
+  },
+  cobalt: {
+    id: "cobalt",
+    label: "Precision Cobalt",
+    shortLabel: "Cobalt",
+    light: "37 99 235",
+    dark: "96 165 250",
+    softLight: "219 234 254",
+    softDark: "23 37 64",
+    swatch: "#3B82F6",
+  },
+  jade: {
+    id: "jade",
+    label: "Mineral Jade",
+    shortLabel: "Jade",
+    light: "15 118 110",
+    dark: "45 212 191",
+    softLight: "204 251 241",
+    softDark: "17 48 45",
+    swatch: "#14B8A6",
+  },
+  ember: {
+    id: "ember",
+    label: "Solar Ember",
+    shortLabel: "Ember",
+    light: "217 119 6",
+    dark: "245 158 11",
+    softLight: "254 243 199",
+    softDark: "56 38 14",
+    swatch: "#F59E0B",
+  },
+};
+
+const VALID_BRAND_ACCENTS = new Set<BrandAccentId>(["violet", "cobalt", "jade", "ember"]);
 
 /**
  * Plain light/dark theme. Color schemes (the old gradient swatches: Ocean,
@@ -24,6 +82,10 @@ export function useTheme() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(
     () => (localStorage.getItem(THEME_MODE_KEY) as ThemeMode) || "system",
   );
+  const [brandAccentId, setBrandAccentIdState] = useState<BrandAccentId>(() => {
+    const saved = localStorage.getItem(BRAND_ACCENT_KEY) as BrandAccentId | null;
+    return saved && VALID_BRAND_ACCENTS.has(saved) ? saved : "violet";
+  });
   // Whether the OS is in dark mode right now (for "system" mode).
   const [systemDark, setSystemDark] = useState(
     () => typeof window !== "undefined" && window.matchMedia
@@ -57,8 +119,17 @@ export function useTheme() {
     if (isDark) root.classList.add("theme-dark");
     else root.classList.remove("theme-dark");
     root.style.setProperty("--tab-bar-bg", tabBarColor);
+    const accent = BRAND_ACCENTS[brandAccentId] ?? BRAND_ACCENTS.violet;
+    root.style.setProperty("--c-primary", isDark ? accent.dark : accent.light);
+    root.style.setProperty("--c-accent-purple-soft", isDark ? accent.softDark : accent.softLight);
     // Surface/chrome tokens are derived from --tab-bar-bg in base.css.
-  }, [isDark, tabBarColor]);
+  }, [isDark, tabBarColor, brandAccentId]);
+
+  const setBrandAccentId = (id: BrandAccentId) => {
+    setBrandAccentIdState(id);
+    if (id === "violet") localStorage.removeItem(BRAND_ACCENT_KEY);
+    else localStorage.setItem(BRAND_ACCENT_KEY, id);
+  };
 
   // Persist the user's choice. "system" is the default and is stored so a
   // reload keeps following the OS.
@@ -126,6 +197,8 @@ export function useTheme() {
     themeMode,
     setThemeMode: changeThemeMode,
     isDark,
+    brandAccentId,
+    setBrandAccentId,
     // Tab bar color depends only on light/dark — no site-adaptive override.
     tabBarColor,
     // Custom wallpaper (separate from the color-scheme removal).
