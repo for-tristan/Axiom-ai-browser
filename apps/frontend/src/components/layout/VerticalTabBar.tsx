@@ -343,7 +343,7 @@ export function VerticalTabBar({
         }}
         className={`${tab.closing ? "tab-exit" : "tab-enter"} tactile-press group flex items-center ${
           collapsed ? "justify-center px-0" : "gap-2 px-2.5"
-        } py-1.5 rounded-lg cursor-pointer border transition-colors ${
+        } py-1.5 rounded-lg cursor-pointer border transition-all duration-150 ${
           isActive
             ? "text-on-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
             : "text-on-surface-variant hover:bg-surface-container/65 hover:text-on-surface border-transparent"
@@ -691,7 +691,7 @@ export function VerticalTabBar({
                   }}
                   className={`tactile-press ${
                     collapsed ? "h-9 w-full" : "h-10"
-                  } rounded-lg border flex items-center justify-center relative group transition-all cursor-pointer ${
+                  } rounded-lg border flex items-center justify-center relative group transition-all duration-150 cursor-pointer ${
                     isActive
                       ? "bg-surface-container border-outline-subtle text-on-surface"
                       : "bg-surface-container/45 border-outline-subtle/60 hover:bg-surface-container text-on-surface-variant hover:text-on-surface"
@@ -764,6 +764,42 @@ export function VerticalTabBar({
         {/* Subtle Divider */}
         {showPinnedSection && (
           <div className={collapsed ? "h-px bg-outline-subtle/50 mx-2 my-1.5" : "h-px bg-outline-subtle/50 mx-2.5 my-1.5"} />
+        )}
+
+        {/* Discoverable Pinned Essentials Drop Zone (Empty State) */}
+        {!collapsed && pinnedTabs.length === 0 && draggedTabId === null && (
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              if (!dragOverPinned) setDragOverPinned(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDragOverPinned(false);
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const sourceId = getDroppedTabId(e);
+              const sourceTab = tabs.find((t) => t.id === sourceId);
+              if (sourceTab && !sourceTab.pinned) {
+                onTogglePinTab(sourceId);
+              }
+              clearDragHighlights();
+            }}
+            className="mx-2.5 mt-2 mb-0.5 px-2.5 py-1.5 rounded-lg border border-dashed border-outline-subtle/50 hover:border-outline-subtle text-[11px] font-label text-on-surface-variant/70 flex items-center justify-center gap-1.5 transition-colors"
+            style={
+              dragOverPinned
+                ? { boxShadow: `inset 0 0 0 1.5px ${activeWorkspace.color}88` }
+                : undefined
+            }
+          >
+            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+              keep
+            </span>
+            <span>Drag tabs here to pin</span>
+          </div>
         )}
 
         {/* Inline Folder Creator (Expanded Mode) */}
@@ -855,7 +891,7 @@ export function VerticalTabBar({
                       title={`${folder.name} (${folderTabs.length})`}
                       aria-label={`${folder.collapsed ? "Expand" : "Collapse"} folder ${folder.name}`}
                       aria-expanded={!folder.collapsed}
-                      className={`tactile-press w-full h-8 rounded-lg inline-flex items-center justify-center transition-colors ${
+                      className={`tactile-press w-full h-8 rounded-lg inline-flex items-center justify-center transition-all duration-150 ${
                         isDropTarget
                           ? "bg-surface-container text-on-surface"
                           : "text-on-surface-variant hover:bg-surface-container/65 hover:text-on-surface"
@@ -924,7 +960,7 @@ export function VerticalTabBar({
                       }
                       clearDragHighlights();
                     }}
-                    className={`group flex items-center gap-1.5 px-2 py-1.5 rounded-lg cursor-pointer transition-colors ${
+                    className={`group flex items-center gap-1.5 px-2 py-1.5 rounded-lg cursor-pointer transition-all duration-150 ${
                       isDropTarget
                         ? "bg-surface-container text-on-surface"
                         : "text-on-surface-variant hover:bg-surface-container/60 hover:text-on-surface"

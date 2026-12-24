@@ -71,6 +71,7 @@ interface NavigationBarProps {
   onToggleSidebarCollapse?: () => void;
   onSwitchToTopTabs?: () => void;
   workspaceColor?: string;
+  workspaceName?: string;
 }
 
 export const NavigationBar: React.FC<NavigationBarProps> = ({
@@ -123,6 +124,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onToggleSidebarCollapse,
   onSwitchToTopTabs,
   workspaceColor,
+  workspaceName,
 }) => {
   const formRef = useRef<HTMLFormElement>(null);
   const [addressFocused, setAddressFocused] = useState(false);
@@ -399,7 +401,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         {onHome && (
           <button
             type="button"
-            className={`${navBtn} ${!isOnHome ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
+            className={`nav-btn-home ${navBtn} ${!isOnHome ? "text-on-surface-variant hover:text-on-surface" : "text-on-surface-variant/40"}`}
             title="Home"
             aria-label="Home"
             onClick={onHome}
@@ -513,7 +515,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             aria-label="Toggle Reading Mode"
             aria-pressed={isReadingMode}
             onClick={() => { closeSuggestions(); onToggleReadingMode(); }}
-            className={`nav-btn w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${isReadingMode ? "text-primary bg-primary/15" : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"}`}
+            className={`nav-btn nav-btn-reader w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${isReadingMode ? "text-primary bg-primary/15" : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"}`}
           >
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
               menu_book
@@ -527,7 +529,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           aria-label="Bookmark this page"
           aria-pressed={isCurrentBookmarked}
           onClick={() => { closeSuggestions(); onToggleBookmark(); }}
-          className={`nav-btn w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${isCurrentBookmarked ? "text-primary" : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"}`}
+          className={`nav-btn nav-btn-bookmark w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${isCurrentBookmarked ? "text-primary" : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"}`}
         >
           <span
             className={`material-symbols-outlined text-[16px] ${isCurrentBookmarked ? "is-popped" : ""}`}
@@ -591,7 +593,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             title="Split View (Ctrl+\)"
             aria-label="Toggle Split View"
             aria-pressed={isSplitView}
-            className={`${toolBtn} ${isSplitView ? "nav-btn-active" : ""}`}
+            className={`nav-btn-split ${toolBtn} ${isSplitView ? "nav-btn-active" : ""}`}
             onClick={onToggleSplitView}
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">vertical_split</span>
@@ -600,11 +602,11 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         {onOpenWorkspaces && (
           <button
             type="button"
-            title="Workspaces"
+            title={workspaceName ? `Workspaces — ${workspaceName}` : "Workspaces"}
             aria-label="Open Workspaces"
             aria-pressed={isWorkspacesPage}
             style={{ "--ws-accent": workspaceColor || "rgb(var(--c-primary))" } as React.CSSProperties}
-            className={`${toolBtn} ws-bento-btn ${isWorkspacesPage ? "is-active" : ""}`}
+            className={`${!unifiedTopBar && workspaceName ? "nav-btn h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus relative" : toolBtn} ws-bento-btn ${isWorkspacesPage ? "is-active" : ""}`}
             onClick={handleWorkspacesClick}
           >
             <svg
@@ -613,7 +615,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
               viewBox="0 0 16 16"
               fill="none"
               aria-hidden="true"
-              className="pointer-events-none"
+              className="pointer-events-none shrink-0"
             >
               <rect
                 x="1.75"
@@ -652,20 +654,31 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
                 fill="currentColor"
               />
             </svg>
+            {!unifiedTopBar && workspaceName && (
+              <span className="font-label text-label-sm max-w-[96px] truncate">
+                {workspaceName}
+              </span>
+            )}
             {wsRippleActive && (
               <span key={wsRippleKey} className="ws-bento-ripple" aria-hidden="true" />
             )}
           </button>
         )}
         {!unifiedTopBar && (
-          <button type="button" title="History (Ctrl+H)" aria-label="History" className={toolBtn} onClick={onOpenHistory}>
+          <button type="button" title="History (Ctrl+H)" aria-label="History" className={`nav-btn-history ${toolBtn}`} onClick={onOpenHistory}>
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
           </button>
         )}
-        <button type="button" title="Downloads (Ctrl+J)" aria-label="Downloads" className={toolBtn} onClick={onOpenDownloads}>
+        <button
+          type="button"
+          title="Downloads (Ctrl+J)"
+          aria-label="Downloads"
+          className={`nav-btn-downloads ${toolBtn} ${downloadsActiveCount > 0 ? "is-active-dl" : ""}`}
+          onClick={onOpenDownloads}
+        >
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
           {downloadsActiveCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary font-label text-label-sm flex items-center justify-center">
+            <span className="dl-badge-pulse absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary font-label text-label-sm flex items-center justify-center">
               {downloadsActiveCount}
             </span>
           )}
@@ -701,7 +714,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         <div className="relative" ref={menuContainerRef}>
           <button
             type="button"
-            className={`${toolBtn} ${menuOpen ? "bg-surface-container text-on-surface" : ""}`}
+            className={`nav-btn-more ${toolBtn} ${menuOpen ? "bg-surface-container text-on-surface" : ""}`}
             title="Customize and control Axiom"
             aria-label="Main menu"
             aria-expanded={menuOpen}

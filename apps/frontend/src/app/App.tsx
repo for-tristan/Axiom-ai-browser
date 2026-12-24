@@ -262,7 +262,40 @@ function App() {
     if (id === activeWorkspaceId) return;
     const ws = workspaces.find((w) => w.id === id);
     if (!ws) return;
+    const wasOnWorkspacesHub = activeTab?.internalPage === "workspaces";
     setActiveWorkspaceId(id);
+    if (wasOnWorkspacesHub) {
+      const existingWsHub = tabs.find(
+        (t) =>
+          (t.workspaceId ?? activeWorkspaceId) === id &&
+          !t.closing &&
+          t.internalPage === "workspaces",
+      );
+      if (existingWsHub) {
+        switchWorkspace(id);
+        selectTab(existingWsHub.id);
+        setAddressQuery("axiom://workspaces");
+      } else {
+        const nextTabId = switchWorkspace(id);
+        const nextTab = tabs.find((t) => t.id === nextTabId);
+        if (nextTab && !nextTab.initialUrl && !nextTab.internalPage) {
+          updateTab(nextTab.id, {
+            title: "Workspaces",
+            url: "axiom://workspaces",
+            internalPage: "workspaces",
+            initialUrl: undefined,
+            error: undefined,
+            loading: false,
+          });
+        } else {
+          const createdId = addTab("axiom://workspaces", "Workspaces", id);
+          selectTab(createdId);
+        }
+        setAddressQuery("axiom://workspaces");
+      }
+      showToast(`Switched to ${ws.name}`, ws.icon);
+      return;
+    }
     const nextTabId = switchWorkspace(id);
     const nextTab = tabs.find((t) => t.id === nextTabId);
     setAddressQuery(nextTab?.url ?? "");
@@ -1377,16 +1410,15 @@ function App() {
           query={query}
           onQueryChange={setQuery}
           homeSearchInputRef={homeSearchInputRef}
-          searchEngineId={searchEngineId}
-          onSearchEngineChange={setSearchEngineId}
           isDark={isDark}
-          onSearch={navigateTo}
           onAskAI={(prompt) => {
             setAiOpen(true);
             setPendingAiPrompt({ id: Date.now(), text: prompt });
             setQuery("");
           }}
-          onNavigate={navigateTo}
+          onOpenUrl={(url) => addTab(getSearchUrl(url))}
+          onAddTab={() => addTab()}
+          onSplitTab={handleSplitWithTab}
           onSelectTab={(id) => {
             selectTab(id);
             setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
@@ -1395,15 +1427,6 @@ function App() {
           onTogglePinTab={togglePinTab}
           onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
           onSummarizeWorkspace={handleSummarizeWorkspace}
-          shortcuts={shortcuts}
-          onRemoveShortcut={removeShortcut}
-          onOpenAddShortcut={() => {
-            setNewName("");
-            setNewUrl("");
-            setAddError("");
-            setAddOpen(true);
-          }}
-          bookmarks={bookmarks}
         />
       </Suspense>
     );
@@ -1757,6 +1780,7 @@ function App() {
         onToggleSidebarCollapse={handleToggleVerticalCollapse}
         onSwitchToTopTabs={handleToggleVerticalTabs}
         workspaceColor={activeWorkspace.color}
+        workspaceName={activeWorkspace.name}
       />
       </div>
 

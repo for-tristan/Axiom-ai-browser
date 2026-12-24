@@ -1372,3 +1372,118 @@ html:not(.theme-dark) .settings-card-row:hover {
     display: none;
   }
 }
+
+/* =========================================================================
+   NavBar tactile spring micro-animations (Precision Dark & Light)
+   ========================================================================= */
+@keyframes dlArrowBounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(2px); }
+}
+
+@keyframes dlBadgePulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, rgb(var(--c-primary)) 55%, transparent); }
+  70% { box-shadow: 0 0 0 6px color-mix(in srgb, rgb(var(--c-primary)) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, rgb(var(--c-primary)) 0%, transparent); }
+}
+
+@keyframes starPop {
+  0% { transform: scale(0.85) rotate(0deg); }
+  50% { transform: scale(1.32) rotate(12deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.nav-btn-downloads .material-symbols-outlined {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.nav-btn-downloads:hover:not(:disabled) .material-symbols-outlined {
+  transform: translateY(2px);
+}
+.nav-btn-downloads.is-active-dl .material-symbols-outlined {
+  animation: dlArrowBounce 1.6s ease-in-out infinite;
+}
+.dl-badge-pulse {
+  animation: dlBadgePulse 1.8s ease-out infinite;
+}
+
+.nav-btn-bookmark .material-symbols-outlined {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.nav-btn-bookmark:hover:not(:disabled) .material-symbols-outlined {
+  transform: rotate(-14deg) scale(1.12);
+}
+.nav-btn-bookmark .is-popped {
+  animation: starPop 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, rgb(var(--c-primary)) 50%, transparent));
+}
+
+.nav-btn-history .material-symbols-outlined {
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.nav-btn-history:hover:not(:disabled) .material-symbols-outlined {
+  transform: rotate(-32deg);
+}
+
+.nav-btn-split .material-symbols-outlined {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.nav-btn-split:hover:not(:disabled) .material-symbols-outlined {
+  transform: scaleX(1.1);
+}
+
+.nav-btn-home .material-symbols-outlined {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.nav-btn-home:hover:not(:disabled) .material-symbols-outlined {
+  transform: translateY(-1.5px) scale(1.08);
+}
+
+.nav-btn-reader .material-symbols-outlined {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.nav-btn-reader:hover:not(:disabled) .material-symbols-outlined {
+  transform: scale(1.1) rotate(-4deg);
+}
+
+.nav-btn-reload:not(.is-spinning) .material-symbols-outlined {
+  transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.nav-btn-reload:hover:not(:disabled):not(.is-spinning) .material-symbols-outlined {
+  transform: rotate(75deg);
+}
+
+.nav-btn-more .material-symbols-outlined {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.nav-btn-more:hover:not(:disabled) .material-symbols-outlined {
+  transform: scaleY(1.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-btn-downloads .material-symbols-outlined,
+  .nav-btn-bookmark .material-symbols-outlined,
+  .nav-btn-history .material-symbols-outlined,
+  .nav-btn-split .material-symbols-outlined,
+  .nav-btn-home .material-symbols-outlined,
+  .nav-btn-reader .material-symbols-outlined,
+  .nav-btn-reload:not(.is-spinning) .material-symbols-outlined,
+  .nav-btn-more .material-symbols-outlined {
+    transition: none;
+  }
+  .nav-btn-downloads:hover:not(:disabled) .material-symbols-outlined,
+  .nav-btn-bookmark:hover:not(:disabled) .material-symbols-outlined,
+  .nav-btn-history:hover:not(:disabled) .material-symbols-outlined,
+  .nav-btn-split:hover:not(:disabled) .material-symbols-outlined,
+  .nav-btn-home:hover:not(:disabled) .material-symbols-outlined,
+  .nav-btn-reader:hover:not(:disabled) .material-symbols-outlined,
+  .nav-btn-reload:hover:not(:disabled):not(.is-spinning) .material-symbols-outlined,
+  .nav-btn-more:hover:not(:disabled) .material-symbols-outlined {
+    transform: none;
+  }
+  .nav-btn-downloads.is-active-dl .material-symbols-outlined,
+  .dl-badge-pulse,
+  .nav-btn-bookmark .is-popped {
+    animation: none;
+    filter: none;
+  }
+}

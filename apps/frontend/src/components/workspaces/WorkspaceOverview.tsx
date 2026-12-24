@@ -1,11 +1,8 @@
 import { useMemo, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { SiteFavicon } from "../common/SiteFavicon";
-import type { SearchEngineId } from "../../hooks/useSearchEngine";
-import type { BookmarkEntry } from "../../hooks/useBookmarks";
 import type {
   InternalPageId,
-  Shortcut,
   Tab,
   TabFolder,
   Workspace,
@@ -18,21 +15,16 @@ export interface WorkspaceOverviewProps {
   query: string;
   onQueryChange: (q: string) => void;
   homeSearchInputRef: RefObject<HTMLInputElement | null>;
-  searchEngineId: SearchEngineId;
-  onSearchEngineChange: (id: SearchEngineId) => void;
   isDark: boolean;
-  onSearch: (q: string) => void;
   onAskAI: (prompt: string) => void;
-  onNavigate: (url: string) => void;
+  onOpenUrl?: (url: string) => void;
+  onAddTab?: () => void;
+  onSplitTab?: (tabId: number) => void;
   onSelectTab: (tabId: number) => void;
   onCloseTab: (tabId: number) => void;
   onTogglePinTab: (tabId: number) => void;
   onEditWorkspace: (ws: Workspace) => void;
   onSummarizeWorkspace: () => void;
-  shortcuts: Shortcut[];
-  onRemoveShortcut: (id: string) => void;
-  onOpenAddShortcut: () => void;
-  bookmarks: BookmarkEntry[];
   workspaces?: Workspace[];
   tabCountByWorkspace?: Record<string, number>;
   onSelectWorkspace?: (id: string) => void;
@@ -207,6 +199,9 @@ export function WorkspaceOverview({
   homeSearchInputRef,
   isDark,
   onAskAI,
+  onOpenUrl,
+  onAddTab,
+  onSplitTab,
   onSelectTab,
   onCloseTab,
   onTogglePinTab,
@@ -226,7 +221,12 @@ export function WorkspaceOverview({
   );
 
   const openContentTabs = useMemo(
-    () => activeTabs.filter((t) => Boolean(t.initialUrl || t.internalPage)),
+    () =>
+      activeTabs.filter(
+        (t) =>
+          t.internalPage !== "workspaces" &&
+          Boolean(t.initialUrl || t.internalPage),
+      ),
     [activeTabs],
   );
 
@@ -240,13 +240,18 @@ export function WorkspaceOverview({
     [activeTabs],
   );
 
+  const workspaceFolders = useMemo(
+    () => folders.filter((f) => f.workspaceId === activeWorkspace.id),
+    [folders, activeWorkspace.id],
+  );
+
   const folderById = useMemo(() => {
     const map = new Map<string, TabFolder>();
-    for (const folder of folders) {
+    for (const folder of workspaceFolders) {
       map.set(folder.id, folder);
     }
     return map;
-  }, [folders]);
+  }, [workspaceFolders]);
 
   const folderTabCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -258,7 +263,7 @@ export function WorkspaceOverview({
     return counts;
   }, [openContentTabs]);
 
-  const hasFilterPills = pinnedTabCount > 0 || folders.length > 0;
+  const hasFilterPills = pinnedTabCount > 0 || workspaceFolders.length > 0;
 
   const effectiveFilter = useMemo(() => {
     if (activeFilter === "all") return "all";
@@ -288,6 +293,16 @@ export function WorkspaceOverview({
     if (!trimmed) return;
     if (filteredTabs.length > 0) {
       onSelectTab(filteredTabs[0].id);
+      onQueryChange("");
+      return;
+    }
+    if (
+      onOpenUrl &&
+      /^(https?:\/\/)?(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#]\S*)?$/i.test(
+        trimmed,
+      )
+    ) {
+      onOpenUrl(trimmed);
       onQueryChange("");
       return;
     }
@@ -530,6 +545,33 @@ export function WorkspaceOverview({
                     Search above or open a site to see live tab previews here
                   </p>
                 </div>
+                <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => onAddTab?.()}
+                    className="tactile-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-subtle/80 hover:border-outline-focus/40 font-label text-[12px] text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      add
+                    </span>
+                    <span>New Tab</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAskAI(`Help me plan my ${activeWorkspace.name} workspace.`)
+                    }
+                    className="tactile-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/30 hover:border-primary/50 font-label text-[12px] text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                  >
+                    <span
+                      className="material-symbols-outlined text-[15px] text-primary"
+                      aria-hidden="true"
+                    >
+                      auto_awesome
+                    </span>
+                    <span>Ask Axiom AI</span>
+                  </button>
+                </div>
               </div>
             </section>
           ) : (
@@ -610,7 +652,7 @@ export function WorkspaceOverview({
                       </button>
                     )}
 
-                    {folders.map((folder) => {
+                    {workspaceFolders.map((folder) => {
                       const isActive = effectiveFilter === folder.id;
                       const count = folderTabCounts.get(folder.id) ?? 0;
 
@@ -743,6 +785,26 @@ export function WorkspaceOverview({
                           </span>
 
                           <div className="flex items-center gap-1 shrink-0">
+                            {onSplitTab && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSplitTab(tab.id);
+                                }}
+                                aria-label={`Open ${tabTitle} in split view`}
+                                title="Open in Split View"
+                                className="w-6 h-6 rounded-md inline-flex items-center justify-center border border-outline-subtle/70 bg-surface-container/90 backdrop-blur-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                              >
+                                <span
+                                  className="material-symbols-outlined text-[13px]"
+                                  aria-hidden="true"
+                                >
+                                  vertical_split
+                                </span>
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               onClick={(e) => {
