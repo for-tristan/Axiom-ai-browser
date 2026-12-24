@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'ai_chat.dart';
 import 'site_icon.dart';
 import 'tabs_manager.dart';
 import 'theme.dart';
@@ -185,6 +186,18 @@ class _TabsPageState extends State<TabsPage> {
           const SizedBox(width: BSpace.xs),
           Text('$count open', style: BTypography.bodySmallMuted()),
           const Spacer(),
+          IconButton(
+            tooltip: 'AI Assistant',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const AiChatPage()),
+            ),
+            icon: const Icon(
+              Icons.auto_awesome,
+              size: 20,
+              color: BColors.primary,
+            ),
+          ),
           TextButton.icon(
             onPressed: count == 0 ? null : _closeAllTabs,
             icon: const Icon(Icons.close_fullscreen, size: 16),

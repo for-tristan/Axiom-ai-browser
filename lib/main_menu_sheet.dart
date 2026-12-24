@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
+import 'workspace_page.dart';
 
 /// Main menu sheet, matching the mobile design's "Browser Navigation & Main
 /// Menu" screen. Every row is wired through callbacks so the host page can
@@ -60,6 +61,16 @@ class _MainMenuSheetState extends State<MainMenuSheet> {
   void _run(VoidCallback action) {
     Navigator.of(context).pop();
     action();
+  }
+
+  /// Closes the sheet, then opens the Workspace screen.
+  void _openWorkspace() {
+    // Capture the navigator BEFORE popping the sheet.
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    navigator.push(
+      MaterialPageRoute<void>(builder: (_) => const WorkspacePage()),
+    );
   }
 
   void _bumpZoom(int delta) {
@@ -156,6 +167,12 @@ class _MainMenuSheetState extends State<MainMenuSheet> {
                 ),
               ]),
               _MenuSection('Library, Security & Data', [
+                _MenuRow(
+                  icon: Icons.folder_outlined,
+                  title: 'Workspace',
+                  trailing: const _Chevron(),
+                  onTap: _openWorkspace,
+                ),
                 _MenuRow(
                   icon: Icons.bookmarks,
                   title: 'Bookmarks',

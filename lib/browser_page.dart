@@ -712,6 +712,16 @@ class _StartPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: BColors.surface,
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'AI Assistant',
+        shape: const CircleBorder(),
+        backgroundColor: BColors.primary,
+        foregroundColor: BColors.onPrimary,
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const AiChatPage()),
+        ),
+        child: const Icon(Icons.auto_awesome),
+      ),
       body: SafeArea(
         child: Stack(
           children: [
