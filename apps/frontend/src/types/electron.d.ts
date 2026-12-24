@@ -78,7 +78,7 @@ export interface IElectronAPI {
   /** Subscribe to download progress updates. Returns an unsubscribe fn. */
   onDownloadUpdate: (callback: (update: DownloadUpdate) => void) => () => void;
   /** Open a downloaded file in the OS default app. */
-  openFile: (filePath: string) => Promise<void>;
+  openFile: (filePath: string) => Promise<{ ok: boolean; error?: string } | void>;
   /** Reveal a downloaded file in the OS file manager. */
   showInFolder: (filePath: string) => Promise<void>;
   /** Pause/resume an active download (toggles). */

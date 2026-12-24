@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { SiteFavicon } from "../common/SiteFavicon";
 import { AxiomAiIcon } from "../common/AxiomAiIcon";
+import { TrashBinIcon } from "../common/ToolbarIcons";
 import { buildSearchUrl } from "../../hooks/useSearchEngine";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
+import { useWorkspaceFiles } from "../../hooks/useWorkspaceFiles";
+import type { WorkspaceFileMeta } from "../../utils/workspaceFilesStorage";
 import {
   exportResearchReportMarkdown,
   useWorkspaceResearch,
@@ -51,6 +54,7 @@ export interface WorkspaceOverviewProps {
   onExportReport?: (report: ResearchReport) => void;
   onDeleteClip?: (clipId: string) => void;
   searchEngineId?: SearchEngineId;
+  onOpenWorkspacePdf?: (name: string, blob: Blob, askAi?: boolean) => void;
 }
 
 const INTERNAL_PAGE_INFO: Record<
@@ -388,6 +392,7 @@ export function WorkspaceOverview({
   onExportReport,
   onDeleteClip,
   searchEngineId,
+  onOpenWorkspacePdf,
 }: WorkspaceOverviewProps) {
   const [activeFilter, setActiveFilter] = useState<string>("all");
   const [searchMode, setSearchMode] = useState<OmniSearchMode>("tabs");
@@ -395,6 +400,102 @@ export function WorkspaceOverview({
   const [openMenuTabId, setOpenMenuTabId] = useState<number | null>(null);
   const openMenuRef = useRef<HTMLDivElement | null>(null);
   const snapshotInputRef = useRef<HTMLInputElement | null>(null);
+  const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const [isFilesDragOver, setIsFilesDragOver] = useState(false);
+  const [lightboxState, setLightboxState] = useState<{
+    meta: WorkspaceFileMeta;
+    objectUrl: string;
+  } | null>(null);
+
+  const {
+    files: workspaceFiles,
+    error: filesError,
+    clearError: clearFilesError,
+    addFiles: addWorkspaceFiles,
+    removeFile: removeWorkspaceFile,
+    getFileRecord: getWorkspaceFileRecord,
+  } = useWorkspaceFiles(activeWorkspace.id);
+
+  const filteredWorkspaceFiles = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return workspaceFiles;
+    return workspaceFiles.filter((f) => f.name.toLowerCase().includes(q));
+  }, [workspaceFiles, query]);
+
+  useEffect(() => {
+    if (!lightboxState) return;
+    const urlToRevoke = lightboxState.objectUrl;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setLightboxState(null);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      URL.revokeObjectURL(urlToRevoke);
+    };
+  }, [lightboxState]);
+
+  function formatFileSize(bytes: number): string {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+    const units = ["B", "KB", "MB", "GB"];
+    let value = bytes;
+    let idx = 0;
+    while (value >= 1024 && idx < units.length - 1) {
+      value /= 1024;
+      idx += 1;
+    }
+    return `${value < 10 && idx > 0 ? value.toFixed(1) : Math.round(value)} ${units[idx]}`;
+  }
+
+  function fileKindIcon(file: WorkspaceFileMeta): string {
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (file.kind === "pdf") return "picture_as_pdf";
+    if (file.kind === "image") return "image";
+    if (["mp4", "webm", "mov", "mkv", "avi"].includes(ext) || file.mimeType.startsWith("video/")) return "movie";
+    if (["mp3", "wav", "ogg", "m4a", "flac"].includes(ext) || file.mimeType.startsWith("audio/")) return "audio_file";
+    if (["zip", "rar", "7z", "tar", "gz"].includes(ext)) return "folder_zip";
+    if (["js", "ts", "tsx", "jsx", "py", "html", "css", "json", "xml", "yml", "yaml"].includes(ext)) return "code";
+    if (file.kind === "document") return "description";
+    return "insert_drive_file";
+  }
+
+  async function triggerFileDownload(file: WorkspaceFileMeta) {
+    const rec = await getWorkspaceFileRecord(file.id);
+    if (!rec) return;
+    const url = URL.createObjectURL(rec.blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function handleOpenWorkspaceFile(file: WorkspaceFileMeta, askAi = false) {
+    const rec = await getWorkspaceFileRecord(file.id);
+    if (!rec) return;
+    if (file.kind === "image") {
+      const objectUrl = URL.createObjectURL(rec.blob);
+      setLightboxState({ meta: file, objectUrl });
+      return;
+    }
+    if (file.kind === "pdf" && onOpenWorkspacePdf) {
+      onOpenWorkspacePdf(file.name, rec.blob, askAi);
+      return;
+    }
+    const url = URL.createObjectURL(rec.blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   const researchStore = useWorkspaceResearch();
   const workspaceReports = useMemo(
@@ -1606,6 +1707,206 @@ export function WorkspaceOverview({
             </section>
           )}
 
+          {/* Files & Media Section (IndexedDB per workspace) */}
+          <section
+            aria-labelledby="workspace-files-heading"
+            onDragOver={(e) => {
+              if (!e.dataTransfer?.types?.includes("Files")) return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (!isFilesDragOver) setIsFilesDragOver(true);
+            }}
+            onDragLeave={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+              setIsFilesDragOver(false);
+            }}
+            onDrop={(e) => {
+              const dropped = e.dataTransfer?.files;
+              if (!dropped || dropped.length === 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setIsFilesDragOver(false);
+              void addWorkspaceFiles(dropped);
+            }}
+            className={`flex flex-col gap-3 rounded-2xl transition-colors ${
+              isFilesDragOver ? "ring-2 ring-dashed ring-primary bg-primary/5 p-2 -m-2" : ""
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="material-symbols-outlined text-[15px] text-on-surface-variant" aria-hidden="true">
+                  folder_open
+                </span>
+                <h2
+                  id="workspace-files-heading"
+                  className="font-label text-label-md text-neutral-90"
+                >
+                  Files &amp; Media
+                </h2>
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-surface-container-low border border-outline-subtle/70 font-label text-[11px] text-on-surface-variant tabular-nums">
+                  {filteredWorkspaceFiles.length}
+                </span>
+              </div>
+
+              <input
+                ref={fileUploadInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  const list = e.target.files;
+                  if (list && list.length > 0) {
+                    void addWorkspaceFiles(list);
+                  }
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileUploadInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-subtle font-label text-label-sm text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  add
+                </span>
+                Add Files
+              </button>
+            </div>
+
+            {filesError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-red-500/10 border border-red-500/30 px-3.5 py-2.5 flex items-center justify-between gap-3 text-red-600 dark:text-red-400 font-body text-[12.5px]"
+              >
+                <span className="min-w-0">{filesError}</span>
+                <button
+                  type="button"
+                  onClick={clearFilesError}
+                  aria-label="Dismiss file error"
+                  className="w-6 h-6 rounded-md inline-flex items-center justify-center hover:bg-red-500/15 shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                </button>
+              </div>
+            )}
+
+            {filteredWorkspaceFiles.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => fileUploadInputRef.current?.click()}
+                className={`w-full rounded-xl border border-dashed px-4 py-5 flex items-center justify-between gap-3 text-left transition-colors ${
+                  isFilesDragOver
+                    ? "border-primary bg-primary/10 text-on-surface"
+                    : "border-outline-subtle bg-surface-container-low/60 hover:bg-surface-container-low text-on-surface-variant"
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="material-symbols-outlined text-[20px] text-primary shrink-0" aria-hidden="true">
+                    upload_file
+                  </span>
+                  <p className="font-body text-body-sm">
+                    Drop images, PDFs, or any files here to keep them in this workspace.
+                  </p>
+                </div>
+                <span className="shrink-0 font-label text-label-sm text-primary">
+                  + Add Files
+                </span>
+              </button>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {filteredWorkspaceFiles.map((file) => {
+                  const isImage = file.kind === "image";
+                  const isPdf = file.kind === "pdf";
+                  return (
+                    <article
+                      key={file.id}
+                      onClick={() => void handleOpenWorkspaceFile(file, false)}
+                      className="group rounded-xl bg-surface-container-low/90 hover:bg-surface-container border border-outline-subtle overflow-hidden flex flex-col cursor-pointer transition-colors"
+                    >
+                      {isImage && file.thumbnailDataUrl ? (
+                        <div className="h-32 w-full bg-surface-container-high overflow-hidden">
+                          <img
+                            src={file.thumbnailDataUrl}
+                            alt={file.name}
+                            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200 motion-reduce:transition-none"
+                          />
+                        </div>
+                      ) : (
+                        <div
+                          className={`h-24 w-full flex items-center justify-center ${
+                            isPdf
+                              ? "bg-red-500/10 text-red-600 dark:text-red-400"
+                              : "bg-surface-container-high/60 text-on-surface-variant"
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[32px]" aria-hidden="true">
+                            {fileKindIcon(file)}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="p-3 flex flex-col gap-2 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className="font-label text-[12.5px] text-on-surface truncate"
+                              title={file.name}
+                            >
+                              {file.name}
+                            </p>
+                            <p className="font-body text-[11px] text-on-surface-variant tabular-nums">
+                              {formatFileSize(file.size)} · {new Date(file.addedAt).toLocaleDateString()}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div
+                          className="mt-auto flex items-center justify-between gap-1.5 pt-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {isPdf && onOpenWorkspacePdf ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenWorkspaceFile(file, true)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-primary/15 hover:bg-primary/25 text-primary font-label text-[11px] transition-colors"
+                            >
+                              <AxiomAiIcon size={12} className="shrink-0" />
+                              Ask AI
+                            </button>
+                          ) : (
+                            <span />
+                          )}
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              title="Download file"
+                              aria-label={`Download ${file.name}`}
+                              onClick={() => void triggerFileDownload(file)}
+                              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                download
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              title="Remove from workspace"
+                              aria-label={`Remove ${file.name}`}
+                              onClick={() => void removeWorkspaceFile(file.id)}
+                              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-red-600 dark:hover:text-red-400 hover:bg-surface-container-high transition-colors"
+                            >
+                              <TrashBinIcon size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           {/* Saved Clips Horizontal Strip */}
           <section aria-labelledby="saved-clips-heading" className="flex flex-col gap-3 pb-4">
             <div className="flex items-center gap-2 px-1">
@@ -1797,6 +2098,70 @@ export function WorkspaceOverview({
                   </ul>
                 </section>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {lightboxState && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxState.meta.name}
+          onClick={() => setLightboxState(null)}
+          className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-[90vw] max-h-[88vh] rounded-2xl bg-surface-container border border-outline-subtle shadow-2xl overflow-hidden flex flex-col"
+          >
+            <div className="px-4 py-2.5 border-b border-outline-subtle flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="font-label text-label-md text-on-surface truncate">
+                  {lightboxState.meta.name}
+                </p>
+                <p className="font-body text-[11px] text-on-surface-variant tabular-nums">
+                  {formatFileSize(lightboxState.meta.size)}
+                </p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void triggerFileDownload(lightboxState.meta)}
+                  title="Download image"
+                  aria-label="Download image"
+                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void removeWorkspaceFile(lightboxState.meta.id);
+                    setLightboxState(null);
+                  }}
+                  title="Remove from workspace"
+                  aria-label="Remove from workspace"
+                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-red-600 dark:hover:text-red-400 hover:bg-surface-container-high transition-colors"
+                >
+                  <TrashBinIcon size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLightboxState(null)}
+                  title="Close preview"
+                  aria-label="Close preview"
+                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+                </button>
+              </div>
+            </div>
+            <div className="p-4 flex items-center justify-center overflow-auto bg-black/20">
+              <img
+                src={lightboxState.objectUrl}
+                alt={lightboxState.meta.name}
+                className="max-w-full max-h-[72vh] object-contain rounded-lg"
+              />
             </div>
           </div>
         </div>

@@ -38,6 +38,7 @@ import type {
 import { useTabs } from "../hooks/useTabs";
 import { useWorkspaces } from "../hooks/useWorkspaces";
 import { useWorkspaceResearch } from "../hooks/useWorkspaceResearch";
+import { deleteAllWorkspaceFiles } from "../utils/workspaceFilesStorage";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { useTheme } from "../hooks/useTheme";
 import { useHistory } from "../hooks/useHistory";
@@ -348,10 +349,37 @@ function App() {
     showToast(`Updated "${data.name}" workspace`, data.icon);
   }
 
+  async function handleOpenWorkspacePdf(name: string, blob: Blob, askAi = false) {
+    try {
+      if (window.electronAPI?.saveDroppedPdf) {
+        const bytes = await blob.arrayBuffer();
+        const savedPath = await window.electronAPI.saveDroppedPdf(name, new Uint8Array(bytes));
+        openPdfInTab(savedPath, name);
+        if (askAi) {
+          setRequestedPdfPath(savedPath);
+          setAiOpen(true);
+        }
+        return;
+      }
+    } catch {
+      showToast("Could not open PDF from workspace", "error");
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function handleDeleteWorkspace(ws: Workspace) {
     const fallbackId = deleteWorkspace(ws.id);
     if (!fallbackId) return;
     deleteWorkspaceResearch(ws.id);
+    void deleteAllWorkspaceFiles(ws.id);
     reassignWorkspaceTabs(ws.id, fallbackId);
     if (ws.id === activeWorkspaceId) {
       const nextTabId = switchWorkspace(fallbackId);
@@ -1892,6 +1920,7 @@ function App() {
           onDeleteReport={deleteReport}
           onExportReport={exportReportMarkdown}
           onDeleteClip={deleteClip}
+          onOpenWorkspacePdf={handleOpenWorkspacePdf}
         />
       </Suspense>
     );

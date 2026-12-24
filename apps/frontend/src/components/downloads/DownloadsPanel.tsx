@@ -320,7 +320,10 @@ export function DownloadsPanel({
                           </div>
                         )}
                       </div>
-                      <div className="flex items-center gap-gutter-xs shrink-0">
+                      <div
+                        className="flex items-center gap-gutter-xs shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <button
                           type="button"
                           title={d.isPaused ? "Resume" : "Pause"}
@@ -377,10 +380,14 @@ export function DownloadsPanel({
               <div id="completed-downloads-list" className="flex flex-col gap-gutter-sm">
                 {completedList.map((d) => {
                   const meta = stateMeta(d.state);
+                  const canOpen = d.state === "completed" && Boolean(d.savePath);
                   return (
                     <div
                       key={d.id}
-                      className="glass-tile rounded-lg p-gutter-md flex items-center gap-gutter-md border border-outline-subtle"
+                      onClick={canOpen ? () => onOpenFile(d.savePath!) : undefined}
+                      className={`glass-tile rounded-lg p-gutter-md flex items-center gap-gutter-md border border-outline-subtle ${
+                        canOpen ? "cursor-pointer hover:border-outline-focus/40 transition-colors" : ""
+                      }`}
                     >
                       <span
                         className="material-symbols-outlined text-[24px] text-on-surface-variant shrink-0"
@@ -419,7 +426,10 @@ export function DownloadsPanel({
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-gutter-xs shrink-0">
+                      <div
+                        className="flex items-center gap-gutter-xs shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         {d.state === "completed" && d.savePath && (
                           <>
                             <button

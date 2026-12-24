@@ -281,7 +281,30 @@ export function DownloadsPopover({
               return (
                 <div
                   key={item.id}
-                  className="group rounded-lg px-2.5 py-2 flex items-center gap-2.5 hover:bg-surface-container-high/60 transition-colors"
+                  onClick={
+                    canOpen && item.savePath
+                      ? () => {
+                          onOpenFile(item.savePath!);
+                          onClose();
+                        }
+                      : undefined
+                  }
+                  role={canOpen ? "button" : undefined}
+                  tabIndex={canOpen ? 0 : undefined}
+                  onKeyDown={
+                    canOpen && item.savePath
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onOpenFile(item.savePath!);
+                            onClose();
+                          }
+                        }
+                      : undefined
+                  }
+                  className={`group rounded-lg px-2.5 py-2 flex items-center gap-2.5 hover:bg-surface-container-high/60 transition-colors ${
+                    canOpen ? "cursor-pointer" : ""
+                  }`}
                 >
                   <span
                     className={`material-symbols-outlined text-[18px] shrink-0 ${
@@ -311,10 +334,16 @@ export function DownloadsPopover({
                   </div>
 
                   {canOpen && item.savePath && (
-                    <div className="flex items-center gap-0.5 shrink-0">
+                    <div
+                      className="flex items-center gap-0.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <button
                         type="button"
-                        onClick={() => onOpenFile(item.savePath!)}
+                        onClick={() => {
+                          onOpenFile(item.savePath!);
+                          onClose();
+                        }}
                         title="Open file"
                         aria-label={`Open ${item.fileName}`}
                         className="w-6 h-6 rounded-md flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"

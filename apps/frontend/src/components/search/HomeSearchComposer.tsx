@@ -23,20 +23,16 @@ export function HomeSearchComposer({
   onQueryChange,
   inputRef,
   searchEngineId,
-  onSearchEngineChange,
   isDark,
   onSearch,
   onAskAI,
 }: HomeSearchComposerProps) {
   const [mode, setMode] = useState<ComposerMode>("search");
-  const [engineMenuOpen, setEngineMenuOpen] = useState(false);
 
   const frameRef = useRef<HTMLDivElement>(null);
-  const engineMenuRef = useRef<HTMLDivElement>(null);
 
   const hasQuery = query.trim().length > 0;
   const activeEngine = SEARCH_ENGINES[searchEngineId] ?? SEARCH_ENGINES.google;
-  const engineList = Object.values(SEARCH_ENGINES);
 
   useEffect(() => {
     try {
@@ -45,24 +41,6 @@ export function HomeSearchComposer({
       /* ignore */
     }
   }, [mode]);
-
-  useEffect(() => {
-    if (!engineMenuOpen) return;
-    function onPointerDown(e: MouseEvent) {
-      if (engineMenuRef.current && !engineMenuRef.current.contains(e.target as Node)) {
-        setEngineMenuOpen(false);
-      }
-    }
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setEngineMenuOpen(false);
-    }
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [engineMenuOpen]);
 
   function handleMouseMove(e: React.MouseEvent<HTMLDivElement>) {
     const el = frameRef.current;
@@ -186,61 +164,6 @@ export function HomeSearchComposer({
                   Ask AI
                 </button>
               </div>
-
-              {/* Inline search engine selector (only in Search mode) */}
-              {mode === "search" && onSearchEngineChange && (
-                <div ref={engineMenuRef} className="relative">
-                  <button
-                    type="button"
-                    aria-haspopup="listbox"
-                    aria-expanded={engineMenuOpen}
-                    aria-label={`Search engine: ${activeEngine.name}`}
-                    onClick={() => setEngineMenuOpen((open) => !open)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-surface-container/80 border border-outline-subtle/70 font-label text-label-sm text-on-surface-variant hover:text-on-surface hover:border-outline-focus/50 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                  >
-                    <span>{activeEngine.name}</span>
-                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                      expand_more
-                    </span>
-                  </button>
-                  {engineMenuOpen && (
-                    <div
-                      role="listbox"
-                      aria-label="Choose search engine"
-                      className="absolute left-0 top-full mt-1.5 min-w-[144px] py-1 rounded-lg bg-surface-container border border-outline-subtle shadow-lg z-30"
-                    >
-                      {engineList.map((engine) => {
-                        const selected = engine.id === activeEngine.id;
-                        return (
-                          <button
-                            key={engine.id}
-                            type="button"
-                            role="option"
-                            aria-selected={selected}
-                            onClick={() => {
-                              onSearchEngineChange(engine.id);
-                              setEngineMenuOpen(false);
-                              inputRef.current?.focus();
-                            }}
-                            className={`w-full px-3 py-1.5 text-left font-label text-label-sm flex items-center justify-between gap-2 transition-colors ${
-                              selected
-                                ? "bg-primary/15 text-primary"
-                                : "text-on-surface hover:bg-surface-container-high"
-                            }`}
-                          >
-                            <span>{engine.name}</span>
-                            {selected && (
-                              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                                check
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
 
             <div className="flex items-center gap-gutter-sm">

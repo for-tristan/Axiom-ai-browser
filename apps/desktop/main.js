@@ -788,7 +788,7 @@ function attachDownloadsToSession(sess) {
     }
 
     const beginDownload = (savePath) => {
-      item.setSavePath(savePath)
+      if (savePath) item.setSavePath(savePath)
       const now = Date.now()
       activeDownloads.set(id, {
         item,
@@ -810,26 +810,13 @@ function attachDownloadsToSession(sess) {
     }
 
     if (alwaysAskDownloads) {
-      const dialogOpts = {
+      // Use Electron's built-in Save As dialog (single prompt) instead of
+      // calling dialog.showSaveDialog() asynchronously alongside it.
+      item.setSaveDialogOptions({
         title: 'Save Download',
         defaultPath,
-      }
-      const dialogPromise = (targetWin && !targetWin.isDestroyed())
-        ? dialog.showSaveDialog(targetWin, dialogOpts)
-        : dialog.showSaveDialog(dialogOpts)
-      dialogPromise.then((result) => {
-        if (result.canceled || !result.filePath) {
-          item.cancel()
-          emit({
-            id, state: 'cancelled', fileName, receivedBytes: 0, totalBytes,
-          })
-          return
-        }
-        beginDownload(result.filePath)
-      }).catch((err) => {
-        console.error('Download save dialog error:', err)
-        item.cancel()
       })
+      beginDownload(undefined)
     } else {
       beginDownload(getUniqueSavePath(downloadsDir, fileName))
     }
@@ -839,6 +826,11 @@ function attachDownloadsToSession(sess) {
       const record = activeDownloads.get(id)
       const receivedBytes = item.getReceivedBytes()
       const currentTotal = item.getTotalBytes()
+      const resolvedPath = item.getSavePath() || undefined
+      const resolvedName = resolvedPath ? path.basename(resolvedPath) : fileName
+      if (record && resolvedName !== record.fileName) {
+        record.fileName = resolvedName
+      }
       if (state === 'progressing') {
         const now = Date.now()
         if (record && now - record.lastEmitTime < DOWNLOAD_THROTTLE_MS) return
@@ -862,7 +854,8 @@ function attachDownloadsToSession(sess) {
             : null
         }
         emit({
-          id, state: 'progressing', fileName,
+          id, state: 'progressing', fileName: resolvedName,
+          savePath: resolvedPath,
           receivedBytes,
           totalBytes: currentTotal,
           isPaused: item.isPaused(),
@@ -872,7 +865,8 @@ function attachDownloadsToSession(sess) {
         updateWindowProgressBar(targetWin)
       } else if (state === 'interrupted') {
         emit({
-          id, state: 'interrupted', fileName,
+          id, state: 'interrupted', fileName: resolvedName,
+          savePath: resolvedPath,
           receivedBytes,
           totalBytes: currentTotal,
           isPaused: item.isPaused(),
@@ -887,14 +881,15 @@ function attachDownloadsToSession(sess) {
     item.once('done', (_e, state) => {
       activeDownloads.delete(id)
       updateWindowProgressBar(targetWin)
+      const resolvedPath = item.getSavePath() || undefined
+      const resolvedName = resolvedPath ? path.basename(resolvedPath) : fileName
       if (state === 'completed') {
-        const savedPath = item.getSavePath()
-        if (savedPath && /\.pdf$/i.test(savedPath)) {
-          allowPdfPath(savedPath, { persist: !isIncognito })
+        if (resolvedPath && /\.pdf$/i.test(resolvedPath)) {
+          allowPdfPath(resolvedPath, { persist: !isIncognito })
         }
         emit({
-          id, state: 'completed', fileName,
-          savePath: savedPath,
+          id, state: 'completed', fileName: resolvedName,
+          savePath: resolvedPath,
           receivedBytes: item.getReceivedBytes(),
           totalBytes: item.getTotalBytes(),
           url: item.getURL(),
@@ -905,7 +900,7 @@ function attachDownloadsToSession(sess) {
       } else {
         emit({
           id, state: state === 'cancelled' ? 'cancelled' : 'interrupted',
-          fileName, receivedBytes: item.getReceivedBytes(),
+          fileName: resolvedName, receivedBytes: item.getReceivedBytes(),
           totalBytes: item.getTotalBytes(),
           speedBytesPerSec: 0,
           etaSeconds: null,
@@ -920,8 +915,26 @@ function setupDownloads() {
 }
 
 // Open a downloaded file in the OS default app.
-ipcMain.handle('downloads:open', (_e, filePath) => {
-  if (typeof filePath === 'string' && filePath) shell.openPath(filePath)
+ipcMain.handle('downloads:open', async (_e, filePath) => {
+  if (typeof filePath !== 'string' || !filePath) {
+    return { ok: false, error: 'No file path provided.' }
+  }
+  const fs = require('fs')
+  const resolved = path.resolve(filePath)
+  if (!fs.existsSync(resolved)) {
+    return { ok: false, error: 'File no longer exists on disk.' }
+  }
+  try {
+    const err = await shell.openPath(resolved)
+    if (err) {
+      shell.showItemInFolder(resolved)
+      return { ok: false, error: err }
+    }
+    return { ok: true }
+  } catch (e) {
+    shell.showItemInFolder(resolved)
+    return { ok: false, error: String(e?.message || e) }
+  }
 })
 
 // Reveal a downloaded file in the OS file manager (Finder/Explorer).
