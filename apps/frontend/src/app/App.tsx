@@ -1295,6 +1295,73 @@ function App() {
   }
 
   function renderWorkspaceHub() {
+    const embeddedSidebar = !verticalTabs ? (
+      <VerticalTabBar
+        tabs={workspaceTabs}
+        activeTabId={activeTabId}
+        collapsed={false}
+        onToggleCollapse={handleToggleVerticalCollapse}
+        onSwitchToTopTabs={handleToggleVerticalTabs}
+        splitTabIds={splitTabIds}
+        workspaces={workspaces}
+        activeWorkspace={activeWorkspace}
+        tabCountByWorkspace={tabCountByWorkspace}
+        folders={tabFolders}
+        onCreateFolder={(name) => createTabFolder(activeWorkspaceId, name)}
+        onRenameFolder={renameTabFolder}
+        onDeleteFolder={handleDeleteFolder}
+        onToggleFolder={toggleTabFolderCollapsed}
+        onMoveTabToFolder={moveTabToFolder}
+        onTogglePinTab={togglePinTab}
+        onToggleMuteTab={handleToggleMuteTab}
+        onSleepTab={handleSleepTab}
+        onDuplicateTab={duplicateTab}
+        onCloseOthers={closeOthers}
+        onSplitTab={handleSplitWithTab}
+        onSelectWorkspace={handleSwitchWorkspace}
+        onCreateWorkspace={() => setWorkspaceModal({ open: true, mode: "create" })}
+        onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
+        onDeleteWorkspace={handleDeleteWorkspace}
+        onDropTabToWorkspace={(tabId, wsId) => {
+          moveTabToWorkspace(tabId, wsId);
+        }}
+        onSelectTab={(id) => {
+          selectTab(id);
+          setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
+        }}
+        onCloseTab={(e, id) => { e.stopPropagation(); closeTab(id); }}
+        onAddTab={() => addTab()}
+        draggedTabId={draggedTabId}
+        dragOverTabId={dragOverTabId}
+        onTabDragStart={(e, id) => {
+          setDraggedTabId(id);
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("application/x-axiom-tab-id", String(id));
+          e.dataTransfer.setData("text/plain", String(id));
+        }}
+        onTabDrop={(e, targetId) => {
+          e.preventDefault();
+          const raw = e.dataTransfer.getData("application/x-axiom-tab-id") || e.dataTransfer.getData("text/plain");
+          const sourceId = Number(raw);
+          if (sourceId && sourceId !== targetId) {
+            setTabs((prev) => {
+              const sourceIndex = prev.findIndex((t) => t.id === sourceId);
+              const targetIndex = prev.findIndex((t) => t.id === targetId);
+              if (sourceIndex < 0 || targetIndex < 0) return prev;
+              const newTabs = [...prev];
+              const [moved] = newTabs.splice(sourceIndex, 1);
+              newTabs.splice(targetIndex, 0, moved);
+              return newTabs;
+            });
+          }
+          setDraggedTabId(null);
+          setDragOverTabId(null);
+        }}
+        setDragOverTabId={setDragOverTabId}
+        setDraggedTabId={setDraggedTabId}
+      />
+    ) : undefined;
+
     return (
       <Suspense fallback={<LazyFallback />}>
         <LazyWorkspaceOverview
@@ -1304,6 +1371,7 @@ function App() {
           tabCountByWorkspace={tabCountByWorkspace}
           onSelectWorkspace={handleSwitchWorkspace}
           onCreateWorkspace={() => setWorkspaceModal({ open: true, mode: "create" })}
+          embeddedSidebar={embeddedSidebar}
           workspaceTabs={workspaceTabs}
           folders={tabFolders}
           query={query}

@@ -3,7 +3,6 @@ import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { DragEvent as ReactDragEvent } from 'react';
 import type { Tab, TabFolder, Workspace } from '../../types/browser';
 import { SiteFavicon } from '../common/SiteFavicon';
-import { WorkspaceSwitcher } from '../workspaces/WorkspaceSwitcher';
 
 interface TabBarProps {
   tabs: Tab[];
@@ -77,11 +76,6 @@ export const TabBar: React.FC<TabBarProps> = ({
   onMoveTabToFolder,
   workspaces,
   activeWorkspace,
-  tabCountByWorkspace,
-  onSelectWorkspace,
-  onCreateWorkspace,
-  onEditWorkspace,
-  onDeleteWorkspace,
   splitTabIds,
   onSplitTab,
   verticalTabs = false,
@@ -301,18 +295,6 @@ export const TabBar: React.FC<TabBarProps> = ({
         }}
       />
       <div className="flex items-center gap-gutter-xs min-w-0 flex-1" role="tablist" aria-label="Open browser tabs">
-        <WorkspaceSwitcher
-          workspaces={workspaces}
-          activeWorkspace={activeWorkspace}
-          tabCountByWorkspace={tabCountByWorkspace}
-          inlineStrip
-          onSelectWorkspace={onSelectWorkspace}
-          onCreateWorkspace={onCreateWorkspace}
-          onEditWorkspace={onEditWorkspace}
-          onDeleteWorkspace={onDeleteWorkspace}
-          onDropTabToWorkspace={onMoveTabToWorkspace}
-        />
-        <span className="w-px h-4 bg-outline-subtle/70 mx-1 shrink-0" aria-hidden="true" />
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           return (

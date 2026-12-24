@@ -5,14 +5,13 @@ import { SEARCH_ENGINES, type SearchEngineId } from "../../hooks/useSearchEngine
 type ComposerMode = "search" | "ai";
 
 const COMPOSER_MODE_KEY = "axiom-home-composer-mode";
-const ENGINE_IDS = Object.keys(SEARCH_ENGINES) as SearchEngineId[];
 
 interface HomeSearchComposerProps {
   query: string;
   onQueryChange: (value: string) => void;
   inputRef: RefObject<HTMLInputElement | null>;
   searchEngineId: SearchEngineId;
-  onSearchEngineChange: (id: SearchEngineId) => void;
+  onSearchEngineChange?: (id: SearchEngineId) => void;
   isDark: boolean;
   onSearch: (query: string) => void;
   onAskAI: (prompt: string) => void;
@@ -23,7 +22,6 @@ export function HomeSearchComposer({
   onQueryChange,
   inputRef,
   searchEngineId,
-  onSearchEngineChange,
   isDark,
   onSearch,
   onAskAI,
@@ -35,10 +33,8 @@ export function HomeSearchComposer({
       return "search";
     }
   });
-  const [engineMenuOpen, setEngineMenuOpen] = useState(false);
 
   const frameRef = useRef<HTMLDivElement>(null);
-  const engineMenuRef = useRef<HTMLDivElement>(null);
 
   const hasQuery = query.trim().length > 0;
   const activeEngine = SEARCH_ENGINES[searchEngineId] ?? SEARCH_ENGINES.google;
@@ -50,17 +46,6 @@ export function HomeSearchComposer({
       /* ignore */
     }
   }, [mode]);
-
-  useEffect(() => {
-    if (!engineMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (engineMenuRef.current && !engineMenuRef.current.contains(e.target as Node)) {
-        setEngineMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
-  }, [engineMenuOpen]);
 
   function handleMouseMove(e: React.MouseEvent<HTMLDivElement>) {
     const el = frameRef.current;
@@ -170,7 +155,6 @@ export function HomeSearchComposer({
                   aria-selected={mode === "ai"}
                   onClick={() => {
                     setMode("ai");
-                    setEngineMenuOpen(false);
                     inputRef.current?.focus();
                   }}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-label text-label-sm transition-colors duration-150 ${
@@ -183,56 +167,6 @@ export function HomeSearchComposer({
                   Ask AI
                 </button>
               </div>
-
-              {/* Search engine selector */}
-              {mode === "search" && (
-                <div ref={engineMenuRef} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setEngineMenuOpen((v) => !v)}
-                    aria-haspopup="listbox"
-                    aria-expanded={engineMenuOpen}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container/60 hover:bg-surface-container-high border border-outline-subtle/60 font-label text-label-sm text-on-surface-variant hover:text-on-surface transition-colors"
-                  >
-                    <span>{activeEngine.name}</span>
-                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">expand_more</span>
-                  </button>
-
-                  {engineMenuOpen && (
-                    <div
-                      role="listbox"
-                      aria-label="Search engine"
-                      className="aether-menu-panel absolute left-0 top-full mt-1.5 z-30 !w-40 rounded-lg p-1 flex flex-col gap-0.5"
-                    >
-                      {ENGINE_IDS.map((id) => {
-                        const eng = SEARCH_ENGINES[id];
-                        const selected = id === searchEngineId;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            role="option"
-                            aria-selected={selected}
-                            onClick={() => {
-                              onSearchEngineChange(id);
-                              setEngineMenuOpen(false);
-                              inputRef.current?.focus();
-                            }}
-                            className={`aether-menu-item w-full px-2.5 py-1.5 rounded-md text-left font-label text-label-sm flex items-center justify-between ${
-                              selected ? "aether-menu-item-highlighted text-primary" : "text-on-surface-variant"
-                            }`}
-                          >
-                            <span>{eng.name}</span>
-                            {selected && (
-                              <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">check</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
 
             <div className="flex items-center gap-gutter-sm">

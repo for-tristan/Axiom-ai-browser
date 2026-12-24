@@ -1,7 +1,5 @@
 import { useMemo, useState } from "react";
-import type { KeyboardEvent, RefObject } from "react";
-import { HomeSearchComposer } from "../search/HomeSearchComposer";
-import { ShortcutsGrid } from "../search/ShortcutsGrid";
+import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { SiteFavicon } from "../common/SiteFavicon";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
 import type { BookmarkEntry } from "../../hooks/useBookmarks";
@@ -39,6 +37,7 @@ export interface WorkspaceOverviewProps {
   tabCountByWorkspace?: Record<string, number>;
   onSelectWorkspace?: (id: string) => void;
   onCreateWorkspace?: () => void;
+  embeddedSidebar?: ReactNode;
 }
 
 const INTERNAL_PAGE_INFO: Record<
@@ -206,25 +205,18 @@ export function WorkspaceOverview({
   query,
   onQueryChange,
   homeSearchInputRef,
-  searchEngineId,
-  onSearchEngineChange,
   isDark,
-  onSearch,
   onAskAI,
-  onNavigate,
   onSelectTab,
   onCloseTab,
   onTogglePinTab,
   onEditWorkspace,
   onSummarizeWorkspace,
-  shortcuts,
-  onRemoveShortcut,
-  onOpenAddShortcut,
-  bookmarks,
   workspaces,
   tabCountByWorkspace,
   onSelectWorkspace,
   onCreateWorkspace,
+  embeddedSidebar,
 }: WorkspaceOverviewProps) {
   const [activeFilter, setActiveFilter] = useState<string>("all");
 
@@ -275,10 +267,33 @@ export function WorkspaceOverview({
   }, [activeFilter, pinnedTabCount, folderById]);
 
   const filteredTabs = useMemo(() => {
-    if (effectiveFilter === "all") return openContentTabs;
-    if (effectiveFilter === "pinned") return openContentTabs.filter((t) => Boolean(t.pinned));
-    return openContentTabs.filter((t) => t.folderId === effectiveFilter);
-  }, [effectiveFilter, openContentTabs]);
+    const byFolder =
+      effectiveFilter === "all"
+        ? openContentTabs
+        : effectiveFilter === "pinned"
+          ? openContentTabs.filter((t) => Boolean(t.pinned))
+          : openContentTabs.filter((t) => t.folderId === effectiveFilter);
+    const q = query.trim().toLowerCase();
+    if (!q) return byFolder;
+    return byFolder.filter(
+      (t) =>
+        (t.title || "").toLowerCase().includes(q) ||
+        (t.url || t.initialUrl || "").toLowerCase().includes(q),
+    );
+  }, [effectiveFilter, openContentTabs, query]);
+
+  function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    if (filteredTabs.length > 0) {
+      onSelectTab(filteredTabs[0].id);
+      onQueryChange("");
+      return;
+    }
+    onAskAI(trimmed);
+    onQueryChange("");
+  }
 
   function handleCardKeyDown(e: KeyboardEvent<HTMLDivElement>, tabId: number) {
     if (e.target !== e.currentTarget) return;
@@ -289,7 +304,9 @@ export function WorkspaceOverview({
   }
 
   return (
-    <main className="flex-1 min-w-0 flex flex-col min-h-0 bg-surface overflow-hidden">
+    <div className="flex-1 flex min-h-0 w-full bg-surface overflow-hidden">
+      {embeddedSidebar}
+      <main className="flex-1 min-w-0 flex flex-col min-h-0 bg-surface overflow-hidden">
       {/* Top Workspace Header Bar */}
       <header className="w-full px-6 py-3 border-b border-outline-subtle/60 flex items-center justify-between gap-4 shrink-0 bg-surface">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -358,8 +375,8 @@ export function WorkspaceOverview({
         </div>
       </header>
 
-      {/* Top Workspace Switcher Strip */}
-      {workspaces && workspaces.length > 0 && (
+      {/* Top Workspace Switcher Strip (shown only when no embedded sidebar is rendered) */}
+      {!embeddedSidebar && workspaces && workspaces.length > 0 && (
         <nav
           aria-label="Workspace switcher"
           className="w-full px-6 py-2 border-b border-outline-subtle/50 bg-surface-container-low/40 flex items-center gap-2 overflow-x-auto shrink-0"
@@ -442,19 +459,53 @@ export function WorkspaceOverview({
         />
 
         <div className="relative z-10 w-full max-w-4xl flex flex-col gap-8 my-auto">
-          {/* Centered Search / Ask AI Bar */}
-          <div className="w-full max-w-2xl mx-auto">
-            <HomeSearchComposer
-              query={query}
-              onQueryChange={onQueryChange}
-              inputRef={homeSearchInputRef}
-              searchEngineId={searchEngineId}
-              onSearchEngineChange={onSearchEngineChange}
-              isDark={isDark}
-              onSearch={onSearch}
-              onAskAI={onAskAI}
+          {/* Centered Single-Row Search / Ask AI Bar (Nano Banana 1:1) */}
+          <form
+            role="search"
+            onSubmit={handleSearchSubmit}
+            className="w-full max-w-xl mx-auto flex items-center gap-2.5 h-11 px-4 rounded-xl bg-surface-container-low/90 hover:bg-surface-container border border-outline-subtle/80 focus-within:border-outline-focus focus-within:ring-2 focus-within:ring-outline-focus/20 transition-all shadow-[0_8px_28px_-12px_rgba(0,0,0,0.45)]"
+          >
+            <span className="material-symbols-outlined text-[18px] text-on-surface-variant shrink-0" aria-hidden="true">
+              search
+            </span>
+            <input
+              ref={homeSearchInputRef}
+              type="text"
+              value={query}
+              onChange={(e) => onQueryChange(e.target.value)}
+              placeholder="Search tabs or ask Axiom AI..."
+              aria-label="Search tabs or ask Axiom AI"
+              className="flex-1 min-w-0 bg-transparent border-0 p-0 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:ring-0 focus:outline-none"
             />
-          </div>
+            {query.trim() && (
+              <button
+                type="button"
+                onClick={() => onQueryChange("")}
+                aria-label="Clear search"
+                className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors shrink-0"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const trimmed = query.trim();
+                onAskAI(
+                  trimmed ||
+                    `Summarize the key topics and main points across all open tabs in the ${activeWorkspace.name} workspace.`,
+                );
+                if (trimmed) onQueryChange("");
+              }}
+              title="Ask Axiom AI"
+              aria-label="Ask Axiom AI"
+              className="tactile-press w-7 h-7 rounded-lg inline-flex items-center justify-center text-primary hover:bg-primary/15 transition-colors shrink-0"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                auto_awesome
+              </span>
+            </button>
+          </form>
 
           {/* Open Tabs Visual Cards Grid */}
           {openContentTabs.length === 0 ? (
@@ -824,74 +875,9 @@ export function WorkspaceOverview({
               )}
             </section>
           )}
-
-          {/* Quick Access Shortcuts */}
-          <section aria-labelledby="quick-access-heading" className="flex flex-col gap-3">
-            <div className="flex items-center justify-between px-1">
-              <h2
-                id="quick-access-heading"
-                className="font-label text-label-md text-neutral-90"
-              >
-                Quick Access
-              </h2>
-            </div>
-            <ShortcutsGrid
-              shortcuts={shortcuts}
-              onNavigate={onNavigate}
-              onRemove={onRemoveShortcut}
-              onOpenAdd={onOpenAddShortcut}
-            />
-          </section>
-
-          {/* Continue Browsing */}
-          {bookmarks.length > 0 && (
-            <section aria-labelledby="continue-browsing-heading" className="flex flex-col gap-3">
-              <div className="flex items-center justify-between px-1">
-                <h2
-                  id="continue-browsing-heading"
-                  className="font-label text-label-md text-neutral-90"
-                >
-                  Continue Browsing
-                </h2>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-stretch">
-                {bookmarks.slice(0, 3).map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => onNavigate(b.url)}
-                    title={b.url}
-                    className="tactile-press group glass-tile h-full rounded-lg p-gutter-md flex items-center gap-gutter-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus text-left"
-                  >
-                    <span className="w-9 h-9 rounded-md bg-surface-container border border-outline-subtle flex items-center justify-center shrink-0 text-on-surface">
-                      <SiteFavicon
-                        url={b.url}
-                        favicon={b.favicon}
-                        className="w-4 h-4 rounded-sm object-contain"
-                        iconClassName="text-[16px]"
-                      />
-                    </span>
-                    <span className="min-w-0 flex-1 flex flex-col gap-gutter-xs">
-                      <span className="font-title text-[13.5px] leading-5 font-medium tracking-[-0.01em] text-on-surface truncate">
-                        {b.title}
-                      </span>
-                      <span className="font-body text-body-sm text-on-surface-variant truncate">
-                        {hostnameOf(b.url)}
-                      </span>
-                    </span>
-                    <span
-                      className="material-symbols-outlined text-[16px] text-on-surface-variant opacity-0 group-hover:opacity-100 transition-opacity duration-hover-shift shrink-0"
-                      aria-hidden="true"
-                    >
-                      arrow_outward
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
         </div>
       </div>
-    </main>
+      </main>
+    </div>
   );
 }
