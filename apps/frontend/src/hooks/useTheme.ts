@@ -1,12 +1,104 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  clearWallpaperDataUrl,
+  loadWallpaperDataUrl,
+  saveWallpaperDataUrl,
+} from "../utils/wallpaperStorage";
 
 const BG_KEY = "axiom-bg";
 const BG_DARK_KEY = "axiom-bg-dark";
+
+function scanWallpaperBrightnessHelper(dataUrl: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = 32;
+        canvas.height = 32;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(false);
+        ctx.drawImage(img, 0, 0, 32, 32);
+        const { data } = ctx.getImageData(0, 0, 32, 32);
+        let luminance = 0;
+        let pixels = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] < 8) continue;
+          luminance += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+          pixels += 1;
+        }
+        resolve(pixels > 0 && luminance / pixels < 128);
+      } catch {
+        resolve(false);
+      }
+    };
+    img.onerror = () => resolve(false);
+    img.src = dataUrl;
+  });
+}
 // "light" | "dark" | "system". When "system", we follow the OS preference
 // and re-evaluate whenever it changes.
 const THEME_MODE_KEY = "axiom-theme-mode";
+const BRAND_ACCENT_KEY = "axiom-brand-accent";
 
 export type ThemeMode = "light" | "dark" | "system";
+export type BrandAccentId = "violet" | "cobalt" | "jade" | "ember";
+
+export interface BrandAccentPreset {
+  id: BrandAccentId;
+  label: string;
+  shortLabel: string;
+  light: string;
+  dark: string;
+  softLight: string;
+  softDark: string;
+  swatch: string;
+}
+
+export const BRAND_ACCENTS: Record<BrandAccentId, BrandAccentPreset> = {
+  violet: {
+    id: "violet",
+    label: "Axiom Violet",
+    shortLabel: "Violet",
+    light: "109 92 246",
+    dark: "139 124 255",
+    softLight: "237 233 254",
+    softDark: "45 40 78",
+    swatch: "#8B7CFF",
+  },
+  cobalt: {
+    id: "cobalt",
+    label: "Precision Cobalt",
+    shortLabel: "Cobalt",
+    light: "37 99 235",
+    dark: "96 165 250",
+    softLight: "219 234 254",
+    softDark: "23 37 64",
+    swatch: "#3B82F6",
+  },
+  jade: {
+    id: "jade",
+    label: "Mineral Jade",
+    shortLabel: "Jade",
+    light: "15 118 110",
+    dark: "45 212 191",
+    softLight: "204 251 241",
+    softDark: "17 48 45",
+    swatch: "#14B8A6",
+  },
+  ember: {
+    id: "ember",
+    label: "Solar Ember",
+    shortLabel: "Ember",
+    light: "217 119 6",
+    dark: "245 158 11",
+    softLight: "254 243 199",
+    softDark: "56 38 14",
+    swatch: "#F59E0B",
+  },
+};
+
+const VALID_BRAND_ACCENTS = new Set<BrandAccentId>(["violet", "cobalt", "jade", "ember"]);
 
 /**
  * Plain light/dark theme. Color schemes (the old gradient swatches: Ocean,
@@ -19,11 +111,15 @@ export type ThemeMode = "light" | "dark" | "system";
  * separate concern.
  */
 export function useTheme() {
-  const [bgImage, setBgImage] = useState<string>(() => localStorage.getItem(BG_KEY) ?? "");
+  const [bgImage, setBgImage] = useState<string>("");
   const [bgIsDark, setBgIsDark] = useState(() => localStorage.getItem(BG_DARK_KEY) === "1");
   const [themeMode, setThemeMode] = useState<ThemeMode>(
     () => (localStorage.getItem(THEME_MODE_KEY) as ThemeMode) || "system",
   );
+  const [brandAccentId, setBrandAccentIdState] = useState<BrandAccentId>(() => {
+    const saved = localStorage.getItem(BRAND_ACCENT_KEY) as BrandAccentId | null;
+    return saved && VALID_BRAND_ACCENTS.has(saved) ? saved : "violet";
+  });
   // Whether the OS is in dark mode right now (for "system" mode).
   const [systemDark, setSystemDark] = useState(
     () => typeof window !== "undefined" && window.matchMedia
@@ -38,6 +134,54 @@ export function useTheme() {
   // Light = grayish white, dark = grayish black (not pure black/white, so
   // the tab strip still reads as a surface against the page).
   const tabBarColor = isDark ? "#1f2024" : "#d3d6db";
+
+  // Hydrate custom wallpaper from IndexedDB, migrating any legacy localStorage
+  // base64 entry out to free quota.
+  useEffect(() => {
+    let cancelled = false;
+    const scanId = bgScanRef.current;
+
+    async function hydrateWallpaper() {
+      let legacy: string | null;
+      try {
+        legacy = localStorage.getItem(BG_KEY);
+      } catch {
+        legacy = null;
+      }
+
+      if (legacy) {
+        await saveWallpaperDataUrl(legacy);
+        try {
+          localStorage.removeItem(BG_KEY);
+        } catch {
+          // ignore
+        }
+        if (cancelled || scanId !== bgScanRef.current) return;
+        setBgImage(legacy);
+        const dark = await scanWallpaperBrightnessHelper(legacy);
+        if (cancelled || scanId !== bgScanRef.current) return;
+        setBgIsDark(dark);
+        try {
+          if (dark) localStorage.setItem(BG_DARK_KEY, "1");
+          else localStorage.removeItem(BG_DARK_KEY);
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      const stored = await loadWallpaperDataUrl();
+      if (cancelled || scanId !== bgScanRef.current) return;
+      if (stored) {
+        setBgImage(stored);
+      }
+    }
+
+    void hydrateWallpaper();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Listen for OS color-scheme changes while in "system" mode.
   useEffect(() => {
@@ -57,8 +201,17 @@ export function useTheme() {
     if (isDark) root.classList.add("theme-dark");
     else root.classList.remove("theme-dark");
     root.style.setProperty("--tab-bar-bg", tabBarColor);
+    const accent = BRAND_ACCENTS[brandAccentId] ?? BRAND_ACCENTS.violet;
+    root.style.setProperty("--c-primary", isDark ? accent.dark : accent.light);
+    root.style.setProperty("--c-accent-purple-soft", isDark ? accent.softDark : accent.softLight);
     // Surface/chrome tokens are derived from --tab-bar-bg in base.css.
-  }, [isDark, tabBarColor]);
+  }, [isDark, tabBarColor, brandAccentId]);
+
+  const setBrandAccentId = (id: BrandAccentId) => {
+    setBrandAccentIdState(id);
+    if (id === "violet") localStorage.removeItem(BRAND_ACCENT_KEY);
+    else localStorage.setItem(BRAND_ACCENT_KEY, id);
+  };
 
   // Persist the user's choice. "system" is the default and is stored so a
   // reload keeps following the OS.
@@ -73,43 +226,27 @@ export function useTheme() {
    * Downscaling to 32x32 keeps this cheap even for very large photos.
    */
   function scanWallpaperBrightness(dataUrl: string): Promise<boolean> {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const canvas = document.createElement("canvas");
-          canvas.width = 32;
-          canvas.height = 32;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) return resolve(false);
-          ctx.drawImage(img, 0, 0, 32, 32);
-          const { data } = ctx.getImageData(0, 0, 32, 32);
-          let luminance = 0;
-          let pixels = 0;
-          for (let i = 0; i < data.length; i += 4) {
-            if (data[i + 3] < 8) continue;
-            luminance += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-            pixels += 1;
-          }
-          resolve(pixels > 0 && luminance / pixels < 128);
-        } catch {
-          resolve(false);
-        }
-      };
-      img.onerror = () => resolve(false);
-      img.src = dataUrl;
-    });
+    return scanWallpaperBrightnessHelper(dataUrl);
   }
 
   const setCustomBg = (dataUrl: string) => {
     const scanId = ++bgScanRef.current;
     setBgImage(dataUrl);
-    localStorage.setItem(BG_KEY, dataUrl);
+    void saveWallpaperDataUrl(dataUrl);
+    try {
+      localStorage.removeItem(BG_KEY);
+    } catch {
+      // ignore
+    }
     scanWallpaperBrightness(dataUrl).then((dark) => {
       if (scanId !== bgScanRef.current) return;
       setBgIsDark(dark);
-      if (dark) localStorage.setItem(BG_DARK_KEY, "1");
-      else localStorage.removeItem(BG_DARK_KEY);
+      try {
+        if (dark) localStorage.setItem(BG_DARK_KEY, "1");
+        else localStorage.removeItem(BG_DARK_KEY);
+      } catch {
+        // ignore
+      }
     });
   };
 
@@ -117,8 +254,13 @@ export function useTheme() {
     bgScanRef.current += 1;
     setBgImage("");
     setBgIsDark(false);
-    localStorage.removeItem(BG_KEY);
-    localStorage.removeItem(BG_DARK_KEY);
+    void clearWallpaperDataUrl();
+    try {
+      localStorage.removeItem(BG_KEY);
+      localStorage.removeItem(BG_DARK_KEY);
+    } catch {
+      // ignore
+    }
   };
 
   return {
@@ -126,6 +268,8 @@ export function useTheme() {
     themeMode,
     setThemeMode: changeThemeMode,
     isDark,
+    brandAccentId,
+    setBrandAccentId,
     // Tab bar color depends only on light/dark — no site-adaptive override.
     tabBarColor,
     // Custom wallpaper (separate from the color-scheme removal).

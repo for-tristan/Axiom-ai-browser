@@ -40,6 +40,13 @@
 
 .browser-webview.active { display: flex; }
 
+.webview-error-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+}
+
 .browser-error-page {
   position: absolute;
   inset: 0;

@@ -4,44 +4,68 @@
    dark-theme.css. */
 
 :root {
-  /* Plain light mode — solid surface colors, no gradients or color shifts.
-     --bg is the browser-window background; --tab-bar-bg is the tab strip /
-     nav bar / native window-controls color (set at runtime by useTheme). */
-  --bg: #edeff3;
-  --border: rgba(15, 23, 42, 0.08);
-  --text-main: #2d3748;
-  --text-muted: #718096;
-  --accent-purple: #7c5cfc;
-  --accent-light: #ece7fe;
+  /* Design system: dark Material-3 (#111216 surface, #8B7CFF primary).
+     The app is dark-themed; these tokens drive the legacy CSS components
+     (AIChat, PdfViewer, internal-page chrome, dead modals) that still use
+     var(). Mirrors the Tailwind theme in tailwind.config.js. */
+  --bg: #111216;
+  --border: rgba(255, 255, 255, 0.08);
+  --text-main: #F5F5F7;
+  --text-muted: #92939F;
+  --accent-purple: rgb(var(--c-primary));
+  --accent-light: rgb(var(--c-accent-purple-soft));
+  --accent-glow: rgb(var(--c-primary) / 0.28);
   --radius: 16px;
-  --tab-bar-bg: #d3d6db;
-  /* Surface tokens — derived from --tab-bar-bg so the address bar, active
-     tab and search bar get a subtle tint of the strip color. These are
-     plain neutrals now (no per-theme color). */
-  --surface: color-mix(in srgb, var(--tab-bar-bg) 35%, rgba(255, 255, 255, 0.6));
-  --surface-hover: color-mix(in srgb, var(--tab-bar-bg) 25%, rgba(255, 255, 255, 0.8));
-  --surface-active: color-mix(in srgb, var(--tab-bar-bg) 15%, rgba(255, 255, 255, 0.96));
-  --surface-color: color-mix(in srgb, var(--tab-bar-bg) 40%, rgba(255, 255, 255, 0.45));
+  --tab-bar-bg: #191A20;
+  --surface: #191A20;
+  --surface-hover: #22232B;
+  --surface-active: #2B2C36;
+  --surface-color: #22232B;
 
-  /* Top-chrome palette. The strip keeps the neutral tab-bar color while the
-     toolbar and the active tab share one light tint so they weld together. */
-  --chrome-bg: color-mix(in srgb, var(--tab-bar-bg) 16%, #ffffff);
-  --chrome-strip: var(--tab-bar-bg);
-  --chrome-surface: color-mix(in srgb, var(--tab-bar-bg) 34%, #ffffff);
-  --chrome-hover: color-mix(in srgb, var(--tab-bar-bg) 52%, #ffffff);
-  --chrome-border: rgba(45, 55, 72, 0.12);
+  --chrome-bg: #191A20;
+  --chrome-strip: #191A20;
+  --chrome-surface: #22232B;
+  --chrome-hover: #2B2C36;
+  --chrome-border: rgba(255, 255, 255, 0.08);
   --chrome-fg: var(--text-main);
   --chrome-muted: var(--text-muted);
 
-  /* Assistant panel defaults — follow the light/dark mode (no site color). */
-  --ai-bg: rgba(255, 255, 255, 0.9);
-  --ai-surface: #ffffff;
-  --ai-subtle: rgba(15, 23, 42, 0.03);
-  --ai-hover: rgba(15, 23, 42, 0.06);
-  --ai-border: rgba(15, 23, 42, 0.1);
+  /* Assistant panel defaults — dark surfaces + purple accent. */
+  --ai-bg: rgba(17, 18, 22, 0.92);
+  --ai-surface: #191A20;
+  --ai-subtle: rgba(255, 255, 255, 0.04);
+  --ai-hover: rgba(255, 255, 255, 0.06);
+  --ai-border: rgba(255, 255, 255, 0.08);
   --ai-fg: var(--text-main);
   --ai-muted: var(--text-muted);
-  --ai-shadow: 0 10px 35px rgba(0, 0, 0, 0.06);
+  --ai-shadow: 0 10px 35px rgba(0, 0, 0, 0.5);
+}
+
+/* ── Light mode token overrides ──────────────────────────────────────────
+   Ensures legacy CSS components (AIChat, PdfViewer, internal chrome) keep
+   crisp dark text on light surfaces when .theme-dark is not on <html>. */
+html:not(.theme-dark) {
+  --bg: rgb(var(--c-surface));
+  --border: rgba(15, 23, 42, 0.10);
+  --text-main: rgb(var(--c-on-surface));
+  --text-muted: rgb(var(--c-on-surface-variant));
+  --surface: rgb(var(--c-surface-container));
+  --surface-hover: rgb(var(--c-surface-container-high));
+  --surface-active: rgb(var(--c-surface-container-high));
+  --surface-color: rgb(var(--c-surface-container));
+  --chrome-bg: rgb(var(--c-surface-container-low));
+  --chrome-strip: rgb(var(--c-surface-container-low));
+  --chrome-surface: rgb(var(--c-surface-container));
+  --chrome-hover: rgb(var(--c-surface-container-high));
+  --chrome-border: rgba(15, 23, 42, 0.10);
+  --ai-bg: rgba(248, 249, 252, 0.96);
+  --ai-surface: #ffffff;
+  --ai-subtle: rgba(15, 23, 42, 0.045);
+  --ai-hover: rgba(15, 23, 42, 0.075);
+  --ai-border: rgba(15, 23, 42, 0.11);
+  --ai-fg: rgb(var(--c-on-surface));
+  --ai-muted: rgb(var(--c-on-surface-variant));
+  --ai-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
 }
 
 /* ── Dark mode ──────────────────────────────────────────────────────────
@@ -66,13 +90,10 @@ html.theme-dark {
   --chrome-border: rgba(255, 255, 255, 0.08);
   --chrome-fg: var(--text-main);
   --chrome-muted: var(--text-muted);
-  /* Accent is white in dark mode (was purple). Filled accent buttons get a
-     separate light-surface treatment via .theme-dark overrides so their text
-     stays legible (see the filled-button overrides at the bottom of this
-     file). */
-  --accent-purple: #ffffff;
-  --accent-light: rgba(255, 255, 255, 0.12);
-  --accent-glow: rgba(255, 255, 255, 0.45);
+  /* Brand accent tracks semantic --c-* tokens so presets work in both themes. */
+  --accent-purple: rgb(var(--c-primary));
+  --accent-light: rgb(var(--c-accent-purple-soft));
+  --accent-glow: rgb(var(--c-primary) / 0.35);
   --ai-bg: rgba(20, 22, 25, 0.9);
   --ai-surface: #1e2024;
   --ai-subtle: rgba(255, 255, 255, 0.05);
@@ -93,10 +114,8 @@ html, body, #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--text-main);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .browser-window {
@@ -152,13 +171,8 @@ html, body, #root {
 }
 
 /* ── Dark mode: filled accent buttons ──────────────────────────────────
-   In dark mode --accent-purple becomes white (sparkles/focus/glow stay
-   white). But the filled purple buttons (submit, send, active toggle, add-
-   tab badge, retry, modal-save) carry white text, so a white background
-   would make them white-on-white. Here they flip to a light surface with
-   dark text so they read as a clear "negative" button in dark mode. The
-   non-filled accent usages (sparkles, focus rings, glows, icons) keep using
-   var(--accent-purple) directly and become white as intended. */
+   Use semantic --c-primary / --c-on-primary tokens so brandAccentId presets
+   (Violet, Cobalt, Jade, Ember) stay consistent across both themes. */
 html.theme-dark .icon-button.submit-btn,
 html.theme-dark .modal-save,
 html.theme-dark .address-ai-btn.active,
@@ -168,9 +182,9 @@ html.theme-dark .ai-notes-gen-save,
 html.theme-dark .ai-sidebar-inner .ai-bottom-web-search-btn.active,
 html.theme-dark .ai-suggestion-chip:not(.ghost),
 html.theme-dark .ai-pdf-chip-solid {
-  background: #e8eaee;
-  color: #1a1a1a;
-  border-color: #e8eaee;
+  background: rgb(var(--c-primary));
+  color: rgb(var(--c-on-primary));
+  border-color: rgb(var(--c-primary));
 }
 
 html.theme-dark .icon-button.submit-btn:hover,
@@ -179,8 +193,8 @@ html.theme-dark .error-retry-btn:hover,
 html.theme-dark .ai-send-btn.can-send:hover,
 html.theme-dark .ai-notes-gen-save:hover:not(:disabled),
 html.theme-dark .ai-pdf-chip-solid:hover {
-  background: #ffffff;
-  color: #1a1a1a;
+  background: color-mix(in srgb, rgb(var(--c-primary)) 88%, #ffffff);
+  color: rgb(var(--c-on-primary));
 }
 
 /* The user's own chat bubble: keep it visually distinct from the assistant
@@ -191,11 +205,11 @@ html.theme-dark .ai-message-row.user .ai-message-bubble {
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-/* The new-tab "+" badge and other small accent fills: light pill, dark text. */
+/* The new-tab "+" badge and other small accent fills. */
 html.theme-dark .add-tab-badge,
 html.theme-dark .tab-count-badge {
-  background: #e8eaee;
-  color: #1a1a1a;
+  background: rgb(var(--c-primary));
+  color: rgb(var(--c-on-primary));
 }
 
 /* ── .internal-page-route ──────────────────────────────────────────────

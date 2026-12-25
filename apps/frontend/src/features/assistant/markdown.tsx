@@ -62,7 +62,10 @@ export function padMarkdownTables(text: string): string {
 }
 
 /** Render markdown text as React elements (full GFM). */
-export function renderMarkdown(text: string): React.ReactNode {
+export function renderMarkdown(
+  text: string,
+  onOpenUrl?: (url: string, background?: boolean) => void,
+): React.ReactNode {
   return (
     <ReactMarkdown
       // remark-gfm enables tables, strikethrough, task lists, autolinks.
@@ -70,9 +73,24 @@ export function renderMarkdown(text: string): React.ReactNode {
       components={{
         // Force external links into a new tab without leaking the tab
         // context back to the new page (the standard safe-link pattern).
+        // When `onOpenUrl` is provided, intercept http(s) clicks so links open
+        // inside Axiom tabs instead of escaping to shell.openExternal.
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        a: ({ node: _node, ...props }: AnchorProps & { node?: unknown }) => (
-          <a {...props} target="_blank" rel="noopener noreferrer" />
+        a: ({ node: _node, href, onClick, ...props }: AnchorProps & { node?: unknown }) => (
+          <a
+            {...props}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              onClick?.(e);
+              if (e.defaultPrevented) return;
+              if (onOpenUrl && href && /^https?:\/\//i.test(href)) {
+                e.preventDefault();
+                onOpenUrl(href, e.ctrlKey || e.metaKey);
+              }
+            }}
+          />
         ),
         // Wide tables scroll inside their own box instead of squeezing the
         // bubble's width (which is what made the columns look ragged).

@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 
 export interface DownloadItem {
   /** Unique id assigned by the main process. */
-  id: number;
+  id: string | number;
   fileName: string;
   state: "progressing" | "completed" | "cancelled" | "interrupted";
   /** Absolute path where the file was saved (set once the save dialog closes). */
@@ -15,6 +15,12 @@ export interface DownloadItem {
   startedAt: number;
   /** Timestamp the download completed (ms since epoch). */
   completedAt?: number;
+  /** Whether an active download is currently paused. */
+  isPaused?: boolean;
+  /** Current transfer speed in bytes/sec (transient; active downloads only). */
+  speedBytesPerSec?: number;
+  /** Estimated remaining time in seconds (transient; active downloads only). */
+  etaSeconds?: number;
 }
 
 const STORAGE_KEY = "axiom-downloads";
@@ -52,7 +58,13 @@ export function useDownloads() {
     try {
       const toStore = downloads
         .filter((d) => d.state === "completed" || d.state === "cancelled" || d.state === "interrupted")
-        .slice(0, MAX_STORED);
+        .slice(0, MAX_STORED)
+        .map((item) => {
+          const rest = { ...item };
+          delete rest.speedBytesPerSec;
+          delete rest.etaSeconds;
+          return rest;
+        });
       localStorage.setItem(STORAGE_KEY, JSON.stringify(toStore));
     } catch { /* ignore quota errors */ }
   }, [downloads]);
@@ -77,6 +89,15 @@ export function useDownloads() {
                   url: update.url ?? d.url,
                   mimeType: update.mimeType ?? d.mimeType,
                   completedAt: update.state === "completed" ? Date.now() : d.completedAt,
+                  isPaused: update.state === "progressing" ? (update.isPaused ?? d.isPaused ?? false) : false,
+                  speedBytesPerSec:
+                    update.state === "progressing"
+                      ? ("speedBytesPerSec" in update ? (update.speedBytesPerSec ?? undefined) : d.speedBytesPerSec)
+                      : undefined,
+                  etaSeconds:
+                    update.state === "progressing"
+                      ? ("etaSeconds" in update ? (update.etaSeconds ?? undefined) : d.etaSeconds)
+                      : undefined,
                 }
               : d,
           );
@@ -94,6 +115,9 @@ export function useDownloads() {
             mimeType: update.mimeType,
             startedAt: Date.now(),
             completedAt: update.state === "completed" ? Date.now() : undefined,
+            isPaused: update.isPaused ?? false,
+            speedBytesPerSec: update.state === "progressing" ? (update.speedBytesPerSec ?? undefined) : undefined,
+            etaSeconds: update.state === "progressing" ? (update.etaSeconds ?? undefined) : undefined,
           },
           ...prev,
         ];
@@ -102,7 +126,7 @@ export function useDownloads() {
     return unsubscribe;
   }, []);
 
-  const removeDownload = useCallback((id: number) => {
+  const removeDownload = useCallback((id: string | number) => {
     setDownloads((prev) => prev.filter((d) => d.id !== id));
   }, []);
 
@@ -110,11 +134,11 @@ export function useDownloads() {
     setDownloads((prev) => prev.filter((d) => d.state === "progressing"));
   }, []);
 
-  const pauseDownload = useCallback((id: number) => {
+  const pauseDownload = useCallback((id: string | number) => {
     window.electronAPI?.pauseDownload?.(id);
   }, []);
 
-  const cancelDownload = useCallback((id: number) => {
+  const cancelDownload = useCallback((id: string | number) => {
     window.electronAPI?.cancelDownload?.(id);
   }, []);
 
