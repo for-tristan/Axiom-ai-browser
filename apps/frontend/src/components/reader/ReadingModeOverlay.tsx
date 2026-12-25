@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AxiomAiIcon } from "../common/AxiomAiIcon";
 
@@ -19,6 +19,8 @@ export interface ReadingModeOverlayProps {
   article: ReaderArticle | null;
   onClose: () => void;
   onSummarize: () => void;
+  onSaveClip?: (quote: string, title: string, url: string) => void;
+  onAskSelection?: (text: string) => void;
 }
 
 type ReaderTheme = "dark" | "light" | "sepia";
@@ -108,9 +110,63 @@ export function ReadingModeOverlay({
   article,
   onClose,
   onSummarize,
+  onSaveClip,
+  onAskSelection,
 }: ReadingModeOverlayProps) {
   const [theme, setTheme] = useState<ReaderTheme>(getInitialTheme);
   const [fontSize, setFontSize] = useState<number>(getInitialFontSize);
+  const articleRef = useRef<HTMLElement>(null);
+  const selectionBarRef = useRef<HTMLDivElement>(null);
+  const [readerSelection, setReaderSelection] = useState<{
+    text: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [copiedClip, setCopiedClip] = useState(false);
+
+  const captureReaderSelection = () => {
+    const sel = window.getSelection();
+    const rawText = sel?.toString().trim() ?? "";
+    if (!sel || sel.rangeCount === 0 || rawText.length < 3) {
+      setReaderSelection(null);
+      return;
+    }
+    const anchor = sel.anchorNode;
+    if (anchor && articleRef.current && !articleRef.current.contains(anchor)) {
+      setReaderSelection(null);
+      return;
+    }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      setReaderSelection(null);
+      return;
+    }
+    setReaderSelection({
+      text: rawText,
+      x: Math.max(120, Math.min(rect.left + rect.width / 2, window.innerWidth - 120)),
+      y: Math.max(56, rect.top - 10),
+    });
+  };
+
+  useEffect(() => {
+    if (!readerSelection) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (selectionBarRef.current?.contains(e.target as Node)) return;
+      setReaderSelection(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setReaderSelection(null);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [readerSelection]);
 
   useEffect(() => {
     try {
@@ -302,8 +358,16 @@ export function ReadingModeOverlay({
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto">
+      <div
+        className="flex-1 overflow-y-auto"
+        onScroll={() => {
+          if (readerSelection) setReaderSelection(null);
+        }}
+      >
         <article
+          ref={articleRef}
+          onMouseUp={() => window.setTimeout(captureReaderSelection, 10)}
+          onKeyUp={() => window.setTimeout(captureReaderSelection, 10)}
           className="max-w-2xl mx-auto px-6 py-10 leading-[1.8]"
           style={{ fontSize: `${fontSize}px` }}
         >
@@ -326,6 +390,71 @@ export function ReadingModeOverlay({
           <div className="space-y-5">{renderedBlocks}</div>
         </article>
       </div>
+
+      {readerSelection && (
+        <div
+          ref={selectionBarRef}
+          role="toolbar"
+          aria-label="Reader selection actions"
+          style={{
+            left: `${readerSelection.x}px`,
+            top: `${readerSelection.y}px`,
+            transform: "translate(-50%, -100%)",
+          }}
+          className="fixed z-50 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-surface-container/95 backdrop-blur-xl border border-outline-subtle shadow-[0_14px_34px_-8px_rgba(0,0,0,0.55)]"
+        >
+          {onSaveClip && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onSaveClip(readerSelection.text, article.title, article.url);
+                window.getSelection()?.removeAllRanges();
+                setReaderSelection(null);
+              }}
+              className="tactile-press flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-on-surface hover:bg-surface-container-high whitespace-nowrap transition-colors"
+            >
+              <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
+                bookmark_add
+              </span>
+              <span>Save Clip</span>
+            </button>
+          )}
+          {onAskSelection && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onAskSelection(readerSelection.text);
+                window.getSelection()?.removeAllRanges();
+                setReaderSelection(null);
+              }}
+              className="tactile-press flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-primary hover:bg-surface-container-high whitespace-nowrap transition-colors"
+            >
+              <AxiomAiIcon size={14} className="shrink-0" />
+              <span>Ask AI</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              void navigator.clipboard?.writeText(readerSelection.text).then(() => {
+                setCopiedClip(true);
+                window.setTimeout(() => setCopiedClip(false), 1200);
+              });
+              window.getSelection()?.removeAllRanges();
+              setReaderSelection(null);
+            }}
+            className="tactile-press flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-on-surface hover:bg-surface-container-high whitespace-nowrap transition-colors"
+          >
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              {copiedClip ? "check" : "content_copy"}
+            </span>
+            <span>Copy</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

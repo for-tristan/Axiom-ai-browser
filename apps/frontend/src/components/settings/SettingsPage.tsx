@@ -4,7 +4,6 @@ import type { SearchEngineId } from "../../hooks/useSearchEngine";
 import { BRAND_ACCENTS, type BrandAccentId, type ThemeMode } from "../../hooks/useTheme";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ClearSweepIcon, DownloadsCircleIcon, ShieldPrivacyIcon } from "../common/ToolbarIcons";
-import { AxiomAiIcon } from "../common/AxiomAiIcon";
 
 interface SettingsPageProps {
   isDark: boolean;
@@ -40,20 +39,16 @@ type SettingsSectionTab =
   | "general"
   | "appearance"
   | "search"
-  | "ai"
   | "privacy"
   | "downloads"
   | "shortcuts";
 
 const SETTINGS_SECTION_KEY = "axiom-settings-section";
-const AI_BACKEND_URL_KEY = "axiom-ai-backend-url";
-const DEFAULT_AI_BACKEND_URL = "http://localhost:8000";
 
 const VALID_SECTIONS: SettingsSectionTab[] = [
   "general",
   "appearance",
   "search",
-  "ai",
   "privacy",
   "downloads",
   "shortcuts",
@@ -69,7 +64,6 @@ const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
   { tab: "general", icon: "tune", label: "General" },
   { tab: "appearance", icon: "palette", label: "Appearance" },
   { tab: "search", icon: "search", label: "Search Engine" },
-  { tab: "ai", icon: "smart_toy", label: "AI Assistant" },
   { tab: "privacy", icon: "shield", label: "Privacy & Security" },
   { tab: "downloads", icon: "download", label: "Downloads" },
   { tab: "shortcuts", icon: "keyboard", label: "Shortcuts" },
@@ -148,7 +142,6 @@ export function SettingsPage({
   themeMode,
   onSetThemeMode,
   bgImage,
-  previewBackground,
   onBgChange,
   onResetBackground,
   downloadsCount,
@@ -212,85 +205,6 @@ export function SettingsPage({
   const [tabSleep, setTabSleep] = useState(() => localStorage.getItem("axiom-tab-sleep") !== "0");
   const [spellCheck, setSpellCheck] = useState(() => localStorage.getItem("axiom-spellcheck") !== "0");
 
-  // AI Assistant backend URL state.
-  const [aiBackendUrl, setAiBackendUrl] = useState(() => {
-    try {
-      return localStorage.getItem(AI_BACKEND_URL_KEY) ?? DEFAULT_AI_BACKEND_URL;
-    } catch {
-      return DEFAULT_AI_BACKEND_URL;
-    }
-  });
-  const [aiUrlError, setAiUrlError] = useState<string | null>(null);
-  const [aiConnStatus, setAiConnStatus] = useState<"idle" | "checking" | "connected" | "offline">("idle");
-
-  function normalizeBackendUrl(raw: string): string | null {
-    const trimmed = raw.trim().replace(/\/+$/, "");
-    if (!trimmed || !/^https?:\/\//i.test(trimmed)) return null;
-    return trimmed;
-  }
-
-  function saveAiBackendUrl(raw: string): string | null {
-    const normalized = normalizeBackendUrl(raw);
-    if (!normalized) {
-      setAiUrlError("Enter a valid URL starting with http:// or https://");
-      return null;
-    }
-    setAiUrlError(null);
-    setAiBackendUrl(normalized);
-    try {
-      localStorage.setItem(AI_BACKEND_URL_KEY, normalized);
-    } catch {
-      /* ignore quota errors */
-    }
-    window.dispatchEvent(new CustomEvent("axiom-ai-backend-url-changed"));
-    return normalized;
-  }
-
-  function handleResetAiBackendUrl() {
-    setAiBackendUrl(DEFAULT_AI_BACKEND_URL);
-    setAiUrlError(null);
-    setAiConnStatus("idle");
-    try {
-      localStorage.setItem(AI_BACKEND_URL_KEY, DEFAULT_AI_BACKEND_URL);
-    } catch {
-      /* ignore quota errors */
-    }
-    window.dispatchEvent(new CustomEvent("axiom-ai-backend-url-changed"));
-  }
-
-  async function handleTestAiConnection() {
-    const target = saveAiBackendUrl(aiBackendUrl);
-    if (!target) {
-      setAiConnStatus("idle");
-      return;
-    }
-    setAiConnStatus("checking");
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 3000);
-    try {
-      let ok = false;
-      try {
-        const res = await fetch(`${target}/health`, { method: "GET", signal: controller.signal });
-        if (res.ok) {
-          ok = true;
-        } else if (res.status === 404) {
-          const fallback = await fetch(`${target}/`, { method: "GET", signal: controller.signal });
-          ok = fallback.ok;
-        }
-      } catch {
-        if (!controller.signal.aborted) {
-          const fallback = await fetch(`${target}/`, { method: "GET", signal: controller.signal });
-          ok = fallback.ok;
-        }
-      }
-      setAiConnStatus(ok ? "connected" : "offline");
-    } catch {
-      setAiConnStatus("offline");
-    } finally {
-      window.clearTimeout(timer);
-    }
-  }
-
   function persistString(key: string, value: string) {
     try {
       localStorage.setItem(key, value);
@@ -342,10 +256,10 @@ export function SettingsPage({
   }
 
   return (
-    <div className="flex-1 flex min-h-0 w-full bg-surface">
+    <div className="flex-1 flex h-full min-h-0 w-full bg-surface overflow-hidden">
       <aside
         aria-label="Settings navigation"
-        className="settings-sidebar shrink-0 bg-surface-container-low border-r border-outline-subtle p-gutter-lg flex flex-col gap-gutter-lg"
+        className="settings-sidebar shrink-0 h-full overflow-y-auto bg-surface-container-low border-r border-outline-subtle p-gutter-lg flex flex-col gap-gutter-lg"
       >
         <div className="px-gutter-sm pt-gutter-xs">
           <h1 className="font-headline text-headline-md text-on-surface">Settings</h1>
@@ -375,11 +289,6 @@ export function SettingsPage({
                     size={17}
                     className={active ? "text-primary shrink-0" : "shrink-0"}
                   />
-                ) : item.tab === "ai" ? (
-                  <AxiomAiIcon
-                    size={17}
-                    className={active ? "text-primary shrink-0" : "shrink-0"}
-                  />
                 ) : (
                   <span
                     className={`material-symbols-outlined text-[18px] ${active ? "text-primary" : ""}`}
@@ -395,7 +304,7 @@ export function SettingsPage({
         </nav>
       </aside>
 
-      <main className="canvas-ambient flex-1 min-w-0 overflow-y-auto px-section-lg py-section-sm">
+      <main className="canvas-ambient flex-1 min-w-0 h-full overflow-y-auto px-section-lg py-section-sm">
         <div className="w-full max-w-3xl mx-auto flex flex-col gap-section-sm">
           {activeTab === "general" && (
             <>
@@ -418,7 +327,7 @@ export function SettingsPage({
                   Startup Behavior
                 </h3>
                 <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
-                  <div className="p-gutter-lg flex flex-col gap-gutter-md">
+                  <div className="settings-card-row p-gutter-lg flex flex-col gap-gutter-md">
                     <div className="flex flex-col gap-gutter-xs">
                       <span className="font-title text-title-md text-on-surface">On startup</span>
                       <span className="font-body text-body-sm text-on-surface-variant">
@@ -474,7 +383,7 @@ export function SettingsPage({
                           persistString("axiom-startup-url", e.target.value);
                         }}
                         placeholder="https://example.com"
-                        className="w-full px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none"
+                        className="w-full px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle hover:border-primary/40 font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors"
                       />
                     )}
                   </div>
@@ -504,12 +413,12 @@ export function SettingsPage({
                           setHomepageUrl(e.target.value);
                           persistString("axiom-homepage-url", e.target.value);
                         }}
-                        className="w-56 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle font-mono text-mono-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
+                        className="w-56 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle hover:border-primary/40 font-mono text-mono-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
                       />
                       <button
                         type="button"
                         onClick={() => onOpenHomepage?.(homepageUrl)}
-                        className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                        className="whitespace-nowrap shrink-0 px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
                       >
                         <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
                           open_in_new
@@ -545,7 +454,7 @@ export function SettingsPage({
                         setNewTabDest(val);
                         persistString("axiom-new-tab-dest", val);
                       }}
-                      className="w-60 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle font-body text-body-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
+                      className="w-60 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle hover:border-primary/40 font-body text-body-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
                     >
                       <option value="browser-home">Open Axiom Home</option>
                       <option value="workspace-hub">Open Workspace Hub</option>
@@ -746,13 +655,13 @@ export function SettingsPage({
                         <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
                           palette
                         </span>
-                        Brand Accent
+                        Accent Color
                       </span>
                       <span className="font-body text-body-sm text-on-surface-variant">
-                        Live-preview Axiom&apos;s primary accent color across the browser chrome.
+                        Choose the accent color applied across tabs, controls, and highlights.
                       </span>
                     </div>
-                    <div role="radiogroup" aria-label="Brand accent color" className="flex items-center gap-gutter-sm flex-wrap">
+                    <div role="radiogroup" aria-label="Accent color" className="flex items-center gap-gutter-sm flex-wrap">
                       {(Object.keys(BRAND_ACCENTS) as BrandAccentId[]).map((id) => {
                         const preset = BRAND_ACCENTS[id];
                         const active = brandAccentId === id;
@@ -809,7 +718,7 @@ export function SettingsPage({
                   Background Image
                 </h3>
                 <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
-                  <div className="p-gutter-lg flex flex-col gap-gutter-md">
+                  <div className="settings-card-row p-gutter-lg flex flex-col gap-gutter-md">
                     <div className="flex flex-col gap-gutter-xs">
                       <span className="font-title text-title-md text-on-surface">Preview</span>
                       <span className="font-body text-body-sm text-on-surface-variant">
@@ -817,13 +726,23 @@ export function SettingsPage({
                       </span>
                     </div>
                     <div
-                      className="h-32 rounded-md border border-outline-subtle bg-surface"
-                      style={{
-                        backgroundImage: previewBackground,
-                        backgroundSize: "cover",
-                        backgroundPosition: "center",
-                      }}
-                    />
+                      className="h-32 rounded-md border border-outline-subtle bg-surface flex items-center justify-center overflow-hidden"
+                      style={
+                        bgImage
+                          ? {
+                              backgroundImage: `url(${bgImage})`,
+                              backgroundSize: "cover",
+                              backgroundPosition: "center",
+                            }
+                          : { backgroundImage: "none" }
+                      }
+                    >
+                      {!bgImage && (
+                        <span className="font-label text-label-sm text-on-surface-variant/75">
+                          No wallpaper selected
+                        </span>
+                      )}
+                    </div>
                     <div className="flex flex-wrap items-center gap-gutter-sm">
                       <label className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus cursor-pointer">
                         <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
@@ -836,7 +755,7 @@ export function SettingsPage({
                         <button
                           type="button"
                           onClick={onResetBackground}
-                          className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                          className="whitespace-nowrap shrink-0 px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
                         >
                           <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
                             delete
@@ -880,113 +799,13 @@ export function SettingsPage({
                     <select
                       value={searchEngineId}
                       onChange={(e) => onSearchEngineChange(e.target.value as SearchEngineId)}
-                      className="w-60 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle font-body text-body-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
+                      className="w-60 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle hover:border-primary/40 font-body text-body-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
                     >
                       <option value="google">Google</option>
                       <option value="duckduckgo">DuckDuckGo</option>
                       <option value="bing">Bing</option>
                       <option value="ecosia">Ecosia</option>
                     </select>
-                  </div>
-                </div>
-              </section>
-            </>
-          )}
-
-          {activeTab === "ai" && (
-            <>
-              <header className="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-subtle">
-                <h2 className="font-display text-display-lg-mobile text-on-surface">AI Assistant</h2>
-                <p className="font-body text-body-md text-on-surface-variant">
-                  Configure the backend server endpoint used by Axiom AI Assistant and test connectivity.
-                </p>
-              </header>
-
-              <section aria-labelledby="ai-backend-heading" className="flex flex-col gap-gutter-md">
-                <h3 id="ai-backend-heading" className="font-label text-label-md text-neutral-90">
-                  Backend Connection
-                </h3>
-                <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
-                  <div className="p-gutter-lg flex flex-col gap-gutter-md">
-                    <div className="flex flex-wrap items-start justify-between gap-gutter-md">
-                      <div className="flex flex-col gap-gutter-xs">
-                        <label htmlFor="ai-backend-url-input" className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
-                          <AxiomAiIcon size={17} className="text-primary shrink-0" />
-                          Backend URL
-                        </label>
-                        <span className="font-body text-body-sm text-on-surface-variant">
-                          Must start with http:// or https://. Trailing slashes are removed automatically.
-                        </span>
-                      </div>
-                      {aiConnStatus === "connected" && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container border border-outline-subtle font-label text-label-sm text-emerald-600 dark:text-emerald-400">
-                          <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400" aria-hidden="true" />
-                          Connected
-                        </span>
-                      )}
-                      {aiConnStatus === "offline" && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container border border-outline-subtle font-label text-label-sm text-red-600 dark:text-red-400">
-                          <span className="w-2 h-2 rounded-full bg-red-600 dark:bg-red-400" aria-hidden="true" />
-                          Offline
-                        </span>
-                      )}
-                      {aiConnStatus === "checking" && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container border border-outline-subtle font-label text-label-sm text-on-surface-variant">
-                          Checking…
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-gutter-sm">
-                      <input
-                        id="ai-backend-url-input"
-                        type="url"
-                        value={aiBackendUrl}
-                        onChange={(e) => {
-                          setAiBackendUrl(e.target.value);
-                          if (aiUrlError) setAiUrlError(null);
-                          if (aiConnStatus !== "idle") setAiConnStatus("idle");
-                        }}
-                        onBlur={() => {
-                          saveAiBackendUrl(aiBackendUrl);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            void handleTestAiConnection();
-                          }
-                        }}
-                        placeholder={DEFAULT_AI_BACKEND_URL}
-                        className="flex-1 min-w-[240px] px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleTestAiConnection()}
-                        disabled={aiConnStatus === "checking"}
-                        className="px-gutter-md py-gutter-sm rounded-md bg-primary text-on-primary border border-primary hover:bg-primary-70 inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus disabled:opacity-60"
-                      >
-                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                          network_check
-                        </span>
-                        <span className="font-label text-label-sm text-on-primary">Test Connection</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleResetAiBackendUrl}
-                        className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                      >
-                        <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
-                          restart_alt
-                        </span>
-                        <span className="font-label text-label-sm">Reset</span>
-                      </button>
-                    </div>
-
-                    {aiUrlError && (
-                      <p role="alert" className="font-body text-body-sm text-red-600 dark:text-red-400">
-                        {aiUrlError}
-                      </p>
-                    )}
                   </div>
                 </div>
               </section>
@@ -1048,7 +867,7 @@ export function SettingsPage({
                     <button
                       type="button"
                       onClick={handleClearBrowsingDataNow}
-                      className="px-gutter-md py-gutter-sm rounded-md bg-primary text-on-primary border border-primary hover:bg-primary-70 inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                      className="px-gutter-md py-gutter-sm rounded-md bg-primary text-on-primary border border-primary hover:bg-primary/90 inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
                     >
                       <ClearSweepIcon size={15} className="shrink-0" />
                       <span className="font-label text-label-sm text-on-primary">Clear Now</span>
@@ -1171,7 +990,7 @@ export function SettingsPage({
                 <div className="rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
                   <ul className="divide-y divide-outline-subtle/70">
                     {SHORTCUTS.map((s) => (
-                      <li key={s.action} className="px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-md">
+                      <li key={s.action} className="settings-card-row px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-md">
                         <span className="font-body text-body-sm text-on-surface">{s.action}</span>
                         <kbd className="font-mono text-mono-sm text-on-surface-variant bg-surface border border-outline-subtle rounded px-gutter-xs py-0.5 shrink-0">{s.keys}</kbd>
                       </li>

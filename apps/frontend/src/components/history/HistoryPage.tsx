@@ -309,7 +309,7 @@ export function HistoryPage({
                   <button
                     type="button"
                     onClick={removeSelected}
-                    className="px-gutter-md py-1 rounded bg-primary hover:bg-primary-60 text-on-primary inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="px-gutter-md py-1 rounded bg-primary hover:bg-primary/90 text-on-primary inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     <span
                       className="material-symbols-outlined icon-xs"
@@ -514,7 +514,7 @@ export function HistoryPage({
               <button
                 type="button"
                 onClick={confirmClear}
-                className="px-gutter-md py-gutter-sm rounded-md bg-primary hover:bg-primary-60 text-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="px-gutter-md py-gutter-sm rounded-md bg-primary hover:bg-primary/90 text-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <span className="font-label text-label-sm text-on-primary">
                   Clear History

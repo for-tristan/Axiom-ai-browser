@@ -117,7 +117,7 @@ export function HomePage({
 
   return (
     <main
-      className={`${hasWallpaper ? "" : "canvas-ambient "}ws-view-fade flex-1 min-w-0 flex flex-col items-center px-gutter-xl py-section-sm overflow-y-auto transition-all duration-300`}
+      className={`${hasWallpaper ? "" : "canvas-ambient "}ws-view-fade flex-1 min-w-0 flex flex-col items-center px-gutter-xl py-section-sm overflow-y-auto overflow-x-hidden transition-all duration-300`}
       style={{
         backgroundImage: hasWallpaper
           ? bgIsDark
@@ -204,7 +204,7 @@ export function HomePage({
             >
               Continue Browsing
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
               {continueItems.map((item) => (
                 <button
                   key={item.key}

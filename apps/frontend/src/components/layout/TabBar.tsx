@@ -53,6 +53,48 @@ type ContextMenuItem =
   | { kind: 'separator' }
   | { kind: 'item'; label: string; hint?: string; disabled: boolean; action: () => void };
 
+const INTERNAL_PREVIEW_META: Record<
+  string,
+  { icon: string; label: string; description: string; route: string }
+> = {
+  settings: {
+    icon: 'settings',
+    label: 'Settings',
+    description: 'Browser preferences & appearance',
+    route: 'axiom://settings',
+  },
+  history: {
+    icon: 'history',
+    label: 'History',
+    description: 'Previously visited pages',
+    route: 'axiom://history',
+  },
+  bookmarks: {
+    icon: 'bookmarks',
+    label: 'Bookmarks',
+    description: 'Saved sites & folders',
+    route: 'axiom://bookmarks',
+  },
+  downloads: {
+    icon: 'download',
+    label: 'Downloads',
+    description: 'Downloaded files & progress',
+    route: 'axiom://downloads',
+  },
+  workspaces: {
+    icon: 'grid_view',
+    label: 'Workspaces',
+    description: 'Workspace hub, reports & files',
+    route: 'axiom://workspaces',
+  },
+  pdf: {
+    icon: 'picture_as_pdf',
+    label: 'PDF Viewer',
+    description: 'In-app PDF document',
+    route: 'axiom://pdf',
+  },
+};
+
 export const TabBar: React.FC<TabBarProps> = ({
   tabs,
   activeTabId,
@@ -235,7 +277,7 @@ export const TabBar: React.FC<TabBarProps> = ({
         {
           kind: 'item',
           label: 'Close tab',
-          disabled: singleTab,
+          disabled: singleTab || menuTab?.internalPage === 'workspaces',
           action: () => onCloseTabById(menu.id),
         },
         {
@@ -283,190 +325,269 @@ export const TabBar: React.FC<TabBarProps> = ({
 
   if (verticalTabs) return null;
 
+  const workspacesTab = tabs.find((t) => t.internalPage === "workspaces");
+  const pinnedTabs = tabs.filter((t) => t.pinned && t.internalPage !== "workspaces");
+  const regularTabs = tabs.filter((t) => !t.pinned && t.internalPage !== "workspaces");
+
+  const renderTabIcon = (tab: Tab) =>
+    tab.loading ? (
+      <span className="tab-loading-ring shrink-0 text-primary" aria-hidden="true" />
+    ) : tab.internalPage ? (
+      <span className="material-symbols-outlined text-[15px] text-primary shrink-0" aria-hidden="true">
+        {tab.internalPage === "workspaces"
+          ? "grid_view"
+          : tab.internalPage === "settings"
+            ? "settings"
+            : tab.internalPage === "history"
+              ? "history"
+              : tab.internalPage === "bookmarks"
+                ? "bookmarks"
+                : tab.internalPage === "downloads"
+                  ? "download"
+                  : "picture_as_pdf"}
+      </span>
+    ) : tab.favicon ? (
+      <img
+        className="w-3.5 h-3.5 rounded-sm shrink-0 object-contain"
+        src={tab.favicon}
+        alt=""
+        onError={() =>
+          setTabs((currentTabs) =>
+            currentTabs.map((currentTab) =>
+              currentTab.id === tab.id ? { ...currentTab, favicon: undefined } : currentTab,
+            ),
+          )
+        }
+      />
+    ) : tab.initialUrl || tab.url ? (
+      <span className="material-symbols-outlined text-[15px] text-on-surface-variant shrink-0" aria-hidden="true">
+        public
+      </span>
+    ) : (
+      <AxiomAiIcon size={15} className="text-primary shrink-0" />
+    );
+
+  const renderTabItem = (tab: Tab, isCapsuleItem = false) => {
+    const isActive = tab.id === activeTabId;
+    const isSpecialWorkspaces = tab.internalPage === "workspaces";
+    if (isCapsuleItem) {
+      return (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          aria-selected={isActive}
+          aria-haspopup="menu"
+          aria-label={tab.title}
+          title={tab.title}
+          onClick={() => { cancelHoverPreview(); onSelectTab(tab.id); }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              const tablist = event.currentTarget.closest('[role="tablist"]');
+              if (!tablist) return;
+              const items = Array.from(tablist.querySelectorAll<HTMLElement>('[role="tab"]'));
+              const currentIndex = items.indexOf(event.currentTarget);
+              if (currentIndex === -1) return;
+              const step = event.key === "ArrowRight" ? 1 : -1;
+              items[(currentIndex + step + items.length) % items.length]?.focus();
+            }
+          }}
+          onMouseEnter={(event) => {
+            if (tab.id === activeTabId || tab.closing || menu) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            if (hoverTimerRef.current != null) window.clearTimeout(hoverTimerRef.current);
+            hoverTimerRef.current = window.setTimeout(() => {
+              setHoveredTab({ tab, x: rect.left, y: rect.bottom });
+            }, 320);
+          }}
+          onMouseLeave={cancelHoverPreview}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            cancelHoverPreview();
+            if (tab.closing) return;
+            setHighlighted(0);
+            setMenu({ id: tab.id, x: event.clientX, y: event.clientY });
+          }}
+          draggable
+          onDragStart={(event) => { cancelHoverPreview(); onTabDragStart(event as unknown as ReactDragEvent<HTMLDivElement>, tab.id); }}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragOverTabId(tab.id);
+          }}
+          onDrop={(event) => onTabDrop(event as unknown as ReactDragEvent<HTMLDivElement>, tab.id)}
+          onDragEnd={() => {
+            setDraggedTabId(null);
+            setDragOverTabId(null);
+          }}
+          className={`relative w-7 h-6 rounded-full inline-flex items-center justify-center transition-colors shrink-0 ${
+            isActive
+              ? "bg-surface-container shadow-sm text-on-surface"
+              : "text-on-surface-variant hover:bg-surface-container/60 hover:text-on-surface"
+          } ${dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-1 ring-primary" : ""}`}
+        >
+          {renderTabIcon(tab)}
+          {(tab.audible || tab.muted) && (
+            <span
+              className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-primary border border-surface"
+              aria-hidden="true"
+            />
+          )}
+        </button>
+      );
+    }
+
+    return (
+      <div
+        key={tab.id}
+        className={`${tab.closing ? "tab-exit" : "tab-enter"} group relative flex items-center gap-gutter-sm px-2.5 py-1 h-[28px] rounded-md min-w-0 ${isSpecialWorkspaces ? "shrink-0 font-medium" : "flex-1 min-w-[96px] max-w-[196px]"} cursor-pointer transition-colors duration-hover-shift
+          ${isActive
+            ? "active-tab-perimeter text-on-surface"
+            : isSpecialWorkspaces
+              ? "bg-surface-container-low/70 text-on-surface hover:bg-surface-container"
+              : "text-on-surface-variant hover:bg-surface-container-low/65 hover:text-on-surface border border-transparent"}
+          ${tab.sleeping ? "opacity-65" : ""}
+          ${draggedTabId === tab.id ? "opacity-50" : ""}
+          ${dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-2 ring-outline-focus/60" : ""}`}
+        onClick={() => { cancelHoverPreview(); onSelectTab(tab.id); }}
+        onMouseEnter={(event) => {
+          if (tab.id === activeTabId || tab.closing || menu) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          if (hoverTimerRef.current != null) window.clearTimeout(hoverTimerRef.current);
+          hoverTimerRef.current = window.setTimeout(() => {
+            setHoveredTab({ tab, x: rect.left, y: rect.bottom });
+          }, 320);
+        }}
+        onMouseLeave={cancelHoverPreview}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          cancelHoverPreview();
+          if (tab.closing) return;
+          setHighlighted(0);
+          setMenu({ id: tab.id, x: event.clientX, y: event.clientY });
+        }}
+        draggable
+        onDragStart={(event) => { cancelHoverPreview(); onTabDragStart(event, tab.id); }}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragOverTabId(tab.id);
+        }}
+        onDrop={(event) => onTabDrop(event, tab.id)}
+        onDragEnd={() => {
+          setDraggedTabId(null);
+          setDragOverTabId(null);
+        }}
+        onMouseDown={(event) => {
+          if (event.button === 1) event.preventDefault();
+        }}
+        onAuxClick={(event) => {
+          if (event.button === 1 && !isSpecialWorkspaces) {
+            event.preventDefault();
+            onCloseTab(event as unknown as MouseEvent, tab.id);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            cancelHoverPreview();
+            onSelectTab(tab.id);
+            return;
+          }
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            const tablist = event.currentTarget.parentElement;
+            if (!tablist) return;
+            const items = Array.from(
+              tablist.querySelectorAll<HTMLElement>('[role="tab"]'),
+            );
+            const currentIndex = items.indexOf(event.currentTarget);
+            if (currentIndex === -1) return;
+            const step = event.key === "ArrowRight" ? 1 : -1;
+            const nextIndex = (currentIndex + step + items.length) % items.length;
+            items[nextIndex]?.focus();
+          }
+        }}
+        role="tab"
+        aria-selected={isActive}
+        aria-haspopup="menu"
+        tabIndex={0}
+      >
+        {renderTabIcon(tab)}
+        <span className="font-label text-label-sm flex-1 min-w-0 truncate">{tab.title}</span>
+        {tab.sleeping && (
+          <span
+            className="material-symbols-outlined text-[12px] text-on-surface-variant/80 shrink-0"
+            title="Sleeping"
+            aria-hidden="true"
+          >
+            bedtime
+          </span>
+        )}
+        {(tab.audible || tab.muted) && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleMuteTab?.(tab.id);
+            }}
+            title={tab.muted ? "Unmute tab" : "Mute tab"}
+            aria-label={tab.muted ? `Unmute ${tab.title}` : `Mute ${tab.title}`}
+            className="w-4 h-4 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors shrink-0"
+          >
+            {tab.muted ? (
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                volume_off
+              </span>
+            ) : (
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                volume_up
+              </span>
+            )}
+          </button>
+        )}
+        {splitTabIds?.has(tab.id) && (
+          <span
+            className="material-symbols-outlined text-[12px] text-primary shrink-0"
+            title="In Split View"
+            aria-hidden="true"
+          >
+            vertical_split
+          </span>
+        )}
+        {!isSpecialWorkspaces && (
+          <button
+            type="button"
+            className={`ml-gutter-sm w-4 h-4 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-opacity transition-colors duration-hover-shift shrink-0
+              ${singleTab ? "opacity-0 pointer-events-none" : isActive ? "opacity-100" : "opacity-60 group-hover:opacity-100"}`}
+            onClick={(e) => onCloseTab(e, tab.id)}
+            title="Close tab (Ctrl+W)"
+            aria-label={`Close ${tab.title}`}
+            disabled={singleTab}
+          >
+            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
     <header
-      className="chrome-drag relative w-full bg-surface border-b border-outline-subtle/70 px-gutter-md py-1 flex items-center justify-between gap-gutter-md select-none transition-colors duration-300"
-      style={{
-        backgroundImage: `linear-gradient(90deg, ${activeWorkspace.color}14 0%, transparent 34%)`,
-      }}
+      className="chrome-drag relative w-full bg-surface-container-low border-b border-outline-subtle/50 px-gutter-md py-1 flex items-center justify-between gap-gutter-md select-none"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] transition-all duration-300"
-        style={{
-          background: `linear-gradient(90deg, ${activeWorkspace.color}cc, ${activeWorkspace.color}33 45%, transparent 80%)`,
-        }}
-      />
       <div className="flex items-center gap-gutter-xs min-w-0 flex-1" role="tablist" aria-label="Open browser tabs">
-        {tabs.map((tab) => {
-          const isActive = tab.id === activeTabId;
-          return (
-            <div
-              key={tab.id}
-              className={`${tab.closing ? "tab-exit" : "tab-enter"} group relative flex items-center gap-gutter-sm px-2.5 py-1 h-[28px] rounded-md min-w-0 ${tab.pinned ? "max-w-[140px] shrink-0" : "max-w-xs"} cursor-pointer transition-colors duration-hover-shift
-                ${isActive ? "bg-surface-container border border-outline-subtle/90 text-on-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]" : "text-on-surface-variant hover:bg-surface-container-low/60 hover:text-on-surface border border-transparent"}
-                ${tab.sleeping ? "opacity-65" : ""}
-                ${draggedTabId === tab.id ? "opacity-50" : ""}
-                ${dragOverTabId === tab.id && draggedTabId !== tab.id ? "ring-2 ring-outline-focus/60" : ""}`}
-              onClick={() => { cancelHoverPreview(); onSelectTab(tab.id); }}
-              onMouseEnter={(event) => {
-                if (tab.id === activeTabId || tab.closing || menu) return;
-                const rect = event.currentTarget.getBoundingClientRect();
-                if (hoverTimerRef.current != null) window.clearTimeout(hoverTimerRef.current);
-                hoverTimerRef.current = window.setTimeout(() => {
-                  setHoveredTab({ tab, x: rect.left, y: rect.bottom });
-                }, 320);
-              }}
-              onMouseLeave={cancelHoverPreview}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                cancelHoverPreview();
-                if (tab.closing) return;
-                setHighlighted(0);
-                setMenu({ id: tab.id, x: event.clientX, y: event.clientY });
-              }}
-              draggable
-              onDragStart={(event) => { cancelHoverPreview(); onTabDragStart(event, tab.id); }}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragOverTabId(tab.id);
-              }}
-              onDrop={(event) => onTabDrop(event, tab.id)}
-              onDragEnd={() => {
-                setDraggedTabId(null);
-                setDragOverTabId(null);
-              }}
-              onMouseDown={(event) => {
-                if (event.button === 1) event.preventDefault();
-              }}
-              onAuxClick={(event) => {
-                if (event.button === 1) {
-                  event.preventDefault();
-                  onCloseTab(event as unknown as MouseEvent, tab.id);
-                }
-              }}
-              onKeyDown={(event) => {
-                if (event.target !== event.currentTarget) return;
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  cancelHoverPreview();
-                  onSelectTab(tab.id);
-                  return;
-                }
-                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                  event.preventDefault();
-                  const tablist = event.currentTarget.parentElement;
-                  if (!tablist) return;
-                  const items = Array.from(
-                    tablist.querySelectorAll<HTMLElement>('[role="tab"]'),
-                  );
-                  const currentIndex = items.indexOf(event.currentTarget);
-                  if (currentIndex === -1) return;
-                  const step = event.key === "ArrowRight" ? 1 : -1;
-                  const nextIndex = (currentIndex + step + items.length) % items.length;
-                  items[nextIndex]?.focus();
-                }
-              }}
-              role="tab"
-              aria-selected={isActive}
-              aria-haspopup="menu"
-              tabIndex={0}
-            >
-              {isActive && (
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-200"
-                  style={{ backgroundColor: activeWorkspace.color }}
-                  aria-hidden="true"
-                />
-              )}
-              {tab.loading ? (
-                <span
-                  className="tab-loading-ring shrink-0"
-                  style={{ color: activeWorkspace.color }}
-                  aria-hidden="true"
-                />
-              ) : tab.favicon ? (
-                <img
-                  className="w-3.5 h-3.5 rounded-sm shrink-0 object-contain"
-                  src={tab.favicon}
-                  alt=""
-                  onError={() =>
-                    setTabs((currentTabs) =>
-                      currentTabs.map((currentTab) =>
-                        currentTab.id === tab.id
-                          ? { ...currentTab, favicon: undefined }
-                          : currentTab,
-                      ),
-                    )
-                  }
-                />
-              ) : tab.initialUrl || tab.url ? (
-                <span className="material-symbols-outlined text-[15px] text-on-surface-variant shrink-0" aria-hidden="true">
-                  public
-                </span>
-              ) : (
-                <AxiomAiIcon size={15} className="text-primary shrink-0" />
-              )}
-              <span className="font-label text-label-sm truncate">{tab.title}</span>
-              {tab.sleeping && (
-                <span
-                  className="material-symbols-outlined text-[12px] text-on-surface-variant/80 shrink-0"
-                  title="Sleeping"
-                  aria-hidden="true"
-                >
-                  bedtime
-                </span>
-              )}
-              {(tab.audible || tab.muted) && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleMuteTab?.(tab.id);
-                  }}
-                  title={tab.muted ? "Unmute tab" : "Mute tab"}
-                  aria-label={tab.muted ? `Unmute ${tab.title}` : `Mute ${tab.title}`}
-                  className="w-4 h-4 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors shrink-0"
-                >
-                  {tab.muted ? (
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                      volume_off
-                    </span>
-                  ) : (
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                      volume_up
-                    </span>
-                  )}
-                </button>
-              )}
-              {tab.pinned && (
-                <span className="material-symbols-outlined text-[12px] text-on-surface-variant shrink-0" title="Pinned" aria-hidden="true">
-                  keep
-                </span>
-              )}
-              {splitTabIds?.has(tab.id) && (
-                <span
-                  className="material-symbols-outlined text-[12px] text-primary shrink-0"
-                  title="In Split View"
-                  aria-hidden="true"
-                >
-                  vertical_split
-                </span>
-              )}
-              <button
-                type="button"
-                className={`ml-gutter-sm w-4 h-4 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-opacity transition-colors duration-hover-shift shrink-0
-                  ${singleTab ? "opacity-0 pointer-events-none" : isActive ? "opacity-100" : "opacity-60 group-hover:opacity-100"}`}
-                onClick={(e) => onCloseTab(e, tab.id)}
-                title="Close tab (Ctrl+W)"
-                aria-label={`Close ${tab.title}`}
-                disabled={singleTab}
-              >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
-              </button>
-            </div>
-          );
-        })}
+        {workspacesTab && renderTabItem(workspacesTab)}
+        {pinnedTabs.length > 0 && (
+          <div
+            role="none"
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-surface-container-high/55 shrink-0"
+            aria-label="Pinned tabs"
+          >
+            {pinnedTabs.map((tab) => renderTabItem(tab, true))}
+          </div>
+        )}
+        {regularTabs.map((tab) => renderTabItem(tab))}
         <button
           type="button"
           className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-hover-shift shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
@@ -523,43 +644,69 @@ export const TabBar: React.FC<TabBarProps> = ({
             top: hoveredTab.y + 6,
           }}
         >
-          {hoveredTab.tab.thumbnail && (
-            <img
-              src={hoveredTab.tab.thumbnail}
-              alt=""
-              className="w-full aspect-[16/10] object-cover object-top rounded-md border border-outline-subtle/70 mb-2"
-            />
-          )}
-          <div className="flex items-start gap-2 min-w-0">
-            <span className="w-6 h-6 rounded-md bg-surface-container-low border border-outline-subtle flex items-center justify-center shrink-0 mt-0.5">
-              {hoveredTab.tab.initialUrl || hoveredTab.tab.url ? (
-                <SiteFavicon
-                  url={hoveredTab.tab.url || hoveredTab.tab.initialUrl || ""}
-                  favicon={hoveredTab.tab.favicon}
-                  className="w-3.5 h-3.5 rounded-sm object-contain"
-                  iconClassName="text-[14px]"
-                />
-              ) : (
-                <AxiomAiIcon size={14} className="text-primary shrink-0" />
-              )}
-            </span>
-            <span className="min-w-0 flex-1 flex flex-col gap-0.5">
-              <span className="font-label text-label-sm text-on-surface line-clamp-2">
-                {hoveredTab.tab.title || "New Tab"}
-              </span>
-              <span className="font-body text-[11px] text-on-surface-variant truncate">
-                {(() => {
-                  const raw = hoveredTab.tab.url || hoveredTab.tab.initialUrl;
-                  if (!raw) return "axiom://home";
-                  try {
-                    return new URL(raw).hostname.replace(/^www\./, "");
-                  } catch {
-                    return raw;
-                  }
-                })()}
-              </span>
-            </span>
-          </div>
+          {(() => {
+            const internalMeta = hoveredTab.tab.internalPage
+              ? INTERNAL_PREVIEW_META[hoveredTab.tab.internalPage]
+              : undefined;
+            return (
+              <>
+                {internalMeta ? (
+                  <div className="w-full aspect-[16/10] rounded-md border border-outline-subtle/70 mb-2 bg-surface-container-low flex flex-col items-center justify-center gap-1.5 px-3 text-center">
+                    <span className="w-9 h-9 rounded-xl bg-primary/12 border border-primary/25 flex items-center justify-center text-primary">
+                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                        {internalMeta.icon}
+                      </span>
+                    </span>
+                    <span className="font-body text-[11px] text-on-surface-variant line-clamp-2">
+                      {internalMeta.description}
+                    </span>
+                  </div>
+                ) : hoveredTab.tab.thumbnail ? (
+                  <img
+                    src={hoveredTab.tab.thumbnail}
+                    alt=""
+                    className="w-full aspect-[16/10] object-cover object-top rounded-md border border-outline-subtle/70 mb-2"
+                  />
+                ) : null}
+                <div className="flex items-start gap-2 min-w-0">
+                  <span className="w-6 h-6 rounded-md bg-surface-container-low border border-outline-subtle flex items-center justify-center shrink-0 mt-0.5">
+                    {internalMeta ? (
+                      <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
+                        {internalMeta.icon}
+                      </span>
+                    ) : hoveredTab.tab.initialUrl || hoveredTab.tab.url ? (
+                      <SiteFavicon
+                        url={hoveredTab.tab.url || hoveredTab.tab.initialUrl || ""}
+                        favicon={hoveredTab.tab.favicon}
+                        className="w-3.5 h-3.5 rounded-sm object-contain"
+                        iconClassName="text-[14px]"
+                      />
+                    ) : (
+                      <AxiomAiIcon size={14} className="text-primary shrink-0" />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+                    <span className="font-label text-label-sm text-on-surface line-clamp-2">
+                      {hoveredTab.tab.title || internalMeta?.label || "New Tab"}
+                    </span>
+                    <span className="font-body text-[11px] text-on-surface-variant truncate">
+                      {internalMeta
+                        ? internalMeta.route
+                        : (() => {
+                            const raw = hoveredTab.tab.url || hoveredTab.tab.initialUrl;
+                            if (!raw) return "axiom://home";
+                            try {
+                              return new URL(raw).hostname.replace(/^www\./, "");
+                            } catch {
+                              return raw;
+                            }
+                          })()}
+                    </span>
+                  </span>
+                </div>
+              </>
+            );
+          })()}
           {(hoveredTab.tab.sleeping || hoveredTab.tab.muted || hoveredTab.tab.audible) && (
             <div className="mt-1.5 flex items-center gap-1">
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-surface-container text-[10px] font-label text-on-surface-variant border border-outline-subtle/60">

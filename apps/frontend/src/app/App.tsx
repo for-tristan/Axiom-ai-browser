@@ -282,7 +282,8 @@ function App() {
   const tabCountByWorkspace = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const t of tabs) {
-      if (t.closing) continue;
+      if (t.closing || t.internalPage === "workspaces") continue;
+      if (!t.initialUrl && !t.internalPage) continue;
       const wsId = t.workspaceId ?? activeWorkspaceId;
       counts[wsId] = (counts[wsId] ?? 0) + 1;
     }
@@ -526,6 +527,40 @@ function App() {
   const [zenMode, setZenMode] = useState(() => localStorage.getItem("axiom-zen-mode") === "1");
   const [zenTopReveal, setZenTopReveal] = useState(false);
   const [zenSidebarReveal, setZenSidebarReveal] = useState(false);
+  const zenTopHideTimerRef = useRef<number | null>(null);
+  const zenSidebarHideTimerRef = useRef<number | null>(null);
+  const [dragSplitSide, setDragSplitSide] = useState<"left" | "right" | null>(null);
+
+  function showZenTop() {
+    if (zenTopHideTimerRef.current != null) {
+      window.clearTimeout(zenTopHideTimerRef.current);
+      zenTopHideTimerRef.current = null;
+    }
+    setZenTopReveal(true);
+  }
+  function scheduleHideZenTop() {
+    if (!zenMode) return;
+    if (zenTopHideTimerRef.current != null) window.clearTimeout(zenTopHideTimerRef.current);
+    zenTopHideTimerRef.current = window.setTimeout(() => setZenTopReveal(false), 220);
+  }
+  function showZenSidebar() {
+    if (zenSidebarHideTimerRef.current != null) {
+      window.clearTimeout(zenSidebarHideTimerRef.current);
+      zenSidebarHideTimerRef.current = null;
+    }
+    setZenSidebarReveal(true);
+  }
+  function scheduleHideZenSidebar() {
+    if (!zenMode) return;
+    if (zenSidebarHideTimerRef.current != null) window.clearTimeout(zenSidebarHideTimerRef.current);
+    zenSidebarHideTimerRef.current = window.setTimeout(() => setZenSidebarReveal(false), 220);
+  }
+  useEffect(() => {
+    return () => {
+      if (zenTopHideTimerRef.current != null) window.clearTimeout(zenTopHideTimerRef.current);
+      if (zenSidebarHideTimerRef.current != null) window.clearTimeout(zenSidebarHideTimerRef.current);
+    };
+  }, []);
 
   function handleToggleZenMode() {
     setZenMode((prev) => {
@@ -1053,7 +1088,13 @@ function App() {
       element.addEventListener("did-navigate-in-page", updateNavigation);
       element.addEventListener("media-started-playing", () => {
         if (isParkedAtHome()) return;
-        updateTab(id, { audible: true });
+        // Delay slightly and verify real unmuted audio — prevents false positives
+        // on muted autoplay previews (e.g. YouTube homepage hover/feed videos).
+        window.setTimeout(() => {
+          if (!isParkedAtHome() && safeIsCurrentlyAudible(element)) {
+            updateTab(id, { audible: true });
+          }
+        }, 150);
       });
       element.addEventListener("media-paused", () => {
         if (isParkedAtHome()) return;
@@ -1217,6 +1258,23 @@ function App() {
   // strip tidy instead of stacking a new tab every time the user opens Settings.
   function openInternalPage(page: InternalPageId) {
     const meta = INTERNAL_PAGE_META[page];
+    // Keep Workspaces Hub as a singleton special tab per workspace
+    if (page === "workspaces") {
+      const existing = tabs.find(
+        (t) =>
+          (t.workspaceId ?? activeWorkspaceId) === activeWorkspaceId &&
+          !t.closing &&
+          t.internalPage === "workspaces",
+      );
+      if (existing) {
+        selectTab(existing.id);
+        setAddressQuery(meta.url);
+        return;
+      }
+      addTab(meta.url, meta.title, activeWorkspaceId);
+      setAddressQuery(meta.url);
+      return;
+    }
     if (!activeTab) {
       addTab(meta.url, meta.title);
       setAddressQuery(meta.url);
@@ -1232,6 +1290,8 @@ function App() {
         mountedWebviewUrl: undefined,
         homeForwardState: undefined,
         pdfPath: undefined,
+        thumbnail: undefined,
+        favicon: undefined,
         error: undefined,
         loading: false,
       });
@@ -1355,6 +1415,7 @@ function App() {
       url: "",
       title: "New Tab",
       favicon: undefined,
+      thumbnail: undefined,
       loading: false,
       error: undefined,
       ...(tab.audible ? { audible: false } : {}),
@@ -1575,6 +1636,7 @@ function App() {
     splitTabIds,
     handleToggleSplitView,
     handleSplitWithTab,
+    handleSplitWithTabOnSide,
     handleOpenUrlInSplit,
     handleSetSplitPreset,
     handlePickSplitTab,
@@ -1792,6 +1854,75 @@ function App() {
     reader.readAsText(file);
   }
 
+  function handleTidyWorkspaceTabs() {
+    const looseTabs = workspaceTabs.filter(
+      (t) =>
+        !t.closing &&
+        !t.pinned &&
+        !t.folderId &&
+        !t.internalPage &&
+        Boolean(t.url || t.initialUrl),
+    );
+    if (looseTabs.length < 2) {
+      showToast("Tabs are already tidy", "check_circle");
+      return;
+    }
+
+    const categorize = (urlStr: string): string => {
+      const host = hostnameOf(urlStr).toLowerCase();
+      if (/(^|\.)(github|gitlab|stackoverflow|vercel|netlify|npmjs|codepen|replit|linear)\./.test(host) || host === "localhost" || host.startsWith("localhost:")) return "Development";
+      if (/(^|\.)(youtube|youtu|spotify|twitch|netflix|vimeo|soundcloud)\./.test(host)) return "Media";
+      if (/(^|\.)(wikipedia|medium|arxiv|notion|substack)\./.test(host) || host === "developer.mozilla.org" || host === "dev.to" || host.startsWith("docs.")) return "Docs & Reading";
+      if (/(^|\.)(twitter|x|reddit|linkedin|discord|facebook|instagram|threads)\./.test(host)) return "Social";
+      if (/(^|\.)(amazon|ebay|aliexpress|noon|jumia)\./.test(host)) return "Shopping";
+      if (/(^|\.)(figma|dribbble|behance|canva|pinterest)\./.test(host)) return "Design";
+      const parts = host.split(".");
+      const base = parts.length >= 2 ? parts[parts.length - 2] : host;
+      return base ? base.charAt(0).toUpperCase() + base.slice(1) : "Other";
+    };
+
+    const buckets = new Map<string, Tab[]>();
+    for (const t of looseTabs) {
+      const cat = categorize(t.url || t.initialUrl || "");
+      const arr = buckets.get(cat) ?? [];
+      arr.push(t);
+      buckets.set(cat, arr);
+    }
+
+    let movedCount = 0;
+    let folderCount = 0;
+    const existingFolders = tabFolders.filter((f) => f.workspaceId === activeWorkspaceId);
+
+    for (const [label, groupTabs] of buckets.entries()) {
+      if (groupTabs.length < 2) continue;
+      let folder = existingFolders.find((f) => f.name.toLowerCase() === label.toLowerCase());
+      if (!folder) {
+        folder = createTabFolder(activeWorkspaceId, label);
+      }
+      for (const t of groupTabs) {
+        moveTabToFolder(t.id, folder.id);
+        movedCount += 1;
+      }
+      folderCount += 1;
+    }
+
+    if (movedCount === 0) {
+      showToast("No matching tab groups to tidy yet", "folder_open");
+    } else {
+      showToast(`Tidied ${movedCount} tabs into ${folderCount} ${folderCount === 1 ? "folder" : "folders"}`, "cleaning_services");
+    }
+  }
+
+  function handleAddWorkspaceClip(quote: string, sourceTitle: string, sourceUrl: string) {
+    addClip({
+      workspaceId: activeWorkspaceId,
+      quote,
+      sourceTitle,
+      sourceUrl,
+    });
+    showToast("Saved clip to workspace", "bookmark_added");
+  }
+
   function renderWorkspaceHub() {
     const embeddedSidebar = !verticalTabs ? (
       <VerticalTabBar
@@ -1860,11 +1991,14 @@ function App() {
         onOpenBookmarks={() => openInternalPage("bookmarks")}
         onOpenHistory={() => openInternalPage("history")}
         onOpenDownloads={() => openInternalPage("downloads")}
+        onOpenWorkspaces={() => openInternalPage("workspaces")}
+        isWorkspacesActive={activeTab?.internalPage === "workspaces"}
         activeDownloadCount={downloadsActiveCount}
         onSleepBackgroundTabs={handleSleepBackgroundTabs}
         sleepableTabCount={sleepableTabCount}
         audibleTabs={audibleTabs}
         onMuteAllAudio={handleMuteAllAudio}
+        onTidyTabs={handleTidyWorkspaceTabs}
       />
     ) : undefined;
 
@@ -1919,6 +2053,7 @@ function App() {
           }}
           onDeleteReport={deleteReport}
           onExportReport={exportReportMarkdown}
+          onAddClip={handleAddWorkspaceClip}
           onDeleteClip={deleteClip}
           onOpenWorkspacePdf={handleOpenWorkspacePdf}
         />
@@ -1976,7 +2111,7 @@ function App() {
             </p>
           )}
           <button
-            className="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-md bg-primary text-on-primary font-label text-label-md hover:bg-primary-70 transition-colors duration-hover-shift"
+            className="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-md bg-primary text-on-primary font-label text-label-md hover:bg-primary/90 transition-colors duration-hover-shift"
             onClick={() => retryTabLoad(tab.id, tab.url)}
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
@@ -2156,9 +2291,9 @@ function App() {
     <div
       className="w-full h-full flex flex-col bg-surface text-on-surface overflow-hidden"
       style={{
-        ...(bgImage
+        ...(bgImage && !activeTab?.initialUrl && !activeTab?.internalPage
           ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" }
-          : {}),
+          : { backgroundImage: "none" }),
       }}
       onDrop={handleDrop}
       onDragOver={handleDragOver}
@@ -2166,18 +2301,19 @@ function App() {
       {zenMode && (
         <div
           aria-hidden="true"
-          className="fixed top-0 left-0 right-0 h-2 z-50"
-          onMouseEnter={() => setZenTopReveal(true)}
+          className="fixed top-0 left-0 right-0 h-2.5 z-50"
+          onMouseEnter={showZenTop}
         />
       )}
 
       <div
-        onMouseLeave={() => { if (zenMode) setZenTopReveal(false); }}
+        onMouseEnter={() => { if (zenMode) showZenTop(); }}
+        onMouseLeave={scheduleHideZenTop}
         className={
           htmlFullscreen
             ? "hidden"
             : zenMode
-              ? `fixed top-0 left-0 right-0 z-50 shadow-2xl transition-transform duration-200 ${
+              ? `fixed top-0 left-0 right-0 z-50 shadow-2xl backdrop-blur-xl transition-transform duration-200 ease-out ${
                   zenTopReveal ? "translate-y-0" : "-translate-y-full pointer-events-none"
                 }`
               : ""
@@ -2364,16 +2500,17 @@ function App() {
         {verticalTabs && zenMode && (
           <div
             aria-hidden="true"
-            className="fixed top-0 bottom-0 left-0 w-2 z-50"
-            onMouseEnter={() => setZenSidebarReveal(true)}
+            className="fixed top-0 bottom-0 left-0 w-2.5 z-50"
+            onMouseEnter={showZenSidebar}
           />
         )}
         {verticalTabs && !htmlFullscreen && (
           <div
-            onMouseLeave={() => { if (zenMode) setZenSidebarReveal(false); }}
+            onMouseEnter={() => { if (zenMode) showZenSidebar(); }}
+            onMouseLeave={scheduleHideZenSidebar}
             className={
               zenMode
-                ? `fixed top-0 bottom-0 left-0 z-50 flex shadow-2xl transition-transform duration-200 ${
+                ? `fixed top-0 bottom-0 left-0 z-50 flex shadow-2xl backdrop-blur-xl transition-transform duration-200 ease-out ${
                     zenSidebarReveal ? "translate-x-0" : "-translate-x-full pointer-events-none"
                   }`
                 : "flex min-h-0"
@@ -2455,11 +2592,14 @@ function App() {
             onOpenBookmarks={() => openInternalPage("bookmarks")}
             onOpenHistory={() => openInternalPage("history")}
             onOpenDownloads={() => openInternalPage("downloads")}
+            onOpenWorkspaces={() => openInternalPage("workspaces")}
+            isWorkspacesActive={activeTab?.internalPage === "workspaces"}
             activeDownloadCount={downloadsActiveCount}
             onSleepBackgroundTabs={handleSleepBackgroundTabs}
             sleepableTabCount={sleepableTabCount}
             audibleTabs={audibleTabs}
             onMuteAllAudio={handleMuteAllAudio}
+            onTidyTabs={handleTidyWorkspaceTabs}
           />
           </div>
         )}
@@ -2467,6 +2607,63 @@ function App() {
           ref={splitContainerRef}
           className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden relative"
         >
+          {draggedTabId !== null &&
+            draggedTabId !== activeTabId &&
+            Boolean(activeTab?.initialUrl && !activeTab?.internalPage) && (
+            <div className="absolute inset-0 z-40 pointer-events-none">
+              {(["left", "right"] as const).map((side) => {
+                const active = dragSplitSide === side;
+                return (
+                  <div
+                    key={side}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                      if (dragSplitSide !== side) setDragSplitSide(side);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setDragSplitSide((prev) => (prev === side ? null : prev));
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const raw =
+                        Number(e.dataTransfer.getData("application/x-axiom-tab-id")) ||
+                        Number(e.dataTransfer.getData("text/plain")) ||
+                        draggedTabId;
+                      if (raw && raw !== activeTabId) {
+                        handleSplitWithTabOnSide(raw, side);
+                        showToast("Opened in Split View", "vertical_split");
+                      }
+                      setDragSplitSide(null);
+                      setDraggedTabId(null);
+                      setDragOverTabId(null);
+                    }}
+                    className={`absolute top-0 bottom-0 pointer-events-auto flex items-center justify-center transition-all duration-150 ${
+                      side === "left" ? "left-0" : "right-0"
+                    } ${
+                      active
+                        ? "w-1/2 bg-primary/14 backdrop-blur-[2px]"
+                        : "w-[25%] bg-transparent"
+                    }`}
+                  >
+                    {active && (
+                      <div className="px-5 py-3 rounded-2xl border border-primary/55 bg-surface-container/95 text-on-surface shadow-lg flex items-center gap-2.5">
+                        <span className="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">
+                          vertical_split
+                        </span>
+                        <span className="font-label text-label-md">
+                          {side === "left" ? "Drop to Split Left" : "Drop to Split Right"}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <FindInPageBar
             isOpen={findOpen}
             query={findQuery}
@@ -2764,6 +2961,22 @@ function App() {
                   prompt: `Summarize the article "${art.title}" clearly with key takeaways.`,
                 });
               }}
+              onSaveClip={(quote, title, url) => {
+                addClip({
+                  workspaceId: activeWorkspaceId,
+                  quote,
+                  sourceTitle: title,
+                  sourceUrl: url,
+                });
+                showToast("Saved clip to workspace", "bookmark_added");
+              }}
+              onAskSelection={(text) => {
+                setAiOpen(true);
+                setPendingAiRequest({
+                  id: nextEventId(),
+                  prompt: `Explain this excerpt clearly:\n\n"${text}"`,
+                });
+              }}
             />
             </Suspense>
           )}
@@ -2784,6 +2997,7 @@ function App() {
               : activeTab?.title
           }
           isSplitView={Boolean(activeSplitPair && leftTab && rightTab)}
+          isWorkspacesPage={activeTab?.internalPage === "workspaces"}
           workspaceId={activeWorkspaceId}
           workspaceName={activeWorkspace.name}
           workspaceColor={activeWorkspace.color}
@@ -3016,7 +3230,7 @@ function App() {
             {addError && <p className="font-body text-body-sm text-red-600 dark:text-red-400">{addError}</p>}
             <div className="flex items-center justify-end gap-gutter-sm pt-gutter-xs">
               <button type="button" className="px-gutter-md py-gutter-sm rounded-md font-label text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-hover-shift" onClick={() => setAddOpen(false)}>Cancel</button>
-              <button type="submit" className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-md bg-primary text-on-primary font-label text-label-md hover:bg-primary-70 transition-colors duration-hover-shift">
+              <button type="submit" className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-md bg-primary text-on-primary font-label text-label-md hover:bg-primary/90 transition-colors duration-hover-shift">
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
                 Add shortcut
               </button>
@@ -3047,7 +3261,7 @@ function App() {
           onMuteAll={handleMuteAllAudio}
         />
       )}
-      <ZenExitPill zenMode={zenMode && !htmlFullscreen} onExitZen={handleToggleZenMode} />
+      <ZenExitPill zenMode={zenMode && !htmlFullscreen && !zenTopReveal} onExitZen={handleToggleZenMode} />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );

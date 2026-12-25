@@ -160,7 +160,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   sidebarCollapsed = false,
   onToggleSidebarCollapse,
   onSwitchToTopTabs,
-  workspaceColor,
   workspaceName,
   isIncognito = false,
   isIsolatedWorkspace = false,
@@ -388,20 +387,8 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
     <>
     <nav
       aria-label="Browser navigation"
-      className={`${unifiedTopBar ? "chrome-drag " : ""}relative z-30 w-full bg-surface-container-low border-b border-outline-subtle px-gutter-md py-gutter-sm flex items-center gap-gutter-md`}
+      className={`${unifiedTopBar ? "chrome-drag " : ""}relative z-30 w-full bg-surface-container-low border-b border-outline-subtle/70 px-gutter-md py-gutter-sm flex items-center gap-gutter-md`}
     >
-      {unifiedTopBar && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] transition-all duration-300"
-          style={{
-            background: workspaceColor
-              ? `linear-gradient(90deg, ${workspaceColor}cc, ${workspaceColor}33 45%, transparent 80%)`
-              : undefined,
-          }}
-        />
-      )}
-
       {/* Left cluster: (optional sidebar toggle in unified mode) + Back / Forward / Reload(Stop) */}
       <div
         className={`flex items-center justify-start gap-gutter-xs ${
@@ -700,13 +687,13 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             <SplitViewIcon active={isSplitView} size={18} />
           </button>
         )}
-        {onOpenWorkspaces && (
+        {onOpenWorkspaces && !unifiedTopBar && (
           <button
             type="button"
             title={workspaceName ? `Workspaces — ${workspaceName}` : "Workspaces"}
             aria-label="Open Workspaces"
             aria-pressed={isWorkspacesPage}
-            style={{ "--ws-accent": workspaceColor || "rgb(var(--c-primary))" } as React.CSSProperties}
+            style={{ "--ws-accent": "rgb(var(--c-primary))" } as React.CSSProperties}
             className={`${!unifiedTopBar && workspaceName ? "nav-btn h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus relative" : toolBtn} ws-bento-btn ${isWorkspacesPage ? "is-active" : ""}`}
             onClick={handleWorkspacesClick}
           >
@@ -825,7 +812,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             aria-label="Open AI Assistant"
             aria-pressed={aiOpen}
             onClick={() => setAiOpen((open) => !open)}
-            className={`nav-ai-btn chrome-no-drag inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
+            className={`nav-ai-btn chrome-no-drag whitespace-nowrap inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
           >
             <AxiomAiIcon size={15} className="text-primary shrink-0" />
             <span>AI Assistant</span>
@@ -1012,7 +999,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
               aria-label="Open AI Assistant"
               aria-pressed={aiOpen}
               onClick={() => setAiOpen((open) => !open)}
-              className={`nav-ai-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
+              className={`nav-ai-btn whitespace-nowrap shrink-0 inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus transition-colors duration-hover-shift ${aiOpen ? "bg-accent-purple-soft/60 border-outline-focus text-on-surface" : "bg-surface-container border-outline-subtle text-on-surface hover:bg-accent-purple-soft/60"}`}
             >
               <AxiomAiIcon size={15} className="text-primary shrink-0" />
               <span>AI Assistant</span>

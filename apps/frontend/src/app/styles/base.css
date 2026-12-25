@@ -41,6 +41,33 @@
   --ai-shadow: 0 10px 35px rgba(0, 0, 0, 0.5);
 }
 
+/* ── Light mode token overrides ──────────────────────────────────────────
+   Ensures legacy CSS components (AIChat, PdfViewer, internal chrome) keep
+   crisp dark text on light surfaces when .theme-dark is not on <html>. */
+html:not(.theme-dark) {
+  --bg: rgb(var(--c-surface));
+  --border: rgba(15, 23, 42, 0.10);
+  --text-main: rgb(var(--c-on-surface));
+  --text-muted: rgb(var(--c-on-surface-variant));
+  --surface: rgb(var(--c-surface-container));
+  --surface-hover: rgb(var(--c-surface-container-high));
+  --surface-active: rgb(var(--c-surface-container-high));
+  --surface-color: rgb(var(--c-surface-container));
+  --chrome-bg: rgb(var(--c-surface-container-low));
+  --chrome-strip: rgb(var(--c-surface-container-low));
+  --chrome-surface: rgb(var(--c-surface-container));
+  --chrome-hover: rgb(var(--c-surface-container-high));
+  --chrome-border: rgba(15, 23, 42, 0.10);
+  --ai-bg: rgba(248, 249, 252, 0.96);
+  --ai-surface: #ffffff;
+  --ai-subtle: rgba(15, 23, 42, 0.045);
+  --ai-hover: rgba(15, 23, 42, 0.075);
+  --ai-border: rgba(15, 23, 42, 0.11);
+  --ai-fg: rgb(var(--c-on-surface));
+  --ai-muted: rgb(var(--c-on-surface-variant));
+  --ai-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+}
+
 /* ── Dark mode ──────────────────────────────────────────────────────────
    Applied to <html> as .theme-dark by useTheme(). Grayish-black surfaces
    (not pure black) so the tab strip still reads as a surface. No gradients.

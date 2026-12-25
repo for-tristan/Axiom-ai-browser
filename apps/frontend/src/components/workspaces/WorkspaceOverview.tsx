@@ -3,6 +3,7 @@ import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { SiteFavicon } from "../common/SiteFavicon";
 import { AxiomAiIcon } from "../common/AxiomAiIcon";
 import { TrashBinIcon } from "../common/ToolbarIcons";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { buildSearchUrl } from "../../hooks/useSearchEngine";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
 import { useWorkspaceFiles } from "../../hooks/useWorkspaceFiles";
@@ -52,6 +53,7 @@ export interface WorkspaceOverviewProps {
   onRunDeepResearch?: (query: string) => void;
   onDeleteReport?: (reportId: string) => void;
   onExportReport?: (report: ResearchReport) => void;
+  onAddClip?: (quote: string, sourceTitle: string, sourceUrl: string) => void;
   onDeleteClip?: (clipId: string) => void;
   searchEngineId?: SearchEngineId;
   onOpenWorkspacePdf?: (name: string, blob: Blob, askAi?: boolean) => void;
@@ -236,9 +238,246 @@ function isUrlLike(value: string): boolean {
   );
 }
 
-function renderInlineMarkdown(text: string): ReactNode[] {
-  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+function stripMarkdownForPreview(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^>\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function slugifyHeading(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "section";
+}
+
+function extractDocSections(markdown: string): Array<{ id: string; title: string }> {
+  const sections: Array<{ id: string; title: string }> = [];
+  const seen = new Map<string, number>();
+  for (const rawLine of markdown.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.startsWith("## ") && !line.startsWith("### ")) {
+      const title = stripMarkdownForPreview(line.slice(3));
+      if (!title) continue;
+      const base = slugifyHeading(title);
+      const count = seen.get(base) ?? 0;
+      seen.set(base, count + 1);
+      sections.push({
+        id: count === 0 ? `doc-${base}` : `doc-${base}-${count}`,
+        title,
+      });
+    }
+  }
+  return sections;
+}
+
+function toAcademicTitle(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "Untitled Research Paper";
+  if (trimmed === trimmed.toLowerCase()) {
+    const minor = new Set(["a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "with"]);
+    return trimmed
+      .split(/\s+/)
+      .map((word, idx) =>
+        idx > 0 && minor.has(word)
+          ? word
+          : word.charAt(0).toUpperCase() + word.slice(1),
+      )
+      .join(" ");
+  }
+  return trimmed;
+}
+
+function countWords(text: string): number {
+  const cleaned = stripMarkdownForPreview(text);
+  if (!cleaned) return 0;
+  return cleaned.split(/\s+/).filter(Boolean).length;
+}
+
+function hasLeadingNumber(text: string): boolean {
+  return /^(\d+(\.\d+)*[.)]?|[IVXLCDM]+\.)\s+/.test(text.trim());
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function printStructuredReport(report: ResearchReport, workspaceName: string) {
+  const printWin = window.open("", "_blank", "width=900,height=700");
+  if (!printWin) return;
+  const paperTitle = toAcademicTitle(report.title);
+  const dateStr = new Date(report.updatedAt).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+  const words = countWords(report.markdown || report.summary || "");
+  const formatInline = (str: string) =>
+    escapeHtml(str)
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2">$1</a>');
+
+  const htmlParts: string[] = [];
+  const lines = (report.markdown || "").split(/\r?\n/);
+  let inUl = false;
+  let inOl = false;
+  let inCode = false;
+  let h2Num = 0;
+  let h3Num = 0;
+  const closeLists = () => {
+    if (inUl) { htmlParts.push("</ul>"); inUl = false; }
+    if (inOl) { htmlParts.push("</ol>"); inOl = false; }
+  };
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    const line = raw.trim();
+    if (line.startsWith("```")) {
+      closeLists();
+      if (!inCode) { htmlParts.push("<pre><code>"); inCode = true; }
+      else { htmlParts.push("</code></pre>"); inCode = false; }
+      continue;
+    }
+    if (inCode) { htmlParts.push(`${escapeHtml(raw)}\n`); continue; }
+    if (!line) { closeLists(); continue; }
+    if (
+      line.includes("|") &&
+      i + 1 < lines.length &&
+      /^\|?\s*[:-]+(?:\s*\|\s*[:-]+)+\s*\|?$/.test(lines[i + 1].trim())
+    ) {
+      closeLists();
+      const parseRow = (r: string) =>
+        r.replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+      const headers = parseRow(line);
+      htmlParts.push(`<table><thead><tr>${headers.map((h) => `<th>${formatInline(h)}</th>`).join("")}</tr></thead><tbody>`);
+      i += 2;
+      while (i < lines.length && lines[i].trim().includes("|")) {
+        const row = parseRow(lines[i].trim());
+        htmlParts.push(`<tr>${row.map((c) => `<td>${formatInline(c)}</td>`).join("")}</tr>`);
+        i += 1;
+      }
+      i -= 1;
+      htmlParts.push("</tbody></table>");
+      continue;
+    }
+    if (line.startsWith("## ")) {
+      closeLists();
+      const heading = line.slice(3).trim();
+      h2Num += 1;
+      h3Num = 0;
+      const label = hasLeadingNumber(heading) ? heading : `${h2Num}. ${heading}`;
+      htmlParts.push(`<h2>${formatInline(label)}</h2>`);
+    } else if (line.startsWith("### ")) {
+      closeLists();
+      const heading = line.slice(4).trim();
+      h3Num += 1;
+      const label = hasLeadingNumber(heading) || h2Num === 0 ? heading : `${h2Num}.${h3Num} ${heading}`;
+      htmlParts.push(`<h3>${formatInline(label)}</h3>`);
+    } else if (line.startsWith("# ")) {
+      closeLists();
+      htmlParts.push(`<h2>${formatInline(line.slice(2).trim())}</h2>`);
+    } else if (/^[-*]\s+/.test(line)) {
+      if (inOl) { htmlParts.push("</ol>"); inOl = false; }
+      if (!inUl) { htmlParts.push("<ul>"); inUl = true; }
+      htmlParts.push(`<li>${formatInline(line.replace(/^[-*]\s+/, ""))}</li>`);
+    } else if (/^\d+\.\s+/.test(line)) {
+      if (inUl) { htmlParts.push("</ul>"); inUl = false; }
+      if (!inOl) { htmlParts.push("<ol>"); inOl = true; }
+      htmlParts.push(`<li>${formatInline(line.replace(/^\d+\.\s+/, ""))}</li>`);
+    } else if (line.startsWith("> ")) {
+      closeLists();
+      htmlParts.push(`<blockquote>${formatInline(line.slice(2))}</blockquote>`);
+    } else {
+      closeLists();
+      htmlParts.push(`<p>${formatInline(line)}</p>`);
+    }
+  }
+  closeLists();
+  if (inCode) htmlParts.push("</code></pre>");
+
+  const sourcesHtml = report.sources.length
+    ? `<h2>References</h2><div class="refs">${report.sources
+        .map((s, idx) => `<div class="ref-item"><span class="ref-num">[${idx + 1}]</span><span>${escapeHtml(s.title || s.url)}. Available: <a href="${escapeHtml(s.url)}">${escapeHtml(s.url)}</a></span></div>`)
+        .join("")}</div>`
+    : "";
+
+  printWin.document.write(`<!doctype html><html><head><title>${escapeHtml(paperTitle)}</title>
+<style>
+  @page { margin: 22mm 20mm; }
+  body { font-family: Georgia, Cambria, "Times New Roman", serif; color: #1c1917; background: #fff; max-width: 720px; margin: 36px auto; padding: 0 28px; line-height: 1.72; font-size: 11pt; }
+  .running-head { display: flex; justify-content: space-between; font-size: 8.5pt; letter-spacing: 0.12em; text-transform: uppercase; color: #57534e; padding-bottom: 6px; border-bottom: 0.75pt solid #d6d3d1; margin-bottom: 28px; }
+  h1 { text-align: center; font-size: 20pt; font-weight: 700; line-height: 1.25; margin: 0 0 8px; color: #0c0a09; }
+  .author { text-align: center; font-size: 10pt; color: #44403c; margin-bottom: 22px; }
+  .abstract { max-width: 580px; margin: 0 auto 26px; padding: 12px 16px; border-top: 0.75pt solid #292524; border-bottom: 0.75pt solid #292524; }
+  .abstract-label { text-align: center; font-size: 8.5pt; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; margin-bottom: 6px; color: #292524; }
+  .abstract p { margin: 0; font-size: 9.8pt; font-style: italic; text-align: justify; color: #292524; line-height: 1.62; }
+  h2 { font-size: 11.5pt; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; margin: 26px 0 10px; padding-bottom: 3px; border-bottom: 0.75pt solid #a8a29e; color: #0c0a09; }
+  h3 { font-size: 10.8pt; font-weight: 700; font-style: italic; margin: 16px 0 6px; color: #1c1917; }
+  p { margin: 0 0 10px; text-align: justify; hyphens: auto; }
+  ul, ol { margin: 6px 0 12px 22px; }
+  li { margin-bottom: 4px; }
+  blockquote { border-left: 2pt solid #a8a29e; margin: 14px 18px; padding: 2px 14px; color: #44403c; font-style: italic; }
+  pre { background: #f5f5f4; padding: 10px 14px; font-family: "Source Code Pro", Consolas, monospace; font-size: 8.8pt; overflow-x: auto; border-top: 0.75pt solid #d6d3d1; border-bottom: 0.75pt solid #d6d3d1; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 9.5pt; border-top: 1.5pt solid #1c1917; border-bottom: 1.5pt solid #1c1917; }
+  th { border-bottom: 0.75pt solid #44403c; text-align: left; padding: 6px 8px; font-weight: 700; }
+  td { padding: 5px 8px; vertical-align: top; }
+  .refs { margin-top: 10px; font-size: 9.5pt; }
+  .ref-item { display: grid; grid-template-columns: 28px 1fr; gap: 6px; margin-bottom: 7px; }
+  .ref-num { font-variant-numeric: tabular-nums; color: #44403c; }
+  a { color: #1d4ed8; text-decoration: none; }
+  .running-foot { margin-top: 34px; padding-top: 8px; border-top: 0.75pt solid #d6d3d1; display: flex; justify-content: space-between; font-size: 8.5pt; color: #78716c; }
+  @media print { body { margin: 0 auto; padding: 0; } }
+</style></head><body>
+<div class="running-head"><span>${escapeHtml(workspaceName)} · Research Paper</span><span>${escapeHtml(dateStr)}${words > 0 ? ` · ${words} words` : ""}</span></div>
+<h1>${escapeHtml(paperTitle)}</h1>
+<div class="author">${escapeHtml(workspaceName)} Workspace Research Archive · ${report.sources.length} ${report.sources.length === 1 ? "Reference" : "References"}</div>
+${report.summary ? `<div class="abstract"><div class="abstract-label">Abstract</div><p>${formatInline(stripMarkdownForPreview(report.summary))}</p></div>` : ""}
+${htmlParts.join("\n")}
+${sourcesHtml}
+<div class="running-foot"><span>${escapeHtml(workspaceName)} Workspace</span><span>End of Document</span></div>
+</body></html>`);
+  printWin.document.close();
+  printWin.focus();
+  window.setTimeout(() => { printWin.print(); }, 250);
+}
+
+function renderInlineMarkdown(
+  text: string,
+  onOpenLink?: (url: string) => void,
+): ReactNode[] {
+  const parts = text.split(/(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g);
   return parts.map((part, index) => {
+    const linkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+    if (linkMatch) {
+      const [, label, href] = linkMatch;
+      return (
+        <a
+          key={index}
+          href={href}
+          onClick={(e) => {
+            if (onOpenLink) {
+              e.preventDefault();
+              onOpenLink(href);
+            }
+          }}
+          className="text-primary underline decoration-primary/40 hover:decoration-primary underline-offset-2"
+        >
+          {label}
+        </a>
+      );
+    }
     if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
       return (
         <code
@@ -256,76 +495,287 @@ function renderInlineMarkdown(text: string): ReactNode[] {
         </strong>
       );
     }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <em key={index} className="italic text-on-surface/95">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
     return <span key={index}>{part}</span>;
   });
 }
 
-function ReportMarkdownBody({ markdown }: { markdown: string }) {
-  const blocks = useMemo(() => markdown.split(/\r?\n/), [markdown]);
+type DocBlock =
+  | { type: "h1"; text: string }
+  | { type: "h2"; text: string; id: string }
+  | { type: "h3"; text: string; id: string }
+  | { type: "hr" }
+  | { type: "blockquote"; lines: string[] }
+  | { type: "ul"; items: string[] }
+  | { type: "ol"; items: string[] }
+  | { type: "code"; lang: string; code: string }
+  | { type: "table"; headers: string[]; rows: string[][] }
+  | { type: "p"; text: string };
+
+function ReportMarkdownBody({
+  markdown,
+  onOpenLink,
+  paperMode = true,
+}: {
+  markdown: string;
+  onOpenLink?: (url: string) => void;
+  paperMode?: boolean;
+}) {
+  const blocks = useMemo<DocBlock[]>(() => {
+    const out: DocBlock[] = [];
+    const lines = markdown.split(/\r?\n/);
+    const seen = new Map<string, number>();
+    const nextId = (rawTitle: string) => {
+      const base = slugifyHeading(stripMarkdownForPreview(rawTitle));
+      const count = seen.get(base) ?? 0;
+      seen.set(base, count + 1);
+      return count === 0 ? `doc-${base}` : `doc-${base}-${count}`;
+    };
+
+    let i = 0;
+    while (i < lines.length) {
+      const raw = lines[i];
+      const line = raw.trim();
+
+      if (!line) {
+        i += 1;
+        continue;
+      }
+
+      if (line.startsWith("```")) {
+        const lang = line.slice(3).trim();
+        const codeLines: string[] = [];
+        i += 1;
+        while (i < lines.length && !lines[i].trim().startsWith("```")) {
+          codeLines.push(lines[i]);
+          i += 1;
+        }
+        i += 1;
+        out.push({ type: "code", lang, code: codeLines.join("\n") });
+        continue;
+      }
+
+      if (/^[-*_]{3,}$/.test(line)) {
+        out.push({ type: "hr" });
+        i += 1;
+        continue;
+      }
+
+      if (line.startsWith("### ")) {
+        const text = line.slice(4).trim();
+        out.push({ type: "h3", text, id: nextId(text) });
+        i += 1;
+        continue;
+      }
+
+      if (line.startsWith("## ")) {
+        const text = line.slice(3).trim();
+        out.push({ type: "h2", text, id: nextId(text) });
+        i += 1;
+        continue;
+      }
+
+      if (line.startsWith("# ")) {
+        out.push({ type: "h1", text: line.slice(2).trim() });
+        i += 1;
+        continue;
+      }
+
+      if (line.startsWith("> ")) {
+        const qLines: string[] = [];
+        while (i < lines.length && lines[i].trim().startsWith("> ")) {
+          qLines.push(lines[i].trim().slice(2));
+          i += 1;
+        }
+        out.push({ type: "blockquote", lines: qLines });
+        continue;
+      }
+
+      if (
+        line.includes("|") &&
+        i + 1 < lines.length &&
+        /^\|?\s*[:-]+(?:\s*\|\s*[:-]+)+\s*\|?$/.test(lines[i + 1].trim())
+      ) {
+        const parseRow = (rowLine: string) =>
+          rowLine
+            .replace(/^\|/, "")
+            .replace(/\|$/, "")
+            .split("|")
+            .map((cell) => cell.trim());
+        const headers = parseRow(line);
+        const rows: string[][] = [];
+        i += 2;
+        while (i < lines.length && lines[i].trim().includes("|")) {
+          rows.push(parseRow(lines[i].trim()));
+          i += 1;
+        }
+        out.push({ type: "table", headers, rows });
+        continue;
+      }
+
+      if (/^[-*]\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+          items.push(lines[i].trim().replace(/^[-*]\s+/, ""));
+          i += 1;
+        }
+        out.push({ type: "ul", items });
+        continue;
+      }
+
+      if (/^\d+\.\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+          items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
+          i += 1;
+        }
+        out.push({ type: "ol", items });
+        continue;
+      }
+
+      out.push({ type: "p", text: line });
+      i += 1;
+    }
+
+    return out;
+  }, [markdown]);
+
+  let h2Counter = 0;
+  let h3Counter = 0;
+  const ink = paperMode ? "text-[#1C1917]" : "text-[#ECEBE8]";
+  const inkMuted = paperMode ? "text-[#57534E]" : "text-[#A8A29E]";
+  const ruleSubtle = paperMode ? "border-[#D6D3D1]" : "border-white/15";
+  const ruleStrong = paperMode ? "border-[#1C1917]" : "border-white/75";
+  const codeBg = paperMode ? "bg-[#F5F4F0] text-[#1C1917]" : "bg-white/[0.06] text-[#ECEBE8]";
 
   return (
-    <div className="flex flex-col gap-2.5 text-[13.5px] leading-6 text-on-surface/90">
-      {blocks.map((rawLine, idx) => {
-        const line = rawLine.trim();
-        if (!line) {
-          return <div key={idx} className="h-1" aria-hidden="true" />;
+    <div
+      className={`flex flex-col gap-3.5 text-[15px] leading-[1.82] ${ink}`}
+      style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif' }}
+    >
+      {blocks.map((block, idx) => {
+        if (block.type === "hr") {
+          return <hr key={idx} className={`${ruleSubtle} my-3`} />;
         }
-        if (line.startsWith("### ")) {
-          return (
-            <h4
-              key={idx}
-              className="font-title text-[14px] font-semibold tracking-[-0.01em] text-on-surface pt-2"
-            >
-              {renderInlineMarkdown(line.slice(4))}
-            </h4>
-          );
-        }
-        if (line.startsWith("## ")) {
-          return (
-            <h3
-              key={idx}
-              className="font-title text-[15.5px] font-semibold tracking-[-0.01em] text-on-surface pt-3"
-            >
-              {renderInlineMarkdown(line.slice(3))}
-            </h3>
-          );
-        }
-        if (line.startsWith("# ")) {
+        if (block.type === "h1") {
           return (
             <h2
               key={idx}
-              className="font-title text-[17px] font-semibold tracking-[-0.015em] text-on-surface pt-2"
+              className={`text-center text-[19px] font-bold tracking-[-0.01em] pt-3 pb-1 ${ink}`}
             >
-              {renderInlineMarkdown(line.slice(2))}
+              {renderInlineMarkdown(block.text, onOpenLink)}
             </h2>
           );
         }
-        if (line.startsWith("> ")) {
+        if (block.type === "h2") {
+          h2Counter += 1;
+          h3Counter = 0;
+          const numbered = hasLeadingNumber(block.text)
+            ? block.text
+            : `${h2Counter}. ${block.text}`;
+          return (
+            <h3
+              key={idx}
+              id={block.id}
+              className={`scroll-mt-6 text-[13.5px] font-bold uppercase tracking-[0.06em] pt-5 pb-1.5 border-b ${ruleSubtle} ${ink}`}
+            >
+              {renderInlineMarkdown(numbered, onOpenLink)}
+            </h3>
+          );
+        }
+        if (block.type === "h3") {
+          h3Counter += 1;
+          const numbered =
+            hasLeadingNumber(block.text) || h2Counter === 0
+              ? block.text
+              : `${h2Counter}.${h3Counter} ${block.text}`;
+          return (
+            <h4
+              key={idx}
+              id={block.id}
+              className={`scroll-mt-6 text-[14.5px] font-bold italic pt-2.5 ${ink}`}
+            >
+              {renderInlineMarkdown(numbered, onOpenLink)}
+            </h4>
+          );
+        }
+        if (block.type === "blockquote") {
           return (
             <blockquote
               key={idx}
-              className="pl-3.5 border-l-2 border-primary/50 text-on-surface-variant italic"
+              className={`pl-4 pr-2 py-0.5 border-l-2 ${ruleSubtle} italic ${inkMuted} my-1`}
             >
-              {renderInlineMarkdown(line.slice(2))}
+              {block.lines.map((qLine, qIdx) => (
+                <p key={qIdx}>{renderInlineMarkdown(qLine, onOpenLink)}</p>
+              ))}
             </blockquote>
           );
         }
-        if (/^[-*]\s+/.test(line)) {
+        if (block.type === "code") {
           return (
-            <div key={idx} className="flex items-start gap-2 pl-1">
-              <span
-                className="mt-[9px] w-1.5 h-1.5 rounded-full bg-primary/70 shrink-0"
-                aria-hidden="true"
-              />
-              <span className="flex-1 min-w-0">
-                {renderInlineMarkdown(line.replace(/^[-*]\s+/, ""))}
-              </span>
+            <pre
+              key={idx}
+              className={`border-y ${ruleSubtle} ${codeBg} px-4 py-3 overflow-x-auto font-mono text-[12px] leading-5`}
+            >
+              <code>{block.code}</code>
+            </pre>
+          );
+        }
+        if (block.type === "table") {
+          return (
+            <div key={idx} className="overflow-x-auto my-2">
+              <table className={`w-full border-collapse text-left text-[13.5px] border-t-2 border-b-2 ${ruleStrong}`}>
+                <thead className={`border-b ${ruleSubtle}`}>
+                  <tr>
+                    {block.headers.map((h, hIdx) => (
+                      <th key={hIdx} className={`px-3 py-2 font-bold ${ink}`}>
+                        {renderInlineMarkdown(h, onOpenLink)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rIdx) => (
+                    <tr key={rIdx} className={rIdx > 0 ? `border-t ${ruleSubtle}` : ""}>
+                      {row.map((cell, cIdx) => (
+                        <td key={cIdx} className={`px-3 py-2 align-top ${ink}`}>
+                          {renderInlineMarkdown(cell, onOpenLink)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           );
         }
+        if (block.type === "ul") {
+          return (
+            <ul key={idx} className="list-disc pl-7 space-y-1.5">
+              {block.items.map((item, iIdx) => (
+                <li key={iIdx}>{renderInlineMarkdown(item, onOpenLink)}</li>
+              ))}
+            </ul>
+          );
+        }
+        if (block.type === "ol") {
+          return (
+            <ol key={idx} className="list-decimal pl-7 space-y-1.5">
+              {block.items.map((item, iIdx) => (
+                <li key={iIdx}>{renderInlineMarkdown(item, onOpenLink)}</li>
+              ))}
+            </ol>
+          );
+        }
         return (
-          <p key={idx} className="text-on-surface/90">
-            {renderInlineMarkdown(line)}
+          <p key={idx} className={`text-justify [hyphens:auto] ${ink}`}>
+            {renderInlineMarkdown(block.text, onOpenLink)}
           </p>
         );
       })}
@@ -390,6 +840,7 @@ export function WorkspaceOverview({
   onRunDeepResearch,
   onDeleteReport,
   onExportReport,
+  onAddClip,
   onDeleteClip,
   searchEngineId,
   onOpenWorkspacePdf,
@@ -397,7 +848,41 @@ export function WorkspaceOverview({
   const [activeFilter, setActiveFilter] = useState<string>("all");
   const [searchMode, setSearchMode] = useState<OmniSearchMode>("tabs");
   const [activeReport, setActiveReport] = useState<ResearchReport | null>(null);
+  const [reportPaperTheme, setReportPaperTheme] = useState<"paper" | "dark">("paper");
+  const [copiedReportId, setCopiedReportId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: "report" | "clip" | "file";
+    id: string;
+    label: string;
+    closeLightbox?: boolean;
+  } | null>(null);
   const [openMenuTabId, setOpenMenuTabId] = useState<number | null>(null);
+  const [isAddingClip, setIsAddingClip] = useState(false);
+  const [newClipQuote, setNewClipQuote] = useState("");
+  const [newClipSource, setNewClipSource] = useState("");
+  const [copiedClipId, setCopiedClipId] = useState<string | null>(null);
+
+  function handleSaveManualClip() {
+    const quote = newClipQuote.trim();
+    if (!quote) return;
+    const sourceRaw = newClipSource.trim();
+    const isUrl = /^https?:\/\//i.test(sourceRaw);
+    const sourceUrl = isUrl ? sourceRaw : "axiom://workspaces";
+    const sourceTitle = sourceRaw || `${activeWorkspace.name} Note`;
+    if (onAddClip) {
+      onAddClip(quote, sourceTitle, sourceUrl);
+    } else {
+      researchStore.addClip({
+        workspaceId: activeWorkspace.id,
+        quote,
+        sourceTitle,
+        sourceUrl,
+      });
+    }
+    setNewClipQuote("");
+    setNewClipSource("");
+    setIsAddingClip(false);
+  }
   const openMenuRef = useRef<HTMLDivElement | null>(null);
   const snapshotInputRef = useRef<HTMLInputElement | null>(null);
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -417,10 +902,11 @@ export function WorkspaceOverview({
   } = useWorkspaceFiles(activeWorkspace.id);
 
   const filteredWorkspaceFiles = useMemo(() => {
+    if (searchMode !== "tabs") return workspaceFiles;
     const q = query.trim().toLowerCase();
     if (!q) return workspaceFiles;
     return workspaceFiles.filter((f) => f.name.toLowerCase().includes(q));
-  }, [workspaceFiles, query]);
+  }, [workspaceFiles, query, searchMode]);
 
   useEffect(() => {
     if (!lightboxState) return;
@@ -610,6 +1096,7 @@ export function WorkspaceOverview({
         : effectiveFilter === "pinned"
           ? openContentTabs.filter((t) => Boolean(t.pinned))
           : openContentTabs.filter((t) => t.folderId === effectiveFilter);
+    if (searchMode !== "tabs") return byFolder;
     const q = query.trim().toLowerCase();
     if (!q) return byFolder;
     return byFolder.filter(
@@ -617,7 +1104,7 @@ export function WorkspaceOverview({
         (t.title || "").toLowerCase().includes(q) ||
         (t.url || t.initialUrl || "").toLowerCase().includes(q),
     );
-  }, [effectiveFilter, openContentTabs, query]);
+  }, [effectiveFilter, openContentTabs, query, searchMode]);
 
   function openExternalLink(url: string) {
     if (onOpenUrl) {
@@ -625,13 +1112,6 @@ export function WorkspaceOverview({
       return;
     }
     window.open(url, "_blank", "noopener,noreferrer");
-  }
-
-  function focusDeepResearchInput() {
-    setSearchMode("research");
-    window.requestAnimationFrame(() => {
-      homeSearchInputRef.current?.focus();
-    });
   }
 
   function handleDeleteReport(reportId: string) {
@@ -734,14 +1214,14 @@ export function WorkspaceOverview({
             ·{" "}
             {openContentTabs.length === 0
               ? "0 open tabs"
-              : `${activeTabs.length} ${activeTabs.length === 1 ? "tab" : "tabs"}`}
+              : `${openContentTabs.length} ${openContentTabs.length === 1 ? "tab" : "tabs"}`}
           </span>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <span
             title="Workspace state is saved locally"
-            className="inline-flex items-center gap-1.5 bg-surface-container-low border border-outline-subtle/70 rounded-full px-2.5 py-0.5 text-[11px] font-label text-on-surface-variant"
+            className="hidden sm:inline-flex items-center gap-1.5 bg-surface-container-low border border-outline-subtle/70 rounded-full px-2.5 py-0.5 text-[11px] font-label text-on-surface-variant"
           >
             <span
               className={`w-1.5 h-1.5 rounded-full ${isDark ? "bg-emerald-400" : "bg-emerald-600"}`}
@@ -830,12 +1310,12 @@ export function WorkspaceOverview({
       {!embeddedSidebar && workspaces && workspaces.length > 0 && (
         <nav
           aria-label="Workspace switcher"
-          className="w-full px-6 py-2 border-b border-outline-subtle/50 bg-surface-container-low/40 flex items-center gap-2 overflow-x-auto shrink-0"
+          className="w-full px-6 py-2 border-b border-outline-subtle/50 bg-surface-container-low/40 flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0"
         >
           {workspaces.map((ws) => {
             const isActive = ws.id === activeWorkspace.id;
             const count =
-              tabCountByWorkspace?.[ws.id] ?? (isActive ? activeTabs.length : 0);
+              tabCountByWorkspace?.[ws.id] ?? (isActive ? openContentTabs.length : 0);
 
             return (
               <button
@@ -900,12 +1380,12 @@ export function WorkspaceOverview({
       )}
 
       {/* Scrollable Workspace Overview Canvas */}
-      <div className="ws-view-fade flex-1 overflow-y-auto px-6 py-8 flex flex-col items-center relative">
+      <div className="ws-view-fade flex-1 overflow-y-auto overflow-x-hidden px-6 py-8 flex flex-col items-center relative">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-[340px]"
           style={{
-            background: `radial-gradient(640px 260px at 50% 0%, ${activeWorkspace.color}14, transparent 72%)`,
+            background: "radial-gradient(640px 260px at 50% 0%, rgb(var(--c-primary) / 0.08), transparent 72%)",
           }}
         />
 
@@ -957,7 +1437,8 @@ export function WorkspaceOverview({
                       }
                       onQueryChange("");
                     } else {
-                      focusDeepResearchInput();
+                      setSearchMode("research");
+                      homeSearchInputRef.current?.focus();
                     }
                     return;
                   }
@@ -1061,46 +1542,21 @@ export function WorkspaceOverview({
                   {workspaceReports.length}
                 </span>
               </div>
-
-              {workspaceReports.length > 0 && (
-                <button
-                  type="button"
-                  onClick={focusDeepResearchInput}
-                  className="tactile-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline-subtle hover:border-primary/40 font-label text-[11.5px] text-on-surface-variant hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                >
-                  <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
-                    add
-                  </span>
-                  <span>New Deep Research</span>
-                </button>
-              )}
             </div>
 
             {workspaceReports.length === 0 ? (
-              <div className="rounded-xl bg-surface-container-low/75 border border-dashed border-outline-subtle px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0">
-                    <AxiomAiIcon size={20} className="text-primary shrink-0" />
-                  </div>
-                  <div className="flex flex-col gap-0.5 min-w-0">
-                    <h3 className="font-title text-[13.5px] font-medium text-on-surface">
-                      No research reports saved yet
-                    </h3>
-                    <p className="font-body text-body-sm text-on-surface-variant">
-                      Run a multi-source Deep Research synthesis to save structured reports in this workspace.
-                    </p>
-                  </div>
+              <div className="rounded-xl bg-surface-container-low/75 border border-dashed border-outline-subtle px-6 py-5 flex items-center gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0">
+                  <AxiomAiIcon size={20} className="text-primary shrink-0" />
                 </div>
-                <button
-                  type="button"
-                  onClick={focusDeepResearchInput}
-                  className="tactile-press shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/30 hover:border-primary/50 font-label text-[12px] text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                >
-                  <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
-                    add
-                  </span>
-                  <span>New Deep Research</span>
-                </button>
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <h3 className="font-title text-[13.5px] font-medium text-on-surface">
+                    No research reports saved yet
+                  </h3>
+                  <p className="font-body text-body-sm text-on-surface-variant">
+                    Select Deep Research in the search bar above to generate structured documentation reports for this workspace.
+                  </p>
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -1121,7 +1577,13 @@ export function WorkspaceOverview({
                         </span>
                         <button
                           type="button"
-                          onClick={() => handleDeleteReport(report.id)}
+                          onClick={() =>
+                            setPendingDelete({
+                              kind: "report",
+                              id: report.id,
+                              label: report.title,
+                            })
+                          }
                           aria-label={`Delete report ${report.title}`}
                           title="Delete report"
                           className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-red-500 hover:bg-surface-container-high opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
@@ -1138,7 +1600,7 @@ export function WorkspaceOverview({
                         {report.title}
                       </h3>
                       <p className="font-body text-body-sm text-on-surface-variant line-clamp-2">
-                        {report.summary || "No executive summary available."}
+                        {stripMarkdownForPreview(report.summary || "") || "No executive summary available."}
                       </p>
                     </div>
 
@@ -1198,22 +1660,12 @@ export function WorkspaceOverview({
                   <button
                     type="button"
                     onClick={() => onAddTab?.()}
-                    className="tactile-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-subtle/80 hover:border-outline-focus/40 font-label text-[12px] text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                    className="tactile-press inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-subtle/80 hover:border-outline-focus/40 font-label text-[12px] text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
                   >
                     <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                       add
                     </span>
                     <span>New Tab</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAskAI(`Help me plan my ${activeWorkspace.name} workspace.`)
-                    }
-                    className="tactile-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/30 hover:border-primary/50 font-label text-[12px] text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                  >
-                    <AxiomAiIcon size={15} className="text-primary shrink-0" />
-                    <span>Ask Axiom AI</span>
                   </button>
                 </div>
               </div>
@@ -1246,8 +1698,8 @@ export function WorkspaceOverview({
                       style={
                         effectiveFilter === "all"
                           ? {
-                              backgroundColor: `${activeWorkspace.color}1c`,
-                              borderColor: `${activeWorkspace.color}66`,
+                              backgroundColor: "rgb(var(--c-primary) / 0.14)",
+                              borderColor: "rgb(var(--c-primary) / 0.42)",
                             }
                           : undefined
                       }
@@ -1269,8 +1721,8 @@ export function WorkspaceOverview({
                         style={
                           effectiveFilter === "pinned"
                             ? {
-                                backgroundColor: `${activeWorkspace.color}1c`,
-                                borderColor: `${activeWorkspace.color}66`,
+                                backgroundColor: "rgb(var(--c-primary) / 0.14)",
+                                borderColor: "rgb(var(--c-primary) / 0.42)",
                               }
                             : undefined
                         }
@@ -1284,7 +1736,7 @@ export function WorkspaceOverview({
                           className="material-symbols-outlined text-[12px]"
                           style={
                             effectiveFilter === "pinned"
-                              ? { color: activeWorkspace.color }
+                              ? { color: "rgb(var(--c-primary))" }
                               : undefined
                           }
                           aria-hidden="true"
@@ -1309,8 +1761,8 @@ export function WorkspaceOverview({
                           style={
                             isActive
                               ? {
-                                  backgroundColor: `${activeWorkspace.color}1c`,
-                                  borderColor: `${activeWorkspace.color}66`,
+                                  backgroundColor: "rgb(var(--c-primary) / 0.14)",
+                                  borderColor: "rgb(var(--c-primary) / 0.42)",
                                 }
                               : undefined
                           }
@@ -1322,7 +1774,7 @@ export function WorkspaceOverview({
                         >
                           <span
                             className="material-symbols-outlined text-[12px]"
-                            style={isActive ? { color: activeWorkspace.color } : undefined}
+                            style={isActive ? { color: "rgb(var(--c-primary))" } : undefined}
                             aria-hidden="true"
                           >
                             folder
@@ -1368,38 +1820,51 @@ export function WorkspaceOverview({
                       onClick={() => onSelectTab(tab.id)}
                       onKeyDown={(e) => handleCardKeyDown(e, tab.id)}
                       style={{ animationDelay: `${Math.min(idx * 40, 240)}ms` }}
-                      className="ws-card-enter tactile-press group relative rounded-xl bg-surface-container-low/85 hover:bg-surface-container border border-outline-subtle/80 hover:border-outline-focus/45 p-3.5 flex flex-col gap-3 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                      className={`ws-card-enter tactile-press group relative rounded-xl bg-surface-container-low/85 hover:bg-surface-container border border-outline-subtle/80 hover:border-outline-focus/45 p-3.5 flex flex-col gap-3 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                        openMenuTabId === tab.id ? "z-30" : "z-0"
+                      }`}
                     >
                       {/* Visual Preview Box */}
-                      <div className="h-28 w-full rounded-lg bg-surface border border-outline-subtle/60 relative overflow-hidden p-3 flex flex-col justify-between">
-                        {tab.thumbnail ? (
-                          <>
-                            <img
-                              src={tab.thumbnail}
-                              alt=""
-                              className="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
-                            />
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/20"
-                            />
-                          </>
-                        ) : (
-                          <>
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-x-0 top-0 h-10"
-                              style={{
-                                background: `linear-gradient(180deg, ${activeWorkspace.color}14 0%, transparent 100%)`,
-                              }}
-                            />
+                      <div className="h-28 w-full rounded-lg bg-surface border border-outline-subtle/60 relative p-3 flex flex-col justify-between">
+                        <div className="absolute inset-0 rounded-lg overflow-hidden pointer-events-none">
+                          {tab.thumbnail ? (
+                            <>
+                              <img
+                                src={tab.thumbnail}
+                                alt=""
+                                className="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
+                              />
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/20"
+                              />
+                            </>
+                          ) : (
+                            <>
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-x-0 top-0 h-10"
+                                style={{
+                                  background: "linear-gradient(180deg, rgb(var(--c-primary) / 0.1) 0%, transparent 100%)",
+                                }}
+                              />
 
-                            <CardPreviewWireframe
-                              variant={tab.id % 3}
-                              color={activeWorkspace.color}
-                            />
-                          </>
-                        )}
+                              <CardPreviewWireframe
+                                variant={tab.id % 3}
+                                color="rgb(var(--c-primary))"
+                              />
+                            </>
+                          )}
+
+                          {tab.loading && (
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-x-0 bottom-0 h-[2px] bg-transparent overflow-hidden"
+                            >
+                              <div className="loading-sweep-bar h-full w-2/5" />
+                            </div>
+                          )}
+                        </div>
 
                         <div className="relative z-10 flex items-start justify-between gap-2">
                           <span className="w-7 h-7 rounded-md bg-surface-container border border-outline-subtle flex items-center justify-center shrink-0">
@@ -1412,8 +1877,7 @@ export function WorkspaceOverview({
                               </span>
                             ) : internalInfo ? (
                               <span
-                                className="material-symbols-outlined text-[15px]"
-                                style={{ color: activeWorkspace.color }}
+                                className="material-symbols-outlined text-[15px] text-primary"
                                 aria-hidden="true"
                               >
                                 {internalInfo.icon}
@@ -1466,8 +1930,8 @@ export function WorkspaceOverview({
                               style={
                                 tab.pinned
                                   ? {
-                                      color: activeWorkspace.color,
-                                      borderColor: `${activeWorkspace.color}55`,
+                                      color: "rgb(var(--c-primary))",
+                                      borderColor: "rgb(var(--c-primary) / 0.4)",
                                     }
                                   : undefined
                               }
@@ -1513,7 +1977,7 @@ export function WorkspaceOverview({
                                 {openMenuTabId === tab.id && (
                                   <div
                                     role="menu"
-                                    className="aether-menu-panel absolute right-0 top-full mt-1 z-30 min-w-[180px] rounded-lg bg-surface-container border border-outline-subtle shadow-[0_14px_34px_-10px_rgba(0,0,0,0.65)] py-1 flex flex-col"
+                                    className="aether-menu-panel !w-[196px] absolute right-0 top-full mt-1.5 z-50 rounded-lg bg-surface-container border border-outline-subtle shadow-[0_14px_34px_-10px_rgba(0,0,0,0.65)] py-1 flex flex-col"
                                   >
                                     {onMoveTabToFolder &&
                                       (workspaceFolders.length > 0 || tab.folderId) && (
@@ -1624,15 +2088,6 @@ export function WorkspaceOverview({
                             </button>
                           </div>
                         </div>
-
-                        {tab.loading && (
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-x-0 bottom-0 h-[2px] bg-transparent overflow-hidden"
-                          >
-                            <div className="loading-sweep-bar h-full w-2/5" />
-                          </div>
-                        )}
                       </div>
 
                       {/* Card Meta */}
@@ -1645,16 +2100,14 @@ export function WorkspaceOverview({
                           <span className="inline-flex max-w-full items-center gap-1 px-2 py-0.5 rounded-md bg-surface-container-high border border-outline-subtle/60 font-label text-[11px] text-on-surface-variant">
                             {folder ? (
                               <span
-                                className="material-symbols-outlined text-[12px] shrink-0"
-                                style={{ color: activeWorkspace.color }}
+                                className="material-symbols-outlined text-[12px] shrink-0 text-primary"
                                 aria-hidden="true"
                               >
                                 folder
                               </span>
                             ) : tab.pinned ? (
                               <span
-                                className="material-symbols-outlined text-[12px] shrink-0"
-                                style={{ color: activeWorkspace.color }}
+                                className="material-symbols-outlined text-[12px] shrink-0 text-primary"
                                 aria-hidden="true"
                               >
                                 keep
@@ -1761,16 +2214,18 @@ export function WorkspaceOverview({
                   e.target.value = "";
                 }}
               />
-              <button
-                type="button"
-                onClick={() => fileUploadInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-subtle font-label text-label-sm text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-              >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  add
-                </span>
-                Add Files
-              </button>
+              {filteredWorkspaceFiles.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => fileUploadInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-subtle font-label text-label-sm text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    add
+                  </span>
+                  Add Files
+                </button>
+              )}
             </div>
 
             {filesError && (
@@ -1824,11 +2279,11 @@ export function WorkspaceOverview({
                       className="group rounded-xl bg-surface-container-low/90 hover:bg-surface-container border border-outline-subtle overflow-hidden flex flex-col cursor-pointer transition-colors"
                     >
                       {isImage && file.thumbnailDataUrl ? (
-                        <div className="h-32 w-full bg-surface-container-high overflow-hidden">
+                        <div className="h-40 w-full bg-surface-container-high/55 p-2 flex items-center justify-center overflow-hidden">
                           <img
                             src={file.thumbnailDataUrl}
                             alt={file.name}
-                            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200 motion-reduce:transition-none"
+                            className="max-w-full max-h-full object-contain rounded-md group-hover:scale-[1.02] transition-transform duration-200 motion-reduce:transition-none"
                           />
                         </div>
                       ) : (
@@ -1892,7 +2347,13 @@ export function WorkspaceOverview({
                               type="button"
                               title="Remove from workspace"
                               aria-label={`Remove ${file.name}`}
-                              onClick={() => void removeWorkspaceFile(file.id)}
+                              onClick={() =>
+                                setPendingDelete({
+                                  kind: "file",
+                                  id: file.id,
+                                  label: file.name,
+                                })
+                              }
                               className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-red-600 dark:hover:text-red-400 hover:bg-surface-container-high transition-colors"
                             >
                               <TrashBinIcon size={14} />
@@ -1909,69 +2370,185 @@ export function WorkspaceOverview({
 
           {/* Saved Clips Horizontal Strip */}
           <section aria-labelledby="saved-clips-heading" className="flex flex-col gap-3 pb-4">
-            <div className="flex items-center gap-2 px-1">
-              <span className="material-symbols-outlined text-[15px] text-on-surface-variant" aria-hidden="true">
-                format_quote
-              </span>
-              <h2
-                id="saved-clips-heading"
-                className="font-label text-label-md text-neutral-90"
-              >
-                Saved Clips
-              </h2>
-              <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-surface-container-low border border-outline-subtle/70 font-label text-[11px] text-on-surface-variant tabular-nums">
-                {workspaceClips.length}
-              </span>
+            <div className="flex items-center justify-between gap-2 flex-wrap px-1">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[15px] text-on-surface-variant" aria-hidden="true">
+                  format_quote
+                </span>
+                <h2
+                  id="saved-clips-heading"
+                  className="font-label text-label-md text-neutral-90"
+                >
+                  Saved Clips
+                </h2>
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-surface-container-low border border-outline-subtle/70 font-label text-[11px] text-on-surface-variant tabular-nums">
+                  {workspaceClips.length}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {workspaceClips.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const digest = workspaceClips
+                        .map((c, i) => `${i + 1}. "${c.quote}" (${c.sourceTitle || hostnameOf(c.sourceUrl)})`)
+                        .join("\n");
+                      onAskAI(
+                        `Synthesize these saved clips from my ${activeWorkspace.name} workspace into key insights and connections:\n\n${digest}`,
+                      );
+                    }}
+                    className="tactile-press inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/12 hover:bg-primary/20 border border-primary/30 font-label text-[11.5px] text-primary transition-colors"
+                  >
+                    <AxiomAiIcon size={13} className="shrink-0" />
+                    <span>Synthesize with AI</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsAddingClip((prev) => !prev)}
+                  className="tactile-press inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-subtle font-label text-[11.5px] text-on-surface transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    {isAddingClip ? "close" : "add"}
+                  </span>
+                  <span>{isAddingClip ? "Cancel" : "Add Clip"}</span>
+                </button>
+              </div>
             </div>
 
+            {isAddingClip && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSaveManualClip();
+                }}
+                className="rounded-xl bg-surface-container-low border border-outline-subtle p-3.5 flex flex-col gap-2.5"
+              >
+                <textarea
+                  value={newClipQuote}
+                  onChange={(e) => setNewClipQuote(e.target.value)}
+                  rows={2}
+                  placeholder="Paste an excerpt, quote, or quick snippet…"
+                  aria-label="Clip excerpt"
+                  autoFocus
+                  className="w-full resize-none rounded-lg bg-surface border border-outline-subtle focus:border-primary/50 focus:outline-none px-3 py-2 font-body text-[12.5px] text-on-surface placeholder:text-on-surface-variant"
+                />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    type="text"
+                    value={newClipSource}
+                    onChange={(e) => setNewClipSource(e.target.value)}
+                    placeholder="Optional source label or URL…"
+                    aria-label="Clip source"
+                    className="flex-1 min-w-[180px] h-8 rounded-lg bg-surface border border-outline-subtle focus:border-primary/50 focus:outline-none px-3 font-body text-[12px] text-on-surface placeholder:text-on-surface-variant"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newClipQuote.trim()}
+                    className="tactile-press h-8 px-3.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-45 font-label text-[12px] transition-colors"
+                  >
+                    Save Clip
+                  </button>
+                </div>
+              </form>
+            )}
+
             {workspaceClips.length === 0 ? (
-              <div className="rounded-xl bg-surface-container-low/60 border border-outline-subtle/70 px-4 py-3 flex items-center gap-2.5 text-on-surface-variant">
-                <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
-                  bookmark_add
-                </span>
-                <p className="font-body text-body-sm">
-                  No saved clips yet — highlight excerpts from pages to keep them handy in this workspace.
-                </p>
+              <div className="rounded-xl bg-surface-container-low/60 border border-outline-subtle/70 px-4 py-3 flex items-center justify-between gap-3 text-on-surface-variant">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
+                    bookmark_add
+                  </span>
+                  <p className="font-body text-body-sm">
+                    No saved clips yet — highlight excerpts on any page or in Reading Mode, or add one manually.
+                  </p>
+                </div>
               </div>
             ) : (
               <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
                 {workspaceClips.map((clip) => {
-                  const domain = hostnameOf(clip.sourceUrl);
+                  const domain = clip.sourceUrl === "axiom://workspaces" ? clip.sourceTitle || "Workspace" : hostnameOf(clip.sourceUrl);
                   return (
                     <article
                       key={clip.id}
-                      className="group w-[264px] shrink-0 rounded-xl bg-surface-container-low/90 hover:bg-surface-container border border-outline-subtle p-3.5 flex flex-col justify-between gap-3 transition-colors"
+                      className="group w-[280px] shrink-0 rounded-xl bg-surface-container-low/90 hover:bg-surface-container border border-outline-subtle p-3.5 flex flex-col justify-between gap-3 transition-colors"
                     >
                       <blockquote className="font-body text-[12.5px] leading-5 text-on-surface/90 line-clamp-3">
                         &ldquo;{clip.quote}&rdquo;
                       </blockquote>
 
-                      <div className="flex items-center justify-between gap-2 min-w-0">
+                      <div className="flex items-center justify-between gap-1.5 min-w-0">
                         <button
                           type="button"
-                          onClick={() => openExternalLink(clip.sourceUrl)}
+                          onClick={() => {
+                            if (clip.sourceUrl !== "axiom://workspaces") openExternalLink(clip.sourceUrl);
+                          }}
                           title={clip.sourceTitle || clip.sourceUrl}
-                          className="inline-flex items-center gap-1.5 max-w-full px-2 py-0.5 rounded-md bg-surface-container-high border border-outline-subtle/70 font-label text-[11px] text-on-surface-variant hover:text-on-surface transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                          className="inline-flex items-center gap-1.5 max-w-[140px] px-2 py-0.5 rounded-md bg-surface-container-high border border-outline-subtle/70 font-label text-[11px] text-on-surface-variant hover:text-on-surface transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
                         >
-                          <SiteFavicon
-                            url={clip.sourceUrl}
-                            className="w-3.5 h-3.5 rounded-sm object-contain shrink-0"
-                            iconClassName="text-[12px] text-on-surface-variant"
-                          />
+                          {clip.sourceUrl === "axiom://workspaces" ? (
+                            <span className="material-symbols-outlined text-[12px] text-primary shrink-0" aria-hidden="true">
+                              sticky_note_2
+                            </span>
+                          ) : (
+                            <SiteFavicon
+                              url={clip.sourceUrl}
+                              className="w-3.5 h-3.5 rounded-sm object-contain shrink-0"
+                              iconClassName="text-[12px] text-on-surface-variant"
+                            />
+                          )}
                           <span className="truncate">{domain}</span>
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteClip(clip.id)}
-                          aria-label={`Delete clip from ${clip.sourceTitle || domain}`}
-                          title="Delete clip"
-                          className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-red-500 hover:bg-surface-container-high opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                        >
-                          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                            close
-                          </span>
-                        </button>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAskAI(
+                                `Explain and expand on this saved clip from ${clip.sourceTitle || domain}:\n\n"${clip.quote}"`,
+                              )
+                            }
+                            title="Ask AI about this clip"
+                            aria-label="Ask AI about this clip"
+                            className="w-6 h-6 rounded-md inline-flex items-center justify-center text-primary hover:bg-primary/12 transition-colors"
+                          >
+                            <AxiomAiIcon size={13} className="shrink-0" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(clip.quote).then(() => {
+                                setCopiedClipId(clip.id);
+                                window.setTimeout(() => setCopiedClipId((prev) => (prev === clip.id ? null : prev)), 1400);
+                              });
+                            }}
+                            title="Copy clip"
+                            aria-label="Copy clip"
+                            className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                          >
+                            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                              {copiedClipId === clip.id ? "check" : "content_copy"}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingDelete({
+                                kind: "clip",
+                                id: clip.id,
+                                label: clip.sourceTitle || domain,
+                              })
+                            }
+                            aria-label={`Delete clip from ${clip.sourceTitle || domain}`}
+                            title="Delete clip"
+                            className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-red-500 hover:bg-surface-container-high transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                          >
+                            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                              close
+                            </span>
+                          </button>
+                        </div>
                       </div>
                     </article>
                   );
@@ -1982,10 +2559,27 @@ export function WorkspaceOverview({
         </div>
       </div>
 
-      {/* Accessible In-Page Research Report Reader Modal */}
-      {currentActiveReport && (
+      {/* Accessible In-Page Academic Research Paper Modal */}
+      {currentActiveReport && (() => {
+        const docSections = extractDocSections(currentActiveReport.markdown || "");
+        const paperTitle = toAcademicTitle(currentActiveReport.title);
+        const formattedDate = new Date(currentActiveReport.updatedAt).toLocaleDateString(
+          undefined,
+          { year: "numeric", month: "long", day: "numeric" },
+        );
+        const wordCount = countWords(currentActiveReport.markdown || currentActiveReport.summary || "");
+        const readMins = Math.max(1, Math.ceil(wordCount / 220));
+        const isPaper = reportPaperTheme === "paper";
+        const sheetBg = isPaper
+          ? "bg-[#FCFBF8] text-[#1C1917] border-[#E7E5E4] shadow-[0_20px_50px_-24px_rgba(0,0,0,0.45)]"
+          : "bg-[#18181B] text-[#ECEBE8] border-white/10 shadow-[0_20px_50px_-24px_rgba(0,0,0,0.65)]";
+        const ruleColor = isPaper ? "border-[#D6D3D1]" : "border-white/15";
+        const abstractRule = isPaper ? "border-[#292524]" : "border-white/50";
+        const mutedInk = isPaper ? "text-[#57534E]" : "text-[#A8A29E]";
+
+        return (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-[3px]"
           onClick={() => setActiveReport(null)}
         >
           <div
@@ -1993,32 +2587,87 @@ export function WorkspaceOverview({
             aria-modal="true"
             aria-labelledby="report-reader-title"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl max-h-[85vh] rounded-2xl bg-surface-container border border-outline-subtle shadow-[0_24px_64px_-20px_rgba(15,23,42,0.5)] flex flex-col overflow-hidden"
+            className="w-full max-w-4xl max-h-[90vh] rounded-2xl bg-surface-container border border-outline-subtle shadow-[0_24px_64px_-20px_rgba(15,23,42,0.5)] flex flex-col overflow-hidden"
           >
-            <header className="px-6 py-4 border-b border-outline-subtle flex items-start justify-between gap-4 shrink-0 bg-surface-container-low/70">
-              <div className="flex flex-col gap-1.5 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/12 border border-primary/25 font-label text-[10.5px] font-medium text-primary">
-                    <AxiomAiIcon size={12} className="shrink-0" />
-                    Deep Research
-                  </span>
-                  <span className="font-label text-[11px] text-on-surface-variant tabular-nums">
-                    {currentActiveReport.sources.length} {currentActiveReport.sources.length === 1 ? "source" : "sources"} · Updated {formatRelativeTime(currentActiveReport.updatedAt)}
-                  </span>
-                </div>
-                <h2
-                  id="report-reader-title"
-                  className="font-title text-[18px] leading-6 font-semibold tracking-[-0.015em] text-on-surface"
-                >
-                  {currentActiveReport.title}
-                </h2>
+            {/* Quiet Utility Toolbar (no AI/robot branding inside the paper) */}
+            <header className="px-4 sm:px-5 py-2.5 border-b border-outline-subtle flex items-center justify-between gap-3 shrink-0 bg-surface-container-low/90">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="material-symbols-outlined text-[16px] text-on-surface-variant shrink-0" aria-hidden="true">
+                  description
+                </span>
+                <span className="font-label text-[12px] font-medium text-on-surface truncate">
+                  {paperTitle}
+                </span>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                <div
+                  role="group"
+                  aria-label="Paper appearance"
+                  className="inline-flex items-center p-0.5 rounded-lg bg-surface-container border border-outline-subtle"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={isPaper}
+                    onClick={() => setReportPaperTheme("paper")}
+                    className={`px-2 py-1 rounded-md font-label text-[11px] transition-colors ${
+                      isPaper
+                        ? "bg-primary text-on-primary"
+                        : "text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    Paper
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!isPaper}
+                    onClick={() => setReportPaperTheme("dark")}
+                    className={`px-2 py-1 rounded-md font-label text-[11px] transition-colors ${
+                      !isPaper
+                        ? "bg-primary text-on-primary"
+                        : "text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    Dark
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const text = [
+                      paperTitle,
+                      "",
+                      currentActiveReport.summary ? `Abstract: ${stripMarkdownForPreview(currentActiveReport.summary)}` : "",
+                      "",
+                      currentActiveReport.markdown || "",
+                    ].filter(Boolean).join("\n");
+                    void navigator.clipboard?.writeText(text).then(() => {
+                      setCopiedReportId(currentActiveReport.id);
+                      window.setTimeout(() => setCopiedReportId((prev) => (prev === currentActiveReport.id ? null : prev)), 1800);
+                    });
+                  }}
+                  className="tactile-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-subtle font-label text-[11.5px] text-on-surface transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    {copiedReportId === currentActiveReport.id ? "check" : "content_copy"}
+                  </span>
+                  <span>{copiedReportId === currentActiveReport.id ? "Copied" : "Copy"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => printStructuredReport(currentActiveReport, activeWorkspace.name)}
+                  className="tactile-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-subtle font-label text-[11.5px] text-on-surface transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    print
+                  </span>
+                  <span>Print / PDF</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => handleExportReport(currentActiveReport)}
-                  className="tactile-press inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-subtle font-label text-[12px] text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                  className="tactile-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-subtle font-label text-[11.5px] text-on-surface transition-colors"
                 >
                   <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                     download
@@ -2029,7 +2678,7 @@ export function WorkspaceOverview({
                   type="button"
                   onClick={() => setActiveReport(null)}
                   aria-label="Close report reader"
-                  className="tactile-press w-8 h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent hover:border-outline-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                  className="tactile-press w-8 h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
                 >
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                     close
@@ -2038,70 +2687,122 @@ export function WorkspaceOverview({
               </div>
             </header>
 
-            <div className="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-5">
-              {currentActiveReport.summary && (
-                <div className="rounded-xl bg-surface-container-low border border-outline-subtle px-4 py-3.5">
-                  <div className="font-label text-[11px] uppercase tracking-wider text-primary mb-1">
-                    Executive Summary
-                  </div>
-                  <p className="font-body text-[13.5px] leading-6 text-on-surface/90">
-                    {currentActiveReport.summary}
+            <div className="flex-1 overflow-y-auto px-3 sm:px-8 py-6 bg-black/15">
+              <article
+                className={`mx-auto max-w-[780px] rounded-sm border px-7 sm:px-14 py-9 sm:py-12 flex flex-col gap-6 ${sheetBg}`}
+                style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif' }}
+              >
+                {/* Running Header */}
+                <div className={`flex items-center justify-between gap-4 pb-2 border-b text-[10.5px] uppercase tracking-[0.14em] ${ruleColor} ${mutedInk}`}>
+                  <span>{activeWorkspace.name} · Research Paper</span>
+                  <span className="tabular-nums">
+                    {formattedDate}{wordCount > 0 ? ` · ${wordCount} words · ~${readMins} min` : ""}
+                  </span>
+                </div>
+
+                {/* Centered Academic Title Block */}
+                <div className="flex flex-col items-center text-center gap-2 pt-2 pb-1">
+                  <h2
+                    id="report-reader-title"
+                    className="text-[26px] sm:text-[30px] leading-[1.2] font-bold tracking-[-0.015em]"
+                  >
+                    {paperTitle}
+                  </h2>
+                  <p className={`text-[13px] ${mutedInk}`}>
+                    {activeWorkspace.name} Workspace Research Archive · {currentActiveReport.sources.length} {currentActiveReport.sources.length === 1 ? "Reference" : "References"}
                   </p>
                 </div>
-              )}
 
-              {currentActiveReport.markdown && (
-                <ReportMarkdownBody markdown={currentActiveReport.markdown} />
-              )}
-
-              {currentActiveReport.sources.length > 0 && (
-                <section aria-labelledby="report-sources-heading" className="pt-4 border-t border-outline-subtle flex flex-col gap-2.5">
-                  <h3
-                    id="report-sources-heading"
-                    className="font-label text-[11.5px] uppercase tracking-wider text-on-surface-variant"
+                {/* Abstract (classic IEEE/Nature bounded by thin horizontal rules) */}
+                {currentActiveReport.summary && (
+                  <section
+                    aria-label="Abstract"
+                    className={`max-w-[600px] w-full mx-auto py-3.5 px-2 border-t border-b ${abstractRule}`}
                   >
-                    Sources ({currentActiveReport.sources.length})
-                  </h3>
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {currentActiveReport.sources.map((source) => {
-                      const domain = source.domain || hostnameOf(source.url);
-                      return (
-                        <li key={source.id}>
-                          <button
-                            type="button"
-                            onClick={() => openExternalLink(source.url)}
-                            className="w-full text-left rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-subtle px-3 py-2 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                          >
-                            <SiteFavicon
-                              url={source.url}
-                              className="w-4 h-4 rounded-sm object-contain shrink-0"
-                              iconClassName="text-[14px] text-on-surface-variant"
-                            />
-                            <div className="flex flex-col min-w-0 flex-1">
-                              <span className="font-label text-[12px] text-on-surface truncate">
-                                {source.title || domain}
-                              </span>
-                              <span className="font-body text-[11px] text-on-surface-variant truncate">
-                                {domain}
-                              </span>
-                            </div>
-                            <span
-                              className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0"
-                              aria-hidden="true"
-                            >
-                              open_in_new
+                    <div className="text-center text-[10.5px] font-bold uppercase tracking-[0.2em] mb-1.5">
+                      Abstract
+                    </div>
+                    <p className="text-[13.5px] leading-[1.7] italic text-justify [hyphens:auto]">
+                      {stripMarkdownForPreview(currentActiveReport.summary)}
+                    </p>
+                  </section>
+                )}
+
+                {/* Inline Contents line (only when multiple sections exist) */}
+                {docSections.length >= 2 && (
+                  <nav
+                    aria-label="Report contents"
+                    className={`text-center text-[12px] pb-3 border-b ${ruleColor} ${mutedInk}`}
+                  >
+                    {docSections.map((sec, idx) => (
+                      <span key={sec.id}>
+                        {idx > 0 && <span className="mx-2 opacity-50">·</span>}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            document.getElementById(sec.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          }}
+                          className="hover:underline underline-offset-2 transition-colors"
+                        >
+                          {hasLeadingNumber(sec.title) ? sec.title : `${idx + 1}. ${sec.title}`}
+                        </button>
+                      </span>
+                    ))}
+                  </nav>
+                )}
+
+                {/* Paper Body */}
+                {currentActiveReport.markdown && (
+                  <ReportMarkdownBody
+                    markdown={currentActiveReport.markdown}
+                    paperMode={isPaper}
+                    onOpenLink={(url) => openExternalLink(url)}
+                  />
+                )}
+
+                {/* IEEE Numeric References */}
+                {currentActiveReport.sources.length > 0 && (
+                  <section aria-labelledby="report-sources-heading" className={`pt-5 border-t ${ruleColor} flex flex-col gap-3`}>
+                    <h3
+                      id="report-sources-heading"
+                      className={`text-[13.5px] font-bold uppercase tracking-[0.06em] pb-1 border-b ${ruleColor}`}
+                    >
+                      References
+                    </h3>
+                    <ol className="flex flex-col gap-2 text-[13px] leading-6">
+                      {currentActiveReport.sources.map((source, idx) => {
+                        const domain = source.domain || hostnameOf(source.url);
+                        return (
+                          <li key={source.id} className="grid grid-cols-[28px_1fr] gap-2 items-start">
+                            <span className={`font-mono text-[12px] tabular-nums pt-0.5 ${mutedInk}`}>
+                              [{idx + 1}]
                             </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              )}
+                            <button
+                              type="button"
+                              onClick={() => openExternalLink(source.url)}
+                              className="text-left hover:underline underline-offset-2 transition-colors min-w-0"
+                            >
+                              <span className="font-medium">{source.title || domain}.</span>{" "}
+                              <span className={mutedInk}>{domain}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </section>
+                )}
+
+                {/* Running Footer */}
+                <footer className={`mt-4 pt-3 border-t flex items-center justify-between text-[10.5px] uppercase tracking-[0.12em] ${ruleColor} ${mutedInk}`}>
+                  <span>{activeWorkspace.name} Workspace</span>
+                  <span>End of Document</span>
+                </footer>
+              </article>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
       {lightboxState && (
         <div
           role="dialog"
@@ -2135,10 +2836,14 @@ export function WorkspaceOverview({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    void removeWorkspaceFile(lightboxState.meta.id);
-                    setLightboxState(null);
-                  }}
+                  onClick={() =>
+                    setPendingDelete({
+                      kind: "file",
+                      id: lightboxState.meta.id,
+                      label: lightboxState.meta.name,
+                      closeLightbox: true,
+                    })
+                  }
                   title="Remove from workspace"
                   aria-label="Remove from workspace"
                   className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-red-600 dark:hover:text-red-400 hover:bg-surface-container-high transition-colors"
@@ -2166,6 +2871,40 @@ export function WorkspaceOverview({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        isOpen={pendingDelete !== null}
+        title={
+          pendingDelete?.kind === "report"
+            ? "Delete research report?"
+            : pendingDelete?.kind === "clip"
+              ? "Delete saved clip?"
+              : "Remove file from workspace?"
+        }
+        description={
+          pendingDelete
+            ? pendingDelete.kind === "clip"
+              ? `This will permanently remove the saved clip from "${pendingDelete.label}".`
+              : `This will permanently remove "${pendingDelete.label}".`
+            : "This action cannot be undone."
+        }
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        destructive
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          const target = pendingDelete;
+          setPendingDelete(null);
+          if (!target) return;
+          if (target.kind === "report") {
+            handleDeleteReport(target.id);
+          } else if (target.kind === "clip") {
+            handleDeleteClip(target.id);
+          } else {
+            void removeWorkspaceFile(target.id);
+            if (target.closeLightbox) setLightboxState(null);
+          }
+        }}
+      />
       </main>
     </div>
   );

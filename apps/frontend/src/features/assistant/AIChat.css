@@ -2318,19 +2318,19 @@ html:not(.theme-dark) .ai-docked-chip:hover:not(:disabled) {
   top: calc(100% + 6px);
   left: 0;
   right: 0;
-  z-index: 50;
+  z-index: 60;
   display: flex;
   flex-direction: column;
   max-height: 280px;
   border-radius: 12px;
   border: 1px solid rgb(var(--c-outline-subtle));
   background: rgb(var(--c-surface-container));
-  box-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.04);
   overflow: hidden;
 }
 
 html:not(.theme-dark) .ai-thread-dropdown {
-  box-shadow: 0 12px 28px -10px rgba(15, 23, 42, 0.18);
+  box-shadow: 0 16px 36px -10px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.06);
 }
 
 .ai-thread-dropdown-header {

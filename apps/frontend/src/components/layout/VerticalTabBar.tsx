@@ -54,11 +54,14 @@ interface VerticalTabBarProps {
   onOpenBookmarks?: () => void;
   onOpenHistory?: () => void;
   onOpenDownloads?: () => void;
+  onOpenWorkspaces?: () => void;
+  isWorkspacesActive?: boolean;
   activeDownloadCount?: number;
   onSleepBackgroundTabs?: () => void;
   sleepableTabCount?: number;
   audibleTabs?: Tab[];
   onMuteAllAudio?: () => void;
+  onTidyTabs?: () => void;
 }
 
 interface ContextMenuState {
@@ -66,6 +69,48 @@ interface ContextMenuState {
   x: number;
   y: number;
 }
+
+const INTERNAL_PREVIEW_META: Record<
+  string,
+  { icon: string; label: string; description: string; route: string }
+> = {
+  settings: {
+    icon: "settings",
+    label: "Settings",
+    description: "Browser preferences & appearance",
+    route: "axiom://settings",
+  },
+  history: {
+    icon: "history",
+    label: "History",
+    description: "Previously visited pages",
+    route: "axiom://history",
+  },
+  bookmarks: {
+    icon: "bookmarks",
+    label: "Bookmarks",
+    description: "Saved sites & folders",
+    route: "axiom://bookmarks",
+  },
+  downloads: {
+    icon: "download",
+    label: "Downloads",
+    description: "Downloaded files & progress",
+    route: "axiom://downloads",
+  },
+  workspaces: {
+    icon: "grid_view",
+    label: "Workspaces",
+    description: "Workspace hub, reports & files",
+    route: "axiom://workspaces",
+  },
+  pdf: {
+    icon: "picture_as_pdf",
+    label: "PDF Viewer",
+    description: "In-app PDF document",
+    route: "axiom://pdf",
+  },
+};
 
 type ContextMenuItem =
   | { kind: "separator" }
@@ -115,11 +160,14 @@ export function VerticalTabBar({
   onOpenBookmarks,
   onOpenHistory,
   onOpenDownloads,
+  onOpenWorkspaces,
+  isWorkspacesActive = false,
   activeDownloadCount = 0,
   onSleepBackgroundTabs,
   sleepableTabCount = 0,
   audibleTabs,
   onMuteAllAudio,
+  onTidyTabs,
 }: VerticalTabBarProps) {
   const [dragOverWsId, setDragOverWsId] = useState<string | null>(null);
   const [dragOverPinned, setDragOverPinned] = useState(false);
@@ -139,6 +187,8 @@ export function VerticalTabBar({
   const menuRef = useRef<HTMLDivElement>(null);
   const [hoveredTab, setHoveredTab] = useState<{ tab: Tab; y: number } | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
+  const [tabFilterQuery, setTabFilterQuery] = useState("");
+  const filterInputRef = useRef<HTMLInputElement>(null);
 
   function cancelHoverPreview() {
     if (hoverTimerRef.current != null) {
@@ -165,10 +215,22 @@ export function VerticalTabBar({
   const singleTab = tabs.length === 1;
   const workspaceFolders = folders.filter((f) => f.workspaceId === activeWorkspace.id);
   const workspaceFolderIds = new Set(workspaceFolders.map((f) => f.id));
-  const pinnedTabs = tabs.filter((t) => t.pinned);
-  const regularTabs = tabs.filter(
+  const displayTabs = tabs.filter((t) => t.internalPage !== "workspaces");
+  const normalizedFilter = tabFilterQuery.trim().toLowerCase();
+  const visibleDisplayTabs = normalizedFilter
+    ? displayTabs.filter(
+        (t) =>
+          (t.title || "").toLowerCase().includes(normalizedFilter) ||
+          (t.url || t.initialUrl || "").toLowerCase().includes(normalizedFilter),
+      )
+    : displayTabs;
+  const pinnedTabs = visibleDisplayTabs.filter((t) => t.pinned);
+  const regularTabs = visibleDisplayTabs.filter(
     (t) => !t.pinned && (!t.folderId || !workspaceFolderIds.has(t.folderId)),
   );
+  const openContentCount = displayTabs.filter(
+    (t) => !t.closing && Boolean(t.initialUrl || t.internalPage),
+  ).length;
   const otherWorkspaces = workspaces.filter((ws) => ws.id !== activeWorkspace.id);
 
   useEffect(() => {
@@ -290,11 +352,31 @@ export function VerticalTabBar({
     if (tab.loading) {
       return (
         <span
-          className="tab-loading-ring shrink-0"
-          style={{ color: activeWorkspace.color }}
+          className="tab-loading-ring shrink-0 text-primary"
           aria-hidden="true"
         />
       );
+    }
+    if (tab.internalPage) {
+      const iconMap: Record<string, string> = {
+        settings: "settings",
+        history: "history",
+        bookmarks: "bookmarks",
+        downloads: "download",
+        workspaces: "grid_view",
+        pdf: "picture_as_pdf",
+      };
+      const iconName = iconMap[tab.internalPage];
+      if (iconName) {
+        return (
+          <span
+            className="material-symbols-outlined text-[15px] text-primary shrink-0"
+            aria-hidden="true"
+          >
+            {iconName}
+          </span>
+        );
+      }
     }
     if (tab.initialUrl || tab.url) {
       return (
@@ -359,26 +441,24 @@ export function VerticalTabBar({
             onCloseTab(e as unknown as MouseEvent, tab.id);
           }
         }}
-        className={`${tab.closing ? "tab-exit" : "tab-enter"} tactile-press group flex items-center ${
+        className={`${tab.closing ? "tab-exit" : "tab-enter"} tactile-press group relative flex items-center ${
           collapsed ? "justify-center px-0" : "gap-2 px-2.5"
-        } py-1.5 rounded-lg cursor-pointer border transition-all duration-150 ${
+        } py-1.5 rounded-lg cursor-pointer transition-all duration-150 ${
           isActive
-            ? "text-on-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-            : "text-on-surface-variant hover:bg-surface-container/65 hover:text-on-surface border-transparent"
+            ? "bg-surface-container text-on-surface shadow-sm"
+            : "text-on-surface-variant hover:bg-surface-container/55 hover:text-on-surface"
         } ${tab.sleeping ? "opacity-65" : ""} ${draggedTabId === tab.id ? "opacity-50" : ""} ${
           dragOverTabId === tab.id && draggedTabId !== tab.id
             ? "ring-2 ring-outline-focus/60"
             : ""
         }`}
-        style={
-          isActive
-            ? {
-                backgroundColor: `${activeWorkspace.color}1c`,
-                borderColor: `${activeWorkspace.color}45`,
-              }
-            : undefined
-        }
       >
+        {isActive && !collapsed && (
+          <span
+            aria-hidden="true"
+            className="absolute left-0.5 top-2 bottom-2 w-[2.5px] rounded-full bg-primary"
+          />
+        )}
         {renderTabIcon(tab)}
 
         {!collapsed && (
@@ -588,19 +668,10 @@ export function VerticalTabBar({
   return (
     <aside
       aria-label="Workspace sidebar"
-      className={`relative z-20 shrink-0 bg-surface-container-low border-r border-outline-subtle/70 flex flex-col select-none transition-[width] duration-150 ${
+      className={`relative z-20 shrink-0 bg-surface-container-low border-r border-outline-subtle/40 flex flex-col select-none transition-[width] duration-150 ${
         collapsed ? "w-[56px]" : "w-[244px]"
       }`}
-      style={{
-        backgroundImage: `linear-gradient(180deg, ${activeWorkspace.color}12 0%, transparent 120px)`,
-      }}
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute top-0 bottom-0 left-0 w-[2px] opacity-80 transition-colors duration-300"
-        style={{ backgroundColor: activeWorkspace.color }}
-      />
-
       {/* Top Workspace Switcher */}
       <div className={collapsed ? "px-2 pt-2.5 pb-1.5 flex justify-center" : "px-2.5 pt-2.5 pb-1.5"}>
         <WorkspaceSwitcher
@@ -617,6 +688,80 @@ export function VerticalTabBar({
           onDropTabToWorkspace={onDropTabToWorkspace}
         />
       </div>
+
+      {/* Special Pinned Workspaces Hub Tab (always on top, distinct from regular tabs) */}
+      {onOpenWorkspaces && (
+        <div className={collapsed ? "px-2 pb-1.5" : "px-2.5 pb-1.5"}>
+          <button
+            type="button"
+            onClick={onOpenWorkspaces}
+            aria-current={isWorkspacesActive ? "page" : undefined}
+            title={collapsed ? "Workspaces Hub" : "Open Workspaces Hub"}
+            className={`tactile-press w-full flex items-center ${
+              collapsed ? "justify-center h-9 px-0" : "gap-2 px-2.5 py-2"
+            } rounded-xl border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+              isWorkspacesActive
+                ? "bg-primary/15 border-primary/45 text-on-surface shadow-[0_0_0_1px_rgb(var(--c-primary)/0.2)]"
+                : "bg-surface-container/60 border-outline-subtle/80 text-on-surface-variant hover:text-on-surface hover:bg-surface-container hover:border-primary/35"
+            }`}
+          >
+            <span
+              className="material-symbols-outlined text-[16px] text-primary shrink-0"
+              aria-hidden="true"
+            >
+              grid_view
+            </span>
+            {!collapsed && (
+              <>
+                <span className="font-label text-[12.5px] font-medium truncate flex-1 text-left">
+                  Workspaces
+                </span>
+                <span className="min-w-[20px] h-[18px] px-1.5 rounded-full bg-surface-container-high border border-outline-subtle/70 font-label text-[10.5px] tabular-nums text-on-surface-variant inline-flex items-center justify-center shrink-0">
+                  {openContentCount}
+                </span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* Live Tab Search Filter */}
+      {!collapsed ? (
+        <div className="px-2.5 pb-1.5">
+          <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-surface-container/60 border border-outline-subtle/70 focus-within:border-primary/50 focus-within:bg-surface-container transition-colors">
+            <span className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0" aria-hidden="true">
+              search
+            </span>
+            <input
+              ref={filterInputRef}
+              type="text"
+              value={tabFilterQuery}
+              onChange={(e) => setTabFilterQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && tabFilterQuery) {
+                  e.stopPropagation();
+                  setTabFilterQuery("");
+                }
+              }}
+              placeholder="Filter tabs…"
+              aria-label="Filter open tabs"
+              className="flex-1 min-w-0 bg-transparent border-0 p-0 text-[12px] font-label text-on-surface placeholder:text-on-surface-variant/75 focus:outline-none focus:ring-0"
+            />
+            {tabFilterQuery && (
+              <button
+                type="button"
+                onClick={() => setTabFilterQuery("")}
+                aria-label="Clear tab filter"
+                className="w-4 h-4 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors shrink-0"
+              >
+                <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       {/* Main Scrollable Tab Area */}
       <div
@@ -650,13 +795,13 @@ export function VerticalTabBar({
             className={`${
               collapsed
                 ? "flex flex-col gap-1 px-2 pt-2 pb-1"
-                : "grid grid-cols-2 gap-1.5 px-2.5 pt-2.5 pb-1"
+                : "grid grid-cols-3 gap-1.5 px-2.5 pt-1.5 pb-1"
             } rounded-lg transition-colors ${
               dragOverPinned ? "bg-surface-container/60" : ""
             }`}
             style={
               dragOverPinned
-                ? { boxShadow: `inset 0 0 0 1.5px ${activeWorkspace.color}88` }
+                ? { boxShadow: "inset 0 0 0 1.5px rgb(var(--c-primary) / 0.55)" }
                 : undefined
             }
           >
@@ -708,30 +853,21 @@ export function VerticalTabBar({
                     }
                   }}
                   className={`tactile-press ${
-                    collapsed ? "h-9 w-full" : "h-10"
-                  } rounded-lg border flex items-center justify-center relative group transition-all duration-150 cursor-pointer ${
+                    collapsed ? "h-9 w-full" : "h-9"
+                  } rounded-xl flex items-center justify-center relative group transition-all duration-150 cursor-pointer ${
                     isActive
-                      ? "bg-surface-container border-outline-subtle text-on-surface"
-                      : "bg-surface-container/45 border-outline-subtle/60 hover:bg-surface-container text-on-surface-variant hover:text-on-surface"
+                      ? "bg-surface-container text-on-surface shadow-sm ring-1 ring-primary/35"
+                      : "bg-surface-container/55 hover:bg-surface-container text-on-surface-variant hover:text-on-surface"
                   } ${draggedTabId === tab.id ? "opacity-50" : ""} ${
                     dragOverTabId === tab.id && draggedTabId !== tab.id
                       ? "ring-2 ring-outline-focus/60"
                       : ""
                   }`}
-                  style={
-                    isActive
-                      ? {
-                          boxShadow: `0 0 0 1px ${activeWorkspace.color}55`,
-                          borderColor: `${activeWorkspace.color}80`,
-                        }
-                      : undefined
-                  }
                 >
                   {renderTabIcon(tab)}
                   {isActive && (
                     <span
-                      className="absolute bottom-1 w-1 h-1 rounded-full"
-                      style={{ backgroundColor: activeWorkspace.color }}
+                      className="absolute bottom-1 w-1 h-1 rounded-full bg-primary"
                       aria-hidden="true"
                     />
                   )}
@@ -809,7 +945,7 @@ export function VerticalTabBar({
             className="mx-2.5 mt-2 mb-0.5 px-2.5 py-1.5 rounded-lg border border-dashed border-outline-subtle/50 hover:border-outline-subtle text-[11px] font-label text-on-surface-variant/70 flex items-center justify-center gap-1.5 transition-colors"
             style={
               dragOverPinned
-                ? { boxShadow: `inset 0 0 0 1.5px ${activeWorkspace.color}88` }
+                ? { boxShadow: "inset 0 0 0 1.5px rgb(var(--c-primary) / 0.55)" }
                 : undefined
             }
           >
@@ -876,7 +1012,7 @@ export function VerticalTabBar({
         {workspaceFolders.length > 0 && (
           <div className={collapsed ? "flex flex-col gap-1 px-2 pb-1" : "flex flex-col gap-1 px-2 pb-1"}>
             {workspaceFolders.map((folder) => {
-              const folderTabs = tabs.filter(
+              const folderTabs = visibleDisplayTabs.filter(
                 (t) => !t.pinned && t.folderId === folder.id,
               );
               const isDropTarget = dragOverFolderId === folder.id;
@@ -916,15 +1052,12 @@ export function VerticalTabBar({
                       }`}
                       style={
                         isDropTarget
-                          ? { boxShadow: `0 0 0 1.5px ${activeWorkspace.color}` }
+                          ? { boxShadow: "0 0 0 1.5px rgb(var(--c-primary))" }
                           : undefined
                       }
                     >
                       <span
-                        className="material-symbols-outlined text-[16px]"
-                        style={
-                          !folder.collapsed ? { color: activeWorkspace.color } : undefined
-                        }
+                        className={`material-symbols-outlined text-[16px] ${!folder.collapsed ? "text-primary" : ""}`}
                         aria-hidden="true"
                       >
                         folder
@@ -942,7 +1075,12 @@ export function VerticalTabBar({
               }
 
               return (
-                <div key={folder.id} className="flex flex-col">
+                <div
+                  key={folder.id}
+                  className={`flex flex-col rounded-xl transition-colors ${
+                    !folder.collapsed ? "bg-surface-container/45 p-1" : ""
+                  }`}
+                >
                   <div
                     role="button"
                     tabIndex={0}
@@ -985,7 +1123,7 @@ export function VerticalTabBar({
                     }`}
                     style={
                       isDropTarget
-                        ? { boxShadow: `0 0 0 1.5px ${activeWorkspace.color}` }
+                        ? { boxShadow: "0 0 0 1.5px rgb(var(--c-primary))" }
                         : undefined
                     }
                   >
@@ -998,10 +1136,7 @@ export function VerticalTabBar({
                       chevron_right
                     </span>
                     <span
-                      className="material-symbols-outlined text-[15px] shrink-0"
-                      style={
-                        !folder.collapsed ? { color: activeWorkspace.color } : undefined
-                      }
+                      className={`material-symbols-outlined text-[15px] shrink-0 ${!folder.collapsed ? "text-primary" : ""}`}
                       aria-hidden="true"
                     >
                       folder
@@ -1121,12 +1256,25 @@ export function VerticalTabBar({
             }`}
             style={
               dragOverToday
-                ? { boxShadow: `inset 0 0 0 1.5px ${activeWorkspace.color}80` }
+                ? { boxShadow: "inset 0 0 0 1.5px rgb(var(--c-primary) / 0.5)" }
                 : undefined
             }
           >
             <span>Today&apos;s Tabs</span>
             <div className="flex items-center gap-0.5">
+              {onTidyTabs && regularTabs.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={onTidyTabs}
+                  title="Tidy tabs into folders"
+                  aria-label="Tidy tabs into folders"
+                  className="tactile-press w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    cleaning_services
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1173,6 +1321,11 @@ export function VerticalTabBar({
         {/* Regular Tab Rows */}
         <div className="flex flex-col gap-0.5 px-2">
           {regularTabs.map((tab) => renderTabRow(tab))}
+          {!collapsed && normalizedFilter && visibleDisplayTabs.length === 0 && (
+            <div className="px-2.5 py-4 text-center text-[11.5px] font-label text-on-surface-variant/80">
+              No tabs match &ldquo;{tabFilterQuery.trim()}&rdquo;
+            </div>
+          )}
         </div>
       </div>
 
@@ -1378,7 +1531,7 @@ export function VerticalTabBar({
                   title={ws.name}
                   aria-label={`Switch to ${ws.name} workspace`}
                   aria-pressed={isActive}
-                  className={`tactile-press flex-1 shrink-0 min-w-[44px] py-1.5 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-all ${
+                  className={`tactile-press flex-1 shrink-0 min-w-[54px] py-1.5 px-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-all ${
                     isActive
                       ? "text-on-surface"
                       : isDragOver
@@ -1427,43 +1580,69 @@ export function VerticalTabBar({
             top: Math.max(8, Math.min(hoveredTab.y, window.innerHeight - 220)),
           }}
         >
-          {hoveredTab.tab.thumbnail && (
-            <img
-              src={hoveredTab.tab.thumbnail}
-              alt=""
-              className="w-full aspect-[16/10] object-cover object-top rounded-md border border-outline-subtle/70 mb-2"
-            />
-          )}
-          <div className="flex items-start gap-2 min-w-0">
-            <span className="w-6 h-6 rounded-md bg-surface-container-low border border-outline-subtle flex items-center justify-center shrink-0 mt-0.5">
-              {hoveredTab.tab.initialUrl || hoveredTab.tab.url ? (
-                <SiteFavicon
-                  url={hoveredTab.tab.url || hoveredTab.tab.initialUrl || ""}
-                  favicon={hoveredTab.tab.favicon}
-                  className="w-3.5 h-3.5 rounded-sm object-contain"
-                  iconClassName="text-[14px]"
-                />
-              ) : (
-                <AxiomAiIcon size={14} className="text-primary shrink-0" />
-              )}
-            </span>
-            <span className="min-w-0 flex-1 flex flex-col gap-0.5">
-              <span className="font-label text-label-sm text-on-surface line-clamp-2">
-                {hoveredTab.tab.title || "New Tab"}
-              </span>
-              <span className="font-body text-[11px] text-on-surface-variant truncate">
-                {(() => {
-                  const raw = hoveredTab.tab.url || hoveredTab.tab.initialUrl;
-                  if (!raw) return "axiom://home";
-                  try {
-                    return new URL(raw).hostname.replace(/^www\./, "");
-                  } catch {
-                    return raw;
-                  }
-                })()}
-              </span>
-            </span>
-          </div>
+          {(() => {
+            const internalMeta = hoveredTab.tab.internalPage
+              ? INTERNAL_PREVIEW_META[hoveredTab.tab.internalPage]
+              : undefined;
+            return (
+              <>
+                {internalMeta ? (
+                  <div className="w-full aspect-[16/10] rounded-md border border-outline-subtle/70 mb-2 bg-surface-container-low flex flex-col items-center justify-center gap-1.5 px-3 text-center">
+                    <span className="w-9 h-9 rounded-xl bg-primary/12 border border-primary/25 flex items-center justify-center text-primary">
+                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                        {internalMeta.icon}
+                      </span>
+                    </span>
+                    <span className="font-body text-[11px] text-on-surface-variant line-clamp-2">
+                      {internalMeta.description}
+                    </span>
+                  </div>
+                ) : hoveredTab.tab.thumbnail ? (
+                  <img
+                    src={hoveredTab.tab.thumbnail}
+                    alt=""
+                    className="w-full aspect-[16/10] object-cover object-top rounded-md border border-outline-subtle/70 mb-2"
+                  />
+                ) : null}
+                <div className="flex items-start gap-2 min-w-0">
+                  <span className="w-6 h-6 rounded-md bg-surface-container-low border border-outline-subtle flex items-center justify-center shrink-0 mt-0.5">
+                    {internalMeta ? (
+                      <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
+                        {internalMeta.icon}
+                      </span>
+                    ) : hoveredTab.tab.initialUrl || hoveredTab.tab.url ? (
+                      <SiteFavicon
+                        url={hoveredTab.tab.url || hoveredTab.tab.initialUrl || ""}
+                        favicon={hoveredTab.tab.favicon}
+                        className="w-3.5 h-3.5 rounded-sm object-contain"
+                        iconClassName="text-[14px]"
+                      />
+                    ) : (
+                      <AxiomAiIcon size={14} className="text-primary shrink-0" />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+                    <span className="font-label text-label-sm text-on-surface line-clamp-2">
+                      {hoveredTab.tab.title || internalMeta?.label || "New Tab"}
+                    </span>
+                    <span className="font-body text-[11px] text-on-surface-variant truncate">
+                      {internalMeta
+                        ? internalMeta.route
+                        : (() => {
+                            const raw = hoveredTab.tab.url || hoveredTab.tab.initialUrl;
+                            if (!raw) return "axiom://home";
+                            try {
+                              return new URL(raw).hostname.replace(/^www\./, "");
+                            } catch {
+                              return raw;
+                            }
+                          })()}
+                    </span>
+                  </span>
+                </div>
+              </>
+            );
+          })()}
           {(hoveredTab.tab.sleeping || hoveredTab.tab.muted || hoveredTab.tab.audible) && (
             <div className="mt-1.5 flex items-center gap-1">
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-surface-container text-[10px] font-label text-on-surface-variant border border-outline-subtle/60">

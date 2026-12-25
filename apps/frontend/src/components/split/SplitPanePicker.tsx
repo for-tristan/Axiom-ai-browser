@@ -76,7 +76,7 @@ export function SplitPanePicker({
           <button
             type="submit"
             disabled={!urlInput.trim()}
-            className="px-3.5 py-2 rounded-lg bg-primary text-on-primary font-label text-label-sm hover:bg-primary-70 disabled:opacity-40 transition-colors shrink-0"
+            className="px-3.5 py-2 rounded-lg bg-primary text-on-primary font-label text-label-sm hover:bg-primary/90 disabled:opacity-40 transition-colors shrink-0"
           >
             Open
           </button>

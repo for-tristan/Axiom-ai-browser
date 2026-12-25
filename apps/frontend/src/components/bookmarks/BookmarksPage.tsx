@@ -452,7 +452,7 @@ export function BookmarksPage({
                 <button
                   type="button"
                   onClick={() => setIsAddingNew(true)}
-                  className="px-gutter-md py-1.5 rounded-md bg-primary hover:bg-primary-60 text-on-primary inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="px-gutter-md py-1.5 rounded-md bg-primary hover:bg-primary/90 text-on-primary inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <span className="material-symbols-outlined icon-sm" aria-hidden="true">add</span>
                   <span className="font-label text-label-sm text-on-primary">Add Bookmark</span>
@@ -499,7 +499,7 @@ export function BookmarksPage({
                   <button
                     type="button"
                     onClick={() => setIsAddingNew(true)}
-                    className="relative z-10 mt-gutter-xs px-gutter-lg py-gutter-sm rounded-md bg-primary hover:bg-primary-60 text-on-primary inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="relative z-10 mt-gutter-xs px-gutter-lg py-gutter-sm rounded-md bg-primary hover:bg-primary/90 text-on-primary inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     <span className="material-symbols-outlined icon-sm" aria-hidden="true">add</span>
                     <span className="font-label text-label-md text-on-primary">Add Bookmark</span>
@@ -638,7 +638,7 @@ export function BookmarksPage({
                 </button>
                 <button
                   type="submit"
-                  className="px-gutter-md py-gutter-sm rounded-md bg-primary hover:bg-primary-60 text-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="px-gutter-md py-gutter-sm rounded-md bg-primary hover:bg-primary/90 text-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <span className="font-label text-label-sm text-on-primary">Save Bookmark</span>
                 </button>
@@ -671,7 +671,7 @@ export function BookmarksPage({
               <button
                 type="button"
                 onClick={confirmDeleteFolder}
-                className="px-gutter-md py-gutter-sm rounded-md bg-primary hover:bg-primary-60 text-on-primary"
+                className="px-gutter-md py-gutter-sm rounded-md bg-primary hover:bg-primary/90 text-on-primary"
               >
                 <span className="font-label text-label-sm text-on-primary">Delete</span>
               </button>

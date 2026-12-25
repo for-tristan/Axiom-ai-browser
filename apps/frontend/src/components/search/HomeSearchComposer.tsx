@@ -173,7 +173,7 @@ export function HomeSearchComposer({
                 disabled={!hasQuery}
                 className={`inline-flex items-center justify-center w-9 h-9 rounded-full shrink-0 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
                   hasQuery
-                    ? "bg-primary text-on-primary hover:bg-primary-70 hover:scale-105 active:scale-95 shadow-[0_0_20px_-4px_rgb(var(--c-primary)/0.65)]"
+                    ? "bg-primary text-on-primary hover:bg-primary/90 hover:scale-105 active:scale-95 shadow-[0_0_20px_-4px_rgb(var(--c-primary)/0.65)]"
                     : "bg-surface-container-high text-on-surface-variant/60 cursor-default"
                 }`}
               >

@@ -144,6 +144,25 @@ export function useSplitView({
     selectTab(targetId);
   }
 
+  function handleSplitWithTabOnSide(targetId: number, side: "left" | "right") {
+    if (targetId === activeTabId) return;
+    const nextPair: SplitPair =
+      side === "left"
+        ? { leftId: targetId, rightId: activeTabId }
+        : { leftId: activeTabId, rightId: targetId };
+    setSplitPairs((prev) => [
+      ...prev.filter(
+        (p) =>
+          p.leftId !== activeTabId &&
+          p.rightId !== activeTabId &&
+          p.leftId !== targetId &&
+          p.rightId !== targetId,
+      ),
+      nextPair,
+    ]);
+    selectTab(targetId);
+  }
+
   function handlePickSplitTab(tabId: number) {
     if (!activeSplitPair) return;
     setSplitPairs((prev) =>
@@ -276,6 +295,7 @@ export function useSplitView({
     splitTabIds,
     handleToggleSplitView,
     handleSplitWithTab,
+    handleSplitWithTabOnSide,
     handlePickSplitTab,
     handlePickSplitUrl,
     handleOpenUrlInSplit,

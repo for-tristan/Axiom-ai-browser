@@ -23,6 +23,7 @@ interface ChatMessage {
   isDeepResearch?: boolean;
   savedAsReport?: boolean;
   isError?: boolean;
+  pinned?: boolean;
 }
 
 interface ChatThread {
@@ -67,6 +68,7 @@ interface AIChatProps {
   activeUrl?: string;
   activeTitle?: string;
   isSplitView?: boolean;
+  isWorkspacesPage?: boolean;
   workspaceId?: string;
   workspaceName?: string;
   workspaceColor?: string;
@@ -97,7 +99,7 @@ type NoteItem = {
   error?: string;
 };
 
-type ContextScope = "page" | "workspace" | "web";
+type ContextScope = "chat" | "page" | "workspace" | "web";
 
 interface SlashCommandItem {
   id: string;
@@ -153,7 +155,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     description: "Run Deep Research",
     icon: "travel_explore",
     action: "research",
-    promptTemplate: "Conduct deep research and provide a structured report with sources on: ",
+    promptTemplate: "Write a structured research report with clear markdown sections (## Introduction, ## Key Findings, ## Analysis, ## Conclusion) and numbered citations on: ",
   },
   {
     id: "notes",
@@ -168,7 +170,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
 const DEFAULT_API_URL = "http://localhost:8000";
 const BACKEND_URL_STORAGE_KEY = "axiom-ai-backend-url";
 const OFFLINE_ERROR_MESSAGE =
-  "AI Assistant couldn't reach the backend server. Check that your AI service is running or update the server URL in Settings.";
+  "AI Assistant couldn't reach the backend server. Check that your AI service is running and try again.";
 
 function readBackendUrl(): string {
   try {
@@ -297,12 +299,23 @@ function saveThreadsStore(store: ThreadsStore): void {
 }
 
 function extractSummary(markdown: string): string {
-  const firstParagraph = markdown
+  const cleaned = markdown
     .split(/\n{2,}/)
-    .map((block) => block.replace(/^[#>*\-\s]+/, "").trim())
+    .map((block) =>
+      block
+        .replace(/^#{1,6}\s+.*$/gm, "")
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/__([^_]+)__/g, "$1")
+        .replace(/\*([^*]+)\*/g, "$1")
+        .replace(/`([^`]+)`/g, "$1")
+        .replace(/^[>*\-\s]+/, "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
     .find((block) => block.length > 0);
-  if (!firstParagraph) return "AI Research Report";
-  return firstParagraph.length > 220 ? `${firstParagraph.slice(0, 217)}…` : firstParagraph;
+  if (!cleaned) return "AI Research Report";
+  return cleaned.length > 220 ? `${cleaned.slice(0, 217)}…` : cleaned;
 }
 
 export function AIChat({
@@ -311,6 +324,7 @@ export function AIChat({
   activeUrl,
   activeTitle,
   isSplitView = false,
+  isWorkspacesPage = false,
   workspaceId = "default",
   workspaceName,
   workspaceColor,
@@ -465,6 +479,36 @@ export function AIChat({
   const [chatMode, setChatMode] = useState<"web" | "ai">("ai");
   const [contextScope, setContextScope] = useState<ContextScope>("page");
   const [isContextMenuOpen, setIsContextMenuOpen] = useState(false);
+  const autoSwitchedWorkspaceRef = useRef(false);
+  const prevOnWorkspacesRef = useRef(false);
+
+  // Auto-switch AI context to Workspace Tabs when navigating to axiom://workspaces
+  useEffect(() => {
+    const onWorkspaces = isWorkspacesPage || activeUrl === "axiom://workspaces";
+    const wasOnWorkspaces = prevOnWorkspacesRef.current;
+    prevOnWorkspacesRef.current = onWorkspaces;
+
+    if (onWorkspaces === wasOnWorkspaces) return;
+
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (onWorkspaces) {
+        setChatMode("ai");
+        setContextScope("workspace");
+        autoSwitchedWorkspaceRef.current = true;
+      } else if (autoSwitchedWorkspaceRef.current) {
+        setChatMode("ai");
+        setContextScope(
+          activeUrl && !activeUrl.startsWith("axiom://") ? "page" : "chat",
+        );
+        autoSwitchedWorkspaceRef.current = false;
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isWorkspacesPage, activeUrl]);
   const [isDragging, setIsDragging] = useState(false);
   const isResizing = useRef(false);
   const resizeHandleRef = useRef<HTMLDivElement>(null);
@@ -477,6 +521,94 @@ export function AIChat({
   const [notesLoading, setNotesLoading] = useState(false);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [noteToDeleteId, setNoteToDeleteId] = useState<string | null>(null);
+  const [confirmClearChatOpen, setConfirmClearChatOpen] = useState(false);
+  const [threadToDelete, setThreadToDelete] = useState<{ id: string; title: string } | null>(null);
+  const [threadSearchQuery, setThreadSearchQuery] = useState("");
+  const [showPinnedOnly, setShowPinnedOnly] = useState(false);
+  const [exportedThreadId, setExportedThreadId] = useState<string | null>(null);
+
+  const pinnedMessageCount = useMemo(
+    () => messages.filter((m) => m.pinned).length,
+    [messages],
+  );
+
+  const filteredWorkspaceThreads = useMemo(() => {
+    const q = threadSearchQuery.trim().toLowerCase();
+    if (!q) return sortedWorkspaceThreads;
+    return sortedWorkspaceThreads.filter(
+      (t) =>
+        (t.title || "").toLowerCase().includes(q) ||
+        t.messages.some((m) => m.text.toLowerCase().includes(q)),
+    );
+  }, [sortedWorkspaceThreads, threadSearchQuery]);
+
+  const handleTogglePinMessage = (messageId: string) => {
+    setMessagesForWorkspace(workspaceId, (prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, pinned: !m.pinned } : m)),
+    );
+  };
+
+  const handleExportThreadAsReport = () => {
+    const validAssistant = messages.filter((m) => m.role === "assistant" && !m.isError && m.text.trim().length > 0);
+    if (validAssistant.length === 0) return;
+    const rawTitle = activeThread?.title && activeThread.title !== "New chat"
+      ? activeThread.title
+      : "Research Paper";
+    const title = rawTitle.replace(/\s+/g, " ").trim();
+
+    let markdown: string;
+    if (validAssistant.length === 1 && /^##\s+/m.test(validAssistant[0].text)) {
+      markdown = validAssistant[0].text.trim();
+    } else {
+      const blocks: string[] = [];
+      let pendingHeading = "";
+      for (const m of messages) {
+        if (m.role === "user") {
+          const clean = m.text.replace(/\s+/g, " ").trim();
+          pendingHeading = clean.length > 72 ? `${clean.slice(0, 69).trimEnd()}…` : clean;
+        } else if (!m.isError && m.text.trim().length > 0) {
+          if (pendingHeading && validAssistant.length > 1) {
+            blocks.push(`## ${pendingHeading}\n\n${m.text.trim()}`);
+          } else {
+            blocks.push(m.text.trim());
+          }
+          pendingHeading = "";
+        }
+      }
+      markdown = blocks.join("\n\n");
+    }
+
+    const summary = extractSummary(validAssistant[0].text);
+    const uniqueSources = new Map<string, { title: string; url: string }>();
+    for (const m of validAssistant) {
+      for (const c of m.citations ?? []) {
+        if (c.url && !uniqueSources.has(c.url)) {
+          uniqueSources.set(c.url, { title: c.title || c.url, url: c.url });
+        }
+      }
+    }
+    if (onSaveResearchReport) {
+      onSaveResearchReport({
+        title,
+        summary,
+        markdown,
+        sources: Array.from(uniqueSources.values()),
+      });
+    } else {
+      const blob = new Blob([`# ${title}\n\n${markdown}\n`], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "research-paper"}.md`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    const id = activeThread?.id ?? "current";
+    setExportedThreadId(id);
+    window.setTimeout(() => setExportedThreadId((prev) => (prev === id ? null : prev)), 1800);
+  };
 
   const [pdfFileName, setPdfFileName] = useState("");
   const [pdfDocId, setPdfDocId] = useState("");
@@ -1035,7 +1167,7 @@ export function AIChat({
     setPdfMessages([]);
   };
 
-  // Fixed context routing badge: never show "PDF chat" when on Chat tab
+  // Fixed context routing badge: accurately reflects all 4 modes
   const effectiveContextScope: ContextScope = chatMode === "web" ? "web" : contextScope;
   const contextBadgeLabel =
     activePanel === "pdf"
@@ -1044,11 +1176,11 @@ export function AIChat({
         ? "Web Search"
         : effectiveContextScope === "workspace"
           ? "Workspace Tabs"
-          : isSplitView
-            ? "Split · 2 panes"
-            : activeUrl
-              ? "Current Page"
-              : "AI Chat";
+          : effectiveContextScope === "chat"
+            ? "AI Chat"
+            : isSplitView
+              ? "Split · 2 panes"
+              : "Current Page";
 
   const contextBadgeIcon =
     activePanel === "pdf"
@@ -1057,9 +1189,9 @@ export function AIChat({
         ? "public"
         : effectiveContextScope === "workspace"
           ? "workspaces"
-          : activeUrl
-            ? "description"
-            : "axiom";
+          : effectiveContextScope === "chat"
+            ? "axiom"
+            : "description";
 
   // Smart auto-scroll: only scroll when user is near the bottom
   const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
@@ -1830,6 +1962,9 @@ export function AIChat({
   const renderMessageList = (thread: ChatMessage[], isPdf: boolean) => (
     <>
       {thread.map((m, idx) => {
+        if (!isPdf && showPinnedOnly && pinnedMessageCount > 0 && !m.pinned) {
+          return null;
+        }
         const isAssistant = m.role === "assistant";
         const isComplete = m.complete !== false;
         let precedingPrompt = "";
@@ -1928,6 +2063,19 @@ export function AIChat({
                         </span>
                         <span>{isCopied ? "Copied" : "Copy"}</span>
                       </button>
+                      {!isPdf && (
+                        <button
+                          type="button"
+                          className={`ai-msg-action-btn ${m.pinned ? "is-done" : ""}`}
+                          onClick={() => handleTogglePinMessage(m.id)}
+                          title={m.pinned ? "Unpin message" : "Pin message"}
+                        >
+                          <span className="material-symbols-outlined" aria-hidden="true">
+                            keep
+                          </span>
+                          <span>{m.pinned ? "Pinned" : "Pin"}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="ai-msg-action-btn"
@@ -2015,16 +2163,28 @@ export function AIChat({
 
               <div className="ai-header-controls">
                 {activePanel === "chat" && messages.length > 0 && (
-                  <button
-                    className="ai-ctrl-btn"
-                    title="Clear chat"
-                    type="button"
-                    onClick={handleClearChat}
-                  >
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      restart_alt
-                    </span>
-                  </button>
+                  <>
+                    <button
+                      className="ai-ctrl-btn"
+                      title={exportedThreadId === (activeThread?.id ?? "current") ? "Exported as Report" : "Export thread as Report"}
+                      type="button"
+                      onClick={handleExportThreadAsReport}
+                    >
+                      <span className="material-symbols-outlined" aria-hidden="true">
+                        {exportedThreadId === (activeThread?.id ?? "current") ? "check" : "article"}
+                      </span>
+                    </button>
+                    <button
+                      className="ai-ctrl-btn"
+                      title="Clear chat"
+                      type="button"
+                      onClick={() => setConfirmClearChatOpen(true)}
+                    >
+                      <span className="material-symbols-outlined" aria-hidden="true">
+                        restart_alt
+                      </span>
+                    </button>
+                  </>
                 )}
                 <button
                   className="ai-ctrl-btn"
@@ -2101,6 +2261,21 @@ export function AIChat({
                 </span>
               </button>
 
+              {pinnedMessageCount > 0 && (
+                <button
+                  type="button"
+                  className={`ai-thread-new-btn ${showPinnedOnly ? "!bg-primary/20 !text-primary" : ""}`}
+                  onClick={() => setShowPinnedOnly((prev) => !prev)}
+                  title={showPinnedOnly ? "Show all messages" : `Show ${pinnedMessageCount} pinned`}
+                  aria-pressed={showPinnedOnly}
+                  aria-label="Filter pinned messages"
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    keep
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 className="ai-thread-new-btn"
@@ -2118,14 +2293,36 @@ export function AIChat({
                   <div className="ai-thread-dropdown-header">
                     <span>Threads</span>
                     <span className="ai-thread-count">
-                      {sortedWorkspaceThreads.length || 1}
+                      {filteredWorkspaceThreads.length}
                     </span>
                   </div>
+                  <div style={{ padding: "6px 8px", borderBottom: "1px solid var(--ai-border)" }}>
+                    <input
+                      type="text"
+                      value={threadSearchQuery}
+                      onChange={(e) => setThreadSearchQuery(e.target.value)}
+                      placeholder="Search threads…"
+                      aria-label="Search chat threads"
+                      style={{
+                        width: "100%",
+                        height: "28px",
+                        padding: "0 10px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--ai-border)",
+                        background: "var(--ai-subtle)",
+                        color: "var(--ai-fg)",
+                        fontSize: "12px",
+                        outline: "none",
+                      }}
+                    />
+                  </div>
                   <div className="ai-thread-dropdown-list">
-                    {sortedWorkspaceThreads.length === 0 ? (
-                      <div className="ai-thread-dropdown-empty">No saved threads yet</div>
+                    {filteredWorkspaceThreads.length === 0 ? (
+                      <div className="ai-thread-dropdown-empty">
+                        {threadSearchQuery.trim() ? "No matching threads" : "No saved threads yet"}
+                      </div>
                     ) : (
-                      sortedWorkspaceThreads.map((t) => {
+                      filteredWorkspaceThreads.map((t) => {
                         const isActive = t.id === workspaceThreadState.activeThreadId;
                         return (
                           <div
@@ -2149,7 +2346,11 @@ export function AIChat({
                               className="ai-thread-item-delete"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleDeleteThread(t.id);
+                                setIsThreadMenuOpen(false);
+                                setThreadToDelete({
+                                  id: t.id,
+                                  title: t.title || "New chat",
+                                });
                               }}
                               title="Delete thread"
                               aria-label={`Delete thread ${t.title || "New chat"}`}
@@ -3002,9 +3203,26 @@ export function AIChat({
                               type="button"
                               role="menuitem"
                               className={`ai-context-menu-item ${
+                                effectiveContextScope === "chat" ? "active" : ""
+                              }`}
+                              onClick={() => {
+                                autoSwitchedWorkspaceRef.current = false;
+                                setChatMode("ai");
+                                setContextScope("chat");
+                                setIsContextMenuOpen(false);
+                              }}
+                            >
+                              <AxiomAiIcon size={15} className="shrink-0" />
+                              <span>AI Chat</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={`ai-context-menu-item ${
                                 effectiveContextScope === "page" ? "active" : ""
                               }`}
                               onClick={() => {
+                                autoSwitchedWorkspaceRef.current = false;
                                 setChatMode("ai");
                                 setContextScope("page");
                                 setIsContextMenuOpen(false);
@@ -3022,6 +3240,7 @@ export function AIChat({
                                 effectiveContextScope === "workspace" ? "active" : ""
                               }`}
                               onClick={() => {
+                                autoSwitchedWorkspaceRef.current = false;
                                 setChatMode("ai");
                                 setContextScope("workspace");
                                 setIsContextMenuOpen(false);
@@ -3039,6 +3258,7 @@ export function AIChat({
                                 effectiveContextScope === "web" ? "active" : ""
                               }`}
                               onClick={() => {
+                                autoSwitchedWorkspaceRef.current = false;
                                 setChatMode("web");
                                 setContextScope("web");
                                 setIsContextMenuOpen(false);
@@ -3052,26 +3272,6 @@ export function AIChat({
                           </div>
                         )}
                       </div>
-
-                      {activePanel !== "pdf" && (
-                        <button
-                          type="button"
-                          className={`ai-bottom-web-search-btn ${chatMode === "web" ? "active" : ""}`}
-                          onClick={() => {
-                            setChatMode((prev) => {
-                              const next = prev === "web" ? "ai" : "web";
-                              setContextScope(next === "web" ? "web" : "page");
-                              return next;
-                            });
-                          }}
-                          title="Toggle Web search"
-                        >
-                          <span className="material-symbols-outlined" aria-hidden="true">
-                            public
-                          </span>{" "}
-                          Web search
-                        </button>
-                      )}
                     </div>
 
                     <div className="ai-tools-right">
@@ -3149,6 +3349,41 @@ export function AIChat({
           setNoteToDeleteId(null);
           if (id) {
             void handleDeleteNote(id);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={confirmClearChatOpen}
+        title="Clear chat?"
+        description="This will remove all messages in the current conversation. This action cannot be undone."
+        confirmLabel="Clear"
+        cancelLabel="Cancel"
+        destructive
+        onCancel={() => setConfirmClearChatOpen(false)}
+        onConfirm={() => {
+          setConfirmClearChatOpen(false);
+          handleClearChat();
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={threadToDelete !== null}
+        title="Delete thread?"
+        description={
+          threadToDelete
+            ? `This will permanently delete "${threadToDelete.title}" and all its messages.`
+            : "This action cannot be undone."
+        }
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        destructive
+        onCancel={() => setThreadToDelete(null)}
+        onConfirm={() => {
+          const target = threadToDelete;
+          setThreadToDelete(null);
+          if (target) {
+            handleDeleteThread(target.id);
           }
         }}
       />
