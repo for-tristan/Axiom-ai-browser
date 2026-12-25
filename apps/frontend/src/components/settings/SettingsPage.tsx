@@ -1,7 +1,14 @@
 import { useState } from "react";
 import type { ChangeEvent } from "react";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
-import { BRAND_ACCENTS, type BrandAccentId, type ThemeMode } from "../../hooks/useTheme";
+import {
+  BRAND_ACCENTS,
+  UI_FONTS,
+  type BrandAccentId,
+  type ThemeMode,
+  type UiDensity,
+  type UiFontId,
+} from "../../hooks/useTheme";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ClearSweepIcon, DownloadsCircleIcon, ShieldPrivacyIcon } from "../common/ToolbarIcons";
 
@@ -33,6 +40,12 @@ interface SettingsPageProps {
   /** Appearance → live brand accent preset. */
   brandAccentId?: BrandAccentId;
   onBrandAccentChange?: (id: BrandAccentId) => void;
+  /** Appearance → live UI font family preset. */
+  uiFontId?: UiFontId;
+  onUiFontChange?: (id: UiFontId) => void;
+  /** Appearance → interface density (comfortable / compact). */
+  uiDensity?: UiDensity;
+  onUiDensityChange?: (density: UiDensity) => void;
 }
 
 type SettingsSectionTab =
@@ -156,6 +169,10 @@ export function SettingsPage({
   onToggleZenMode,
   brandAccentId = "violet",
   onBrandAccentChange,
+  uiFontId = "jakarta",
+  onUiFontChange,
+  uiDensity = "comfortable",
+  onUiDensityChange,
 }: SettingsPageProps) {
   const [activeTab, setActiveTabState] = useState<SettingsSectionTab>(() => {
     try {
@@ -708,6 +725,99 @@ export function SettingsPage({
                         onToggle={onToggleVerticalTabs}
                         label="Vertical tabs"
                       />
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              <section aria-labelledby="typography-heading" className="flex flex-col gap-gutter-md">
+                <h3 id="typography-heading" className="font-label text-label-md text-neutral-90">
+                  Typography &amp; Density
+                </h3>
+                <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
+                  <div className="settings-card-row p-gutter-lg flex flex-col gap-gutter-md">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                          text_fields
+                        </span>
+                        Interface Font
+                      </span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        Compare real bundled typefaces live across tabs, menus, and pages.
+                      </span>
+                    </div>
+                    <div role="radiogroup" aria-label="Interface font" className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {(Object.keys(UI_FONTS) as UiFontId[]).map((id) => {
+                        const preset = UI_FONTS[id];
+                        const active = uiFontId === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => onUiFontChange?.(id)}
+                            style={{ fontFamily: preset.stack }}
+                            className={`text-left rounded-xl border px-3.5 py-3 flex flex-col gap-1 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                              active
+                                ? "bg-surface-container border-primary text-on-surface shadow-sm"
+                                : "bg-surface/60 border-outline-subtle text-on-surface-variant hover:text-on-surface hover:bg-surface-container hover:border-primary/40"
+                            }`}
+                          >
+                            <span className="text-[14px] font-semibold text-on-surface">
+                              {preset.label}
+                            </span>
+                            <span className="text-[12.5px] text-on-surface/85 truncate w-full">
+                              {preset.sample}
+                            </span>
+                            <span className="text-[11px] font-body text-on-surface-variant line-clamp-1">
+                              {preset.description}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {onUiDensityChange && (
+                    <div className="settings-card-row p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-lg">
+                      <div className="flex flex-col gap-gutter-xs">
+                        <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                          <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                            density_small
+                          </span>
+                          Interface Density
+                        </span>
+                        <span className="font-body text-body-sm text-on-surface-variant">
+                          Adjust spacing and height of tabs and navigation bars.
+                        </span>
+                      </div>
+                      <div
+                        role="radiogroup"
+                        aria-label="Interface density"
+                        className="inline-flex items-center p-1 rounded-lg bg-surface-container border border-outline-subtle gap-0.5"
+                      >
+                        {(["comfortable", "compact"] as const).map((mode) => {
+                          const active = uiDensity === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() => onUiDensityChange(mode)}
+                              className={`px-3 py-1.5 rounded-md font-label text-label-sm capitalize transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                                active
+                                  ? "bg-primary text-on-primary shadow-sm"
+                                  : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/60"
+                              }`}
+                            >
+                              {mode}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>

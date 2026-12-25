@@ -149,7 +149,7 @@ export function HomePage({
           </div>
           <div className="flex flex-col gap-gutter-xs">
             <h1
-              className={`font-display text-display-lg-mobile md:text-display-lg tracking-tight ${headingClass}`}
+              className={`font-editorial font-normal text-[36px] leading-[1.12] md:text-[52px] tracking-[-0.025em] ${headingClass}`}
               style={wallpaperHeadingShadow}
             >
               {getGreeting()}

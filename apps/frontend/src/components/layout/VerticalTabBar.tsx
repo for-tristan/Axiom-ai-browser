@@ -33,6 +33,7 @@ interface VerticalTabBarProps {
   onMoveTabToFolder: (tabId: number, folderId: string | undefined) => void;
   onTogglePinTab: (id: number) => void;
   onToggleMuteTab?: (id: number) => void;
+  onTabMediaControl?: (id: number, action: "toggle-play" | "next") => void;
   onSleepTab?: (id: number) => void;
   onDuplicateTab: (id: number) => void;
   onCloseOthers: (id: number) => void;
@@ -139,6 +140,7 @@ export function VerticalTabBar({
   onMoveTabToFolder,
   onTogglePinTab,
   onToggleMuteTab,
+  onTabMediaControl,
   onSleepTab,
   onDuplicateTab,
   onCloseOthers,
@@ -187,6 +189,7 @@ export function VerticalTabBar({
   const menuRef = useRef<HTMLDivElement>(null);
   const [hoveredTab, setHoveredTab] = useState<{ tab: Tab; y: number } | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
+  const hoverHideTimerRef = useRef<number | null>(null);
   const [tabFilterQuery, setTabFilterQuery] = useState("");
   const filterInputRef = useRef<HTMLInputElement>(null);
 
@@ -195,11 +198,30 @@ export function VerticalTabBar({
       window.clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = null;
     }
+    if (hoverHideTimerRef.current != null) {
+      window.clearTimeout(hoverHideTimerRef.current);
+      hoverHideTimerRef.current = null;
+    }
     setHoveredTab(null);
+  }
+
+  function scheduleHideHoverPreview() {
+    if (hoverTimerRef.current != null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (hoverHideTimerRef.current != null) window.clearTimeout(hoverHideTimerRef.current);
+    hoverHideTimerRef.current = window.setTimeout(() => {
+      setHoveredTab(null);
+    }, 180);
   }
 
   function scheduleHoverPreview(tab: Tab, rect: DOMRect) {
     if (tab.id === activeTabId || tab.closing || menu) return;
+    if (hoverHideTimerRef.current != null) {
+      window.clearTimeout(hoverHideTimerRef.current);
+      hoverHideTimerRef.current = null;
+    }
     if (hoverTimerRef.current != null) window.clearTimeout(hoverTimerRef.current);
     hoverTimerRef.current = window.setTimeout(() => {
       setHoveredTab({ tab, y: rect.top });
@@ -209,6 +231,7 @@ export function VerticalTabBar({
   useEffect(() => {
     return () => {
       if (hoverTimerRef.current != null) window.clearTimeout(hoverTimerRef.current);
+      if (hoverHideTimerRef.current != null) window.clearTimeout(hoverHideTimerRef.current);
     };
   }, []);
 
@@ -408,7 +431,7 @@ export function VerticalTabBar({
           onSelectTab(tab.id);
         }}
         onMouseEnter={(e) => scheduleHoverPreview(tab, e.currentTarget.getBoundingClientRect())}
-        onMouseLeave={cancelHoverPreview}
+        onMouseLeave={scheduleHideHoverPreview}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -1574,7 +1597,14 @@ export function VerticalTabBar({
       {hoveredTab && !menu && (
         <div
           role="tooltip"
-          className="fixed z-50 w-[232px] aether-menu-panel rounded-xl p-2 pointer-events-none flex flex-col"
+          onMouseEnter={() => {
+            if (hoverHideTimerRef.current != null) {
+              window.clearTimeout(hoverHideTimerRef.current);
+              hoverHideTimerRef.current = null;
+            }
+          }}
+          onMouseLeave={scheduleHideHoverPreview}
+          className="fixed z-50 w-[236px] aether-menu-panel rounded-xl p-2 pointer-events-auto flex flex-col"
           style={{
             left: collapsed ? 64 : 252,
             top: Math.max(8, Math.min(hoveredTab.y, window.innerHeight - 220)),
@@ -1644,7 +1674,7 @@ export function VerticalTabBar({
             );
           })()}
           {(hoveredTab.tab.sleeping || hoveredTab.tab.muted || hoveredTab.tab.audible) && (
-            <div className="mt-1.5 flex items-center gap-1">
+            <div className="mt-2 pt-1.5 border-t border-outline-subtle/50 flex items-center justify-between gap-1.5">
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-surface-container text-[10px] font-label text-on-surface-variant border border-outline-subtle/60">
                 <span className="material-symbols-outlined text-[11px]" aria-hidden="true">
                   {hoveredTab.tab.sleeping
@@ -1658,9 +1688,59 @@ export function VerticalTabBar({
                     ? "Sleeping"
                     : hoveredTab.tab.muted
                       ? "Muted"
-                      : "Playing audio"}
+                      : "Playing"}
                 </span>
               </span>
+              {(hoveredTab.tab.audible || hoveredTab.tab.muted) && (
+                <div className="flex items-center gap-0.5">
+                  {onTabMediaControl && (
+                    <button
+                      type="button"
+                      title="Play / Pause"
+                      aria-label="Play or pause media"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTabMediaControl(hoveredTab.tab.id, "toggle-play");
+                      }}
+                      className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        play_pause
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    title={hoveredTab.tab.muted ? "Unmute tab" : "Mute tab"}
+                    aria-label={hoveredTab.tab.muted ? "Unmute tab" : "Mute tab"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleMuteTab?.(hoveredTab.tab.id);
+                    }}
+                    className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      {hoveredTab.tab.muted ? "volume_off" : "volume_up"}
+                    </span>
+                  </button>
+                  {onTabMediaControl && (
+                    <button
+                      type="button"
+                      title="Next / +10s"
+                      aria-label="Skip forward or next track"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTabMediaControl(hoveredTab.tab.id, "next");
+                      }}
+                      className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        skip_next
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

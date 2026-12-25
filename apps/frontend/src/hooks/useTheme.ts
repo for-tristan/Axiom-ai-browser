@@ -40,9 +40,61 @@ function scanWallpaperBrightnessHelper(dataUrl: string): Promise<boolean> {
 // and re-evaluate whenever it changes.
 const THEME_MODE_KEY = "axiom-theme-mode";
 const BRAND_ACCENT_KEY = "axiom-brand-accent";
+const UI_FONT_KEY = "axiom-ui-font";
+const UI_DENSITY_KEY = "axiom-ui-density";
 
 export type ThemeMode = "light" | "dark" | "system";
 export type BrandAccentId = "violet" | "cobalt" | "jade" | "ember";
+export type UiFontId = "jakarta" | "dm-sans" | "plex" | "inter" | "system";
+export type UiDensity = "comfortable" | "compact";
+
+export interface UiFontPreset {
+  id: UiFontId;
+  label: string;
+  description: string;
+  stack: string;
+  sample: string;
+}
+
+export const UI_FONTS: Record<UiFontId, UiFontPreset> = {
+  jakarta: {
+    id: "jakarta",
+    label: "Plus Jakarta Sans",
+    description: "Warm, geometric, crisp — closest to modern flagship apps.",
+    stack: '"Plus Jakarta Sans", "Inter", system-ui, sans-serif',
+    sample: "Clarity & speed · 142 tabs organized",
+  },
+  "dm-sans": {
+    id: "dm-sans",
+    label: "DM Sans",
+    description: "Clean, calm, slightly rounded humanist proportions.",
+    stack: '"DM Sans", "Inter", system-ui, sans-serif',
+    sample: "Good afternoon · Focus mode ready",
+  },
+  plex: {
+    id: "plex",
+    label: "IBM Plex Sans",
+    description: "Sharp, engineered legibility inspired by precision instruments.",
+    stack: '"IBM Plex Sans", "Inter", system-ui, sans-serif',
+    sample: "Axiom Browser · 0.42ms render time",
+  },
+  inter: {
+    id: "inter",
+    label: "Inter",
+    description: "Neutral high-density UI typeface used across developer tools.",
+    stack: '"Inter", system-ui, sans-serif',
+    sample: "Workspace Hub · Research Papers",
+  },
+  system: {
+    id: "system",
+    label: "System UI",
+    description: "Follows your OS default font (Segoe UI / SF Pro).",
+    stack: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+    sample: "Matches your operating system chrome",
+  },
+};
+
+const VALID_UI_FONTS = new Set<UiFontId>(["jakarta", "dm-sans", "plex", "inter", "system"]);
 
 export interface BrandAccentPreset {
   id: BrandAccentId;
@@ -119,6 +171,14 @@ export function useTheme() {
   const [brandAccentId, setBrandAccentIdState] = useState<BrandAccentId>(() => {
     const saved = localStorage.getItem(BRAND_ACCENT_KEY) as BrandAccentId | null;
     return saved && VALID_BRAND_ACCENTS.has(saved) ? saved : "violet";
+  });
+  const [uiFontId, setUiFontIdState] = useState<UiFontId>(() => {
+    const saved = localStorage.getItem(UI_FONT_KEY) as UiFontId | null;
+    return saved && VALID_UI_FONTS.has(saved) ? saved : "jakarta";
+  });
+  const [uiDensity, setUiDensityState] = useState<UiDensity>(() => {
+    const saved = localStorage.getItem(UI_DENSITY_KEY);
+    return saved === "compact" ? "compact" : "comfortable";
   });
   // Whether the OS is in dark mode right now (for "system" mode).
   const [systemDark, setSystemDark] = useState(
@@ -204,13 +264,28 @@ export function useTheme() {
     const accent = BRAND_ACCENTS[brandAccentId] ?? BRAND_ACCENTS.violet;
     root.style.setProperty("--c-primary", isDark ? accent.dark : accent.light);
     root.style.setProperty("--c-accent-purple-soft", isDark ? accent.softDark : accent.softLight);
+    const fontPreset = UI_FONTS[uiFontId] ?? UI_FONTS.jakarta;
+    root.style.setProperty("--font-ui", fontPreset.stack);
+    root.setAttribute("data-density", uiDensity);
     // Surface/chrome tokens are derived from --tab-bar-bg in base.css.
-  }, [isDark, tabBarColor, brandAccentId]);
+  }, [isDark, tabBarColor, brandAccentId, uiFontId, uiDensity]);
 
   const setBrandAccentId = (id: BrandAccentId) => {
     setBrandAccentIdState(id);
     if (id === "violet") localStorage.removeItem(BRAND_ACCENT_KEY);
     else localStorage.setItem(BRAND_ACCENT_KEY, id);
+  };
+
+  const setUiFontId = (id: UiFontId) => {
+    setUiFontIdState(id);
+    if (id === "jakarta") localStorage.removeItem(UI_FONT_KEY);
+    else localStorage.setItem(UI_FONT_KEY, id);
+  };
+
+  const setUiDensity = (density: UiDensity) => {
+    setUiDensityState(density);
+    if (density === "comfortable") localStorage.removeItem(UI_DENSITY_KEY);
+    else localStorage.setItem(UI_DENSITY_KEY, density);
   };
 
   // Persist the user's choice. "system" is the default and is stored so a
@@ -270,6 +345,10 @@ export function useTheme() {
     isDark,
     brandAccentId,
     setBrandAccentId,
+    uiFontId,
+    setUiFontId,
+    uiDensity,
+    setUiDensity,
     // Tab bar color depends only on light/dark — no site-adaptive override.
     tabBarColor,
     // Custom wallpaper (separate from the color-scheme removal).

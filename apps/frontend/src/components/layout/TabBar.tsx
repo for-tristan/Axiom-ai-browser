@@ -25,6 +25,7 @@ interface TabBarProps {
   onDuplicateTab: (id: number) => void;
   onTogglePinTab?: (id: number) => void;
   onToggleMuteTab?: (id: number) => void;
+  onTabMediaControl?: (id: number, action: "toggle-play" | "next") => void;
   onSleepTab?: (id: number) => void;
   onMoveTabToWorkspace?: (tabId: number, workspaceId: string) => void;
   folders?: TabFolder[];
@@ -114,6 +115,7 @@ export const TabBar: React.FC<TabBarProps> = ({
   onDuplicateTab,
   onTogglePinTab,
   onToggleMuteTab,
+  onTabMediaControl,
   onSleepTab,
   onMoveTabToWorkspace,
   folders,
@@ -130,6 +132,7 @@ export const TabBar: React.FC<TabBarProps> = ({
   const [highlighted, setHighlighted] = useState(0);
   const [hoveredTab, setHoveredTab] = useState<{ tab: Tab; x: number; y: number } | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
+  const hoverHideTimerRef = useRef<number | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   function cancelHoverPreview() {
@@ -137,12 +140,28 @@ export const TabBar: React.FC<TabBarProps> = ({
       window.clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = null;
     }
+    if (hoverHideTimerRef.current != null) {
+      window.clearTimeout(hoverHideTimerRef.current);
+      hoverHideTimerRef.current = null;
+    }
     setHoveredTab(null);
+  }
+
+  function scheduleHideHoverPreview() {
+    if (hoverTimerRef.current != null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (hoverHideTimerRef.current != null) window.clearTimeout(hoverHideTimerRef.current);
+    hoverHideTimerRef.current = window.setTimeout(() => {
+      setHoveredTab(null);
+    }, 180);
   }
 
   useEffect(() => {
     return () => {
       if (hoverTimerRef.current != null) window.clearTimeout(hoverTimerRef.current);
+      if (hoverHideTimerRef.current != null) window.clearTimeout(hoverHideTimerRef.current);
     };
   }, []);
 
@@ -401,7 +420,7 @@ export const TabBar: React.FC<TabBarProps> = ({
               setHoveredTab({ tab, x: rect.left, y: rect.bottom });
             }, 320);
           }}
-          onMouseLeave={cancelHoverPreview}
+          onMouseLeave={scheduleHideHoverPreview}
           onContextMenu={(event) => {
             event.preventDefault();
             cancelHoverPreview();
@@ -458,7 +477,7 @@ export const TabBar: React.FC<TabBarProps> = ({
             setHoveredTab({ tab, x: rect.left, y: rect.bottom });
           }, 320);
         }}
-        onMouseLeave={cancelHoverPreview}
+        onMouseLeave={scheduleHideHoverPreview}
         onContextMenu={(event) => {
           event.preventDefault();
           cancelHoverPreview();
@@ -638,7 +657,14 @@ export const TabBar: React.FC<TabBarProps> = ({
       {hoveredTab && !menu && (
         <div
           role="tooltip"
-          className="aether-menu-panel !w-[248px] fixed z-50 pointer-events-none rounded-xl p-2 flex flex-col"
+          onMouseEnter={() => {
+            if (hoverHideTimerRef.current != null) {
+              window.clearTimeout(hoverHideTimerRef.current);
+              hoverHideTimerRef.current = null;
+            }
+          }}
+          onMouseLeave={scheduleHideHoverPreview}
+          className="aether-menu-panel !w-[248px] fixed z-50 pointer-events-auto rounded-xl p-2 flex flex-col"
           style={{
             left: Math.max(8, Math.min(hoveredTab.x, window.innerWidth - 256)),
             top: hoveredTab.y + 6,
@@ -708,7 +734,7 @@ export const TabBar: React.FC<TabBarProps> = ({
             );
           })()}
           {(hoveredTab.tab.sleeping || hoveredTab.tab.muted || hoveredTab.tab.audible) && (
-            <div className="mt-1.5 flex items-center gap-1">
+            <div className="mt-2 pt-1.5 border-t border-outline-subtle/50 flex items-center justify-between gap-1.5">
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-surface-container text-[10px] font-label text-on-surface-variant border border-outline-subtle/60">
                 <span className="material-symbols-outlined text-[11px]" aria-hidden="true">
                   {hoveredTab.tab.sleeping
@@ -722,9 +748,59 @@ export const TabBar: React.FC<TabBarProps> = ({
                     ? "Sleeping"
                     : hoveredTab.tab.muted
                       ? "Muted"
-                      : "Playing audio"}
+                      : "Playing"}
                 </span>
               </span>
+              {(hoveredTab.tab.audible || hoveredTab.tab.muted) && (
+                <div className="flex items-center gap-0.5">
+                  {onTabMediaControl && (
+                    <button
+                      type="button"
+                      title="Play / Pause"
+                      aria-label="Play or pause media"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTabMediaControl(hoveredTab.tab.id, "toggle-play");
+                      }}
+                      className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        play_pause
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    title={hoveredTab.tab.muted ? "Unmute tab" : "Mute tab"}
+                    aria-label={hoveredTab.tab.muted ? "Unmute tab" : "Mute tab"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleMuteTab?.(hoveredTab.tab.id);
+                    }}
+                    className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      {hoveredTab.tab.muted ? "volume_off" : "volume_up"}
+                    </span>
+                  </button>
+                  {onTabMediaControl && (
+                    <button
+                      type="button"
+                      title="Next / +10s"
+                      aria-label="Skip forward or next track"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTabMediaControl(hoveredTab.tab.id, "next");
+                      }}
+                      className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        skip_next
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -53,11 +53,12 @@ export default {
         "section-lg": "56px",
       },
       fontFamily: {
-        display: ['"Inter"', "sans-serif"],
-        headline: ['"Inter"', "sans-serif"],
-        title: ['"Inter"', "sans-serif"],
-        body: ['"Inter"', "sans-serif"],
-        label: ['"Inter"', "sans-serif"],
+        display: ["var(--font-ui)", '"Inter"', "sans-serif"],
+        headline: ["var(--font-ui)", '"Inter"', "sans-serif"],
+        title: ["var(--font-ui)", '"Inter"', "sans-serif"],
+        body: ["var(--font-ui)", '"Inter"', "sans-serif"],
+        label: ["var(--font-ui)", '"Inter"', "sans-serif"],
+        editorial: ["var(--font-editorial)", '"Newsreader"', "Georgia", "serif"],
         mono: ['"Source Code Pro"', "monospace"],
       },
       fontSize: {

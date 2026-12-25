@@ -460,6 +460,10 @@ function App() {
     resetBackground,
     brandAccentId,
     setBrandAccentId,
+    uiFontId,
+    setUiFontId,
+    uiDensity,
+    setUiDensity,
   } = useTheme();
 
   const {
@@ -1696,6 +1700,34 @@ function App() {
     [tabs],
   );
 
+  function handleTabMediaControl(tabId: number, action: "toggle-play" | "next") {
+    const wv = webviewRefs.current.get(tabId);
+    if (!wv?.executeJavaScript) return;
+    const script =
+      action === "toggle-play"
+        ? `(() => {
+            const media = document.querySelector('video, audio');
+            if (media) {
+              if (media.paused) { media.play().catch(() => {}); } else { media.pause(); }
+              return true;
+            }
+            const btn = document.querySelector('.ytp-play-button, [data-testid="control-button-playpause"]');
+            if (btn) { btn.click(); return true; }
+            return false;
+          })()`
+        : `(() => {
+            const nextBtn = document.querySelector('.ytp-next-button, [data-testid="control-button-skip-forward"], [aria-label*="Next" i]');
+            if (nextBtn) { nextBtn.click(); return true; }
+            const media = document.querySelector('video, audio');
+            if (media && Number.isFinite(media.duration)) {
+              media.currentTime = Math.min(media.duration, media.currentTime + 10);
+              return true;
+            }
+            return false;
+          })()`;
+    void wv.executeJavaScript(script).catch(() => {});
+  }
+
   function handleMuteAllAudio() {
     const targets = tabsRef.current.filter((t) => !t.closing && Boolean(t.audible) && !t.muted);
     if (targets.length === 0) {
@@ -1943,6 +1975,7 @@ function App() {
         onMoveTabToFolder={moveTabToFolder}
         onTogglePinTab={togglePinTab}
         onToggleMuteTab={handleToggleMuteTab}
+        onTabMediaControl={handleTabMediaControl}
         onSleepTab={handleSleepTab}
         onDuplicateTab={duplicateTab}
         onCloseOthers={closeOthers}
@@ -2145,6 +2178,10 @@ function App() {
           onToggleZenMode={handleToggleZenMode}
           brandAccentId={brandAccentId}
           onBrandAccentChange={setBrandAccentId}
+          uiFontId={uiFontId}
+          onUiFontChange={setUiFontId}
+          uiDensity={uiDensity}
+          onUiDensityChange={setUiDensity}
         />
         </Suspense>
       );
@@ -2365,6 +2402,7 @@ function App() {
         onDuplicateTab={duplicateTab}
         onTogglePinTab={togglePinTab}
         onToggleMuteTab={handleToggleMuteTab}
+        onTabMediaControl={handleTabMediaControl}
         onSleepTab={handleSleepTab}
         folders={tabFolders}
         onMoveTabToFolder={moveTabToFolder}
@@ -2534,6 +2572,7 @@ function App() {
             onMoveTabToFolder={moveTabToFolder}
             onTogglePinTab={togglePinTab}
             onToggleMuteTab={handleToggleMuteTab}
+            onTabMediaControl={handleTabMediaControl}
             onSleepTab={handleSleepTab}
             onDuplicateTab={duplicateTab}
             onCloseOthers={closeOthers}
@@ -2876,6 +2915,10 @@ function App() {
               onToggleZenMode={handleToggleZenMode}
               brandAccentId={brandAccentId}
               onBrandAccentChange={setBrandAccentId}
+              uiFontId={uiFontId}
+              onUiFontChange={setUiFontId}
+              uiDensity={uiDensity}
+              onUiDensityChange={setUiDensity}
             />
             </Suspense>
           )}

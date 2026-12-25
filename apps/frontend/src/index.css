@@ -10,7 +10,9 @@
 
 /* Precision Light / Precision Dark semantic RGB tokens */
 :root {
-  /* Brand Identity Tokens â€” swap here to test new Axiom color versions */
+  /* Typography system — swapped live by useTheme() */
+  --font-ui: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  --font-editorial: "Newsreader", Georgia, Cambria, "Times New Roman", serif;
   --c-primary: 109 92 246;
   --c-on-primary: 255 255 255;
   --c-accent-purple-soft: 237 233 254;
@@ -79,11 +81,27 @@ html, body, #root {
   overflow: hidden;
 }
 body {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-ui);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   background-color: rgb(var(--c-surface));
   color: rgb(var(--c-on-surface));
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Interface Density toggle (Settings -> Appearance) */
+html[data-density="compact"] [role="tab"] {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+  font-size: 12px;
+}
+html[data-density="compact"] header.chrome-drag {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+html[data-density="compact"] nav[aria-label="Browser navigation"] {
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 /* Material Symbols base â€” ligature icons render crisply at the used sizes */
 .material-symbols-outlined,
