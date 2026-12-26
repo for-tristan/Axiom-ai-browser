@@ -18,12 +18,6 @@ interface SplitPaneHeaderProps {
   side?: "left" | "right";
 }
 
-const SPLIT_RATIO_PRESETS = [
-  { label: "50:50", value: 0.5 },
-  { label: "60:40", value: 0.6 },
-  { label: "70:30", value: 0.7 },
-] as const;
-
 function hostnameOf(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -42,8 +36,6 @@ export function SplitPaneHeader({
   onClose,
   onReload,
   onCopyUrl,
-  splitRatio,
-  onSetSplitRatio,
   side,
 }: SplitPaneHeaderProps) {
   const [copied, setCopied] = useState(false);
@@ -62,7 +54,6 @@ export function SplitPaneHeader({
   const domain = hasHttpUrl && tab?.url ? hostnameOf(tab.url) : "";
   const canReload = Boolean(tab && onReload && (tab.initialUrl || tab.url) && !tab.internalPage);
   const canCopy = Boolean(tab && onCopyUrl && hasHttpUrl);
-  const currentRatio = splitRatio ?? 0.5;
 
   function handleCopyClick() {
     if (!onCopyUrl) return;
@@ -133,34 +124,6 @@ export function SplitPaneHeader({
       </div>
 
       <div className="flex items-center gap-0.5 shrink-0" onMouseDown={(e) => e.stopPropagation()}>
-        {side === "left" && onSetSplitRatio && (
-          <div
-            role="group"
-            aria-label="Split ratio presets"
-            className="hidden md:inline-flex items-center gap-px p-0.5 mr-1 rounded bg-surface-container-low/90 border border-outline-subtle/60"
-          >
-            {SPLIT_RATIO_PRESETS.map((preset) => {
-              const isActive = Math.abs(currentRatio - preset.value) <= 0.03;
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => onSetSplitRatio(preset.value)}
-                  aria-pressed={isActive}
-                  aria-label={`Set split ratio to ${preset.label}`}
-                  title={`Split ${preset.label}`}
-                  className={`h-[18px] px-1.5 rounded-[3px] font-label text-[10px] leading-none tabular-nums transition-colors ${
-                    isActive
-                      ? "bg-primary/15 text-primary font-medium"
-                      : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
         {canReload && (
           <button
             type="button"

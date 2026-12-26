@@ -25,7 +25,10 @@ export type CommandActionId =
   | "zoom-reset"
   | "zen-mode"
   | "reading-mode"
-  | "mute-tab";
+  | "mute-tab"
+  | "frame-mode"
+  | "sidebar-only"
+  | "frame-tint";
 
 export interface CommandPaletteProps {
   isOpen: boolean;
@@ -40,6 +43,9 @@ export interface CommandPaletteProps {
   isDark: boolean;
   isSplitView: boolean;
   verticalTabs: boolean;
+  frameMode?: boolean;
+  sidebarOnlyChrome?: boolean;
+  workspaceFrameTint?: boolean;
   searchEngineId?: SearchEngineId;
   onSelectTab: (id: number) => void;
   onNavigate: (url: string) => void;
@@ -138,6 +144,9 @@ function CommandPaletteContent({
   isDark,
   isSplitView,
   verticalTabs,
+  frameMode = true,
+  sidebarOnlyChrome = true,
+  workspaceFrameTint = true,
   searchEngineId = "google",
   onSelectTab,
   onNavigate,
@@ -300,6 +309,34 @@ function CommandPaletteContent({
         title: verticalTabs ? "Switch to Top Tabs" : "Switch to Vertical Tabs",
         subtitle: "Toggle sidebar tab layout",
         icon: "view_sidebar",
+      },
+      {
+        kind: "action",
+        id: "act-frame-mode",
+        actionId: "frame-mode",
+        title: frameMode ? "Disable Floating Viewport Frame" : "Enable Floating Viewport Frame",
+        subtitle: "Toggle rounded floating viewport card",
+        icon: "rounded_corner",
+      },
+      ...(verticalTabs
+        ? [
+            {
+              kind: "action" as const,
+              id: "act-sidebar-only",
+              actionId: "sidebar-only" as const,
+              title: sidebarOnlyChrome ? "Show Top Toolbar" : "Enable Sidebar-Only Toolbar",
+              subtitle: "Hide or show the top address toolbar",
+              icon: "dock_to_left",
+            },
+          ]
+        : []),
+      {
+        kind: "action",
+        id: "act-frame-tint",
+        actionId: "frame-tint",
+        title: workspaceFrameTint ? "Disable Workspace Frame Tint" : "Enable Workspace Frame Tint",
+        subtitle: "Toggle subtle workspace color on outer frame",
+        icon: "gradient",
       },
       {
         kind: "action",
@@ -498,6 +535,9 @@ function CommandPaletteContent({
     isDark,
     isSplitView,
     verticalTabs,
+    frameMode,
+    sidebarOnlyChrome,
+    workspaceFrameTint,
     searchEngineId,
     onToggleSplitView,
     onFocusOtherSplitPane,

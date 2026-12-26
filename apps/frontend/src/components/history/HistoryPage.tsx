@@ -194,8 +194,8 @@ export function HistoryPage({
   } selected`;
 
   return (
-    <div className="flex-1 w-full flex flex-col min-h-0 bg-surface">
-      <div className="flex-1 flex min-h-0 bg-surface canvas-ambient">
+    <div className="internal-page-container flex-1 w-full flex flex-col min-h-0 bg-surface">
+      <div className="internal-page-split flex-1 flex min-h-0 bg-surface canvas-ambient">
         <aside
           aria-label="History time filters"
           className="history-sidebar border-r border-outline-subtle bg-surface-container-low/55 px-gutter-md py-gutter-xl flex flex-col justify-between gap-gutter-xl"
@@ -249,7 +249,7 @@ export function HistoryPage({
           </div>
         </aside>
 
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-y-auto px-gutter-xl py-gutter-xl">
+        <main className="internal-page-main flex-1 min-w-0 min-h-0 flex flex-col overflow-y-auto px-gutter-xl py-gutter-xl">
           <div className="max-w-4xl w-full mx-auto flex flex-col gap-gutter-lg">
             <div className="flex flex-wrap items-center justify-between gap-gutter-md pb-gutter-lg border-b border-outline-subtle">
               <div className="flex items-baseline gap-gutter-md">
@@ -261,7 +261,7 @@ export function HistoryPage({
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-gutter-sm">
-                <div className="relative flex items-center">
+                <div className="relative flex items-center flex-1 min-w-0">
                   <span
                     className="material-symbols-outlined icon-sm text-on-surface-variant absolute left-3 pointer-events-none"
                     aria-hidden="true"
@@ -275,7 +275,7 @@ export function HistoryPage({
                     placeholder="Search history..."
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    className="pl-9 pr-3 py-1.5 w-64 rounded-md bg-surface-container-low border border-outline-subtle font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-outline-focus focus:ring-1 focus:ring-outline-focus focus:outline-none transition-colors duration-focus-glow"
+                    className="internal-search-input pl-9 pr-3 py-1.5 w-64 rounded-md bg-surface-container-low border border-outline-subtle font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-outline-focus focus:ring-1 focus:ring-outline-focus focus:outline-none transition-colors duration-focus-glow"
                   />
                 </div>
                 <button

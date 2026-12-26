@@ -171,8 +171,8 @@ export function DownloadsPanel({
   ];
 
   return (
-    <div className="flex-1 w-full flex flex-col min-h-0 bg-surface">
-      <main className="flex-1 w-full min-h-0 overflow-y-auto bg-surface canvas-ambient px-gutter-xl py-gutter-xl">
+    <div className="internal-page-container flex-1 w-full flex flex-col min-h-0 bg-surface">
+      <main className="internal-page-main flex-1 w-full min-h-0 overflow-y-auto bg-surface canvas-ambient px-gutter-xl py-gutter-xl">
         <div className="max-w-4xl w-full mx-auto flex flex-col gap-gutter-lg">
           <div className="flex flex-wrap items-center justify-between gap-gutter-md pb-gutter-lg border-b border-outline-subtle">
             <div className="flex items-baseline gap-gutter-md">
@@ -185,7 +185,7 @@ export function DownloadsPanel({
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-gutter-sm">
-              <div className="relative flex items-center">
+              <div className="relative flex items-center flex-1 min-w-0">
                 <span
                   className="material-symbols-outlined icon-sm text-on-surface-variant absolute left-3 pointer-events-none"
                   aria-hidden="true"

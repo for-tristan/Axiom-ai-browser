@@ -35,6 +35,15 @@ interface SettingsPageProps {
   /** Appearance → vertical tabs sidebar toggle. */
   verticalTabs?: boolean;
   onToggleVerticalTabs?: () => void;
+  /** Appearance → floating viewport card frame toggle. */
+  frameMode?: boolean;
+  onToggleFrameMode?: () => void;
+  /** Appearance → hide top toolbar and move controls/URL bar into sidebar. */
+  sidebarOnlyChrome?: boolean;
+  onToggleSidebarOnlyChrome?: () => void;
+  /** Appearance → subtle outer window frame tint using active workspace color. */
+  workspaceFrameTint?: boolean;
+  onToggleWorkspaceFrameTint?: () => void;
   /** General → Focus mode toggle (auto-hide tabs & toolbar). */
   zenMode?: boolean;
   onToggleZenMode?: () => void;
@@ -171,6 +180,12 @@ export function SettingsPage({
   onOpenHomepage,
   verticalTabs = false,
   onToggleVerticalTabs,
+  frameMode = true,
+  onToggleFrameMode,
+  sidebarOnlyChrome = true,
+  onToggleSidebarOnlyChrome,
+  workspaceFrameTint = true,
+  onToggleWorkspaceFrameTint,
   zenMode = false,
   onToggleZenMode,
   brandAccentId = "violet",
@@ -299,11 +314,12 @@ export function SettingsPage({
   }
 
   return (
-    <div className="flex-1 flex h-full min-h-0 w-full bg-surface overflow-hidden">
-      <aside
-        aria-label="Settings navigation"
-        className="settings-sidebar shrink-0 h-full overflow-y-auto bg-surface-container-low border-r border-outline-subtle p-gutter-lg flex flex-col gap-gutter-lg"
-      >
+    <div className="internal-page-container flex-1 flex flex-col min-h-0 h-full w-full bg-surface overflow-clip">
+      <div className="internal-page-split flex-1 flex min-h-0 w-full">
+        <aside
+          aria-label="Settings navigation"
+          className="settings-sidebar shrink-0 overflow-y-auto bg-surface-container-low border-r border-outline-subtle p-gutter-lg flex flex-col gap-gutter-lg"
+        >
         <div className="px-gutter-sm pt-gutter-xs">
           <h1 className="font-headline text-headline-md text-on-surface">Settings</h1>
         </div>
@@ -347,7 +363,7 @@ export function SettingsPage({
         </nav>
       </aside>
 
-      <main className="canvas-ambient flex-1 min-w-0 h-full overflow-y-auto px-section-lg py-section-sm">
+      <main className="internal-page-main canvas-ambient flex-1 min-w-0 min-h-0 overflow-y-auto px-section-lg py-section-sm">
         <div className="w-full max-w-3xl mx-auto flex flex-col gap-section-sm">
           {activeTab === "general" && (
             <>
@@ -447,7 +463,7 @@ export function SettingsPage({
                         Destination opened by the Home button and new windows.
                       </span>
                     </div>
-                    <div className="flex items-center gap-gutter-sm">
+                    <div className="flex flex-wrap items-center gap-gutter-sm w-full">
                       <input
                         id="default-homepage-input"
                         type="text"
@@ -456,7 +472,7 @@ export function SettingsPage({
                           setHomepageUrl(e.target.value);
                           persistString("axiom-homepage-url", e.target.value);
                         }}
-                        className="w-56 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle hover:border-primary/40 font-mono text-mono-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
+                        className="flex-1 min-w-[160px] px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle hover:border-primary/40 font-mono text-mono-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
                       />
                       <button
                         type="button"
@@ -490,7 +506,7 @@ export function SettingsPage({
                     <div
                       role="radiogroup"
                       aria-labelledby="new-tab-dest-label"
-                      className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                      className="settings-radio-grid grid grid-cols-1 sm:grid-cols-2 gap-2.5"
                     >
                       {(
                         [
@@ -860,6 +876,66 @@ export function SettingsPage({
                       />
                     </div>
                   )}
+                  {onToggleFrameMode && (
+                    <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                      <div className="flex flex-col gap-gutter-xs">
+                        <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                          <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                            rounded_corner
+                          </span>
+                          Floating viewport frame
+                        </span>
+                        <span className="font-body text-body-sm text-on-surface-variant">
+                          Frame web pages inside a rounded floating card with subtle window spacing.
+                        </span>
+                      </div>
+                      <Toggle
+                        checked={frameMode}
+                        onToggle={onToggleFrameMode}
+                        label="Floating viewport frame"
+                      />
+                    </div>
+                  )}
+                  {verticalTabs && onToggleSidebarOnlyChrome && (
+                    <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                      <div className="flex flex-col gap-gutter-xs">
+                        <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                          <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                            dock_to_left
+                          </span>
+                          Sidebar-only toolbar
+                        </span>
+                        <span className="font-body text-body-sm text-on-surface-variant">
+                          Hide the top toolbar and keep navigation, URL bar, and controls inside the sidebar.
+                        </span>
+                      </div>
+                      <Toggle
+                        checked={sidebarOnlyChrome}
+                        onToggle={onToggleSidebarOnlyChrome}
+                        label="Sidebar-only toolbar"
+                      />
+                    </div>
+                  )}
+                  {onToggleWorkspaceFrameTint && (
+                    <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                      <div className="flex flex-col gap-gutter-xs">
+                        <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
+                          <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                            gradient
+                          </span>
+                          Workspace frame tint
+                        </span>
+                        <span className="font-body text-body-sm text-on-surface-variant">
+                          Subtly tint the sidebar and frame with your active workspace color.
+                        </span>
+                      </div>
+                      <Toggle
+                        checked={workspaceFrameTint}
+                        onToggle={onToggleWorkspaceFrameTint}
+                        label="Workspace frame tint"
+                      />
+                    </div>
+                  )}
                 </div>
               </section>
 
@@ -880,7 +956,7 @@ export function SettingsPage({
                         Compare real bundled typefaces live across tabs, menus, and pages.
                       </span>
                     </div>
-                    <div role="radiogroup" aria-label="Interface font" className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div role="radiogroup" aria-label="Interface font" className="settings-radio-grid grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {(Object.keys(UI_FONTS) as UiFontId[]).map((id) => {
                         const preset = UI_FONTS[id];
                         const active = uiFontId === id;
@@ -1226,8 +1302,8 @@ export function SettingsPage({
               <section aria-labelledby="sc-enable-heading" className="flex flex-col gap-gutter-md">
                 <h3 id="sc-enable-heading" className="font-label text-label-md text-neutral-90">Keyboard Shortcuts</h3>
                 <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
-                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
-                    <div className="flex flex-col gap-gutter-xs">
+                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-md">
+                    <div className="flex flex-col gap-gutter-xs min-w-0 flex-1">
                       <span className="font-title text-title-md text-on-surface inline-flex items-center gap-gutter-sm">
                         <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">keyboard</span>
                         Enable keyboard shortcuts
@@ -1258,6 +1334,7 @@ export function SettingsPage({
           )}
         </div>
       </main>
+      </div>
       <ConfirmDialog
         isOpen={confirmClearOpen}
         title="Clear browsing data?"

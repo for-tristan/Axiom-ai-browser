@@ -621,6 +621,33 @@ function App() {
   const [verticalTabs, setVerticalTabs] = useState(() => localStorage.getItem("axiom-vertical-tabs") !== "0");
   const [verticalCollapsed, setVerticalCollapsed] = useState(() => localStorage.getItem("axiom-vertical-collapsed") === "1");
   const [bookmarksBarOpen, setBookmarksBarOpen] = useState(() => localStorage.getItem("axiom-bookmarks-bar") === "1");
+  const [frameMode, setFrameMode] = useState(() => localStorage.getItem("axiom-frame-mode") === "1");
+  const [sidebarOnlyChrome, setSidebarOnlyChrome] = useState(() => localStorage.getItem("axiom-sidebar-only") !== "0");
+  const [workspaceFrameTint, setWorkspaceFrameTint] = useState(() => localStorage.getItem("axiom-frame-tint") !== "0");
+
+  function handleToggleFrameMode() {
+    setFrameMode((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("axiom-frame-mode", next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  }
+
+  function handleToggleSidebarOnlyChrome() {
+    setSidebarOnlyChrome((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("axiom-sidebar-only", next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  }
+
+  function handleToggleWorkspaceFrameTint() {
+    setWorkspaceFrameTint((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("axiom-frame-tint", next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  }
 
   function handleToggleBookmarksBar() {
     setBookmarksBarOpen((prev) => {
@@ -1879,6 +1906,7 @@ function App() {
     handleGoBack,
     handleGoForward,
     handleToggleZenMode,
+    zenMode,
     commandPaletteOpen,
     toggleCommandPalette: () => setCommandPaletteOpen((v) => !v),
     closeCommandPalette: () => setCommandPaletteOpen(false),
@@ -2102,6 +2130,7 @@ function App() {
         draggedTabId={draggedTabId}
         dragOverTabId={dragOverTabId}
         onTabDragStart={(e, id) => {
+          setDragSplitSide(null);
           setDraggedTabId(id);
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("application/x-axiom-tab-id", String(id));
@@ -2122,6 +2151,7 @@ function App() {
               return newTabs;
             });
           }
+          setDragSplitSide(null);
           setDraggedTabId(null);
           setDragOverTabId(null);
         }}
@@ -2320,6 +2350,12 @@ function App() {
           onOpenHomepage={handleOpenHomepage}
           verticalTabs={verticalTabs}
           onToggleVerticalTabs={handleToggleVerticalTabs}
+          frameMode={frameMode}
+          onToggleFrameMode={handleToggleFrameMode}
+          sidebarOnlyChrome={sidebarOnlyChrome}
+          onToggleSidebarOnlyChrome={handleToggleSidebarOnlyChrome}
+          workspaceFrameTint={workspaceFrameTint}
+          onToggleWorkspaceFrameTint={handleToggleWorkspaceFrameTint}
           zenMode={zenMode}
           onToggleZenMode={handleToggleZenMode}
           brandAccentId={brandAccentId}
@@ -2494,19 +2530,34 @@ function App() {
       newTabDest !== "blank" &&
       newTabDest !== "workspace-hub",
   );
+  const isSidebarOnly = verticalTabs && sidebarOnlyChrome && !htmlFullscreen;
+  const isFrameActive = frameMode && !htmlFullscreen && !zenMode;
+  const activeDragSplitSide = draggedTabId !== null ? dragSplitSide : null;
+  const shellStyle: React.CSSProperties = {
+    ...(workspaceFrameTint
+      ? ({ "--ws-frame-color": activeWorkspace.color } as React.CSSProperties)
+      : {}),
+    ...(!isFrameActive && showHomeWallpaper
+      ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" }
+      : {}),
+  };
 
   return (
     <div
-      className="w-full h-full flex flex-col bg-surface text-on-surface overflow-hidden"
-      style={{
-        ...(showHomeWallpaper
-          ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" }
-          : { backgroundImage: "none" }),
-      }}
+      className={`w-full h-full flex flex-col text-on-surface overflow-hidden ${
+        isFrameActive
+          ? `axiom-frame-shell ${workspaceFrameTint ? "axiom-frame-tinted" : ""}`
+          : "bg-surface"
+      }`}
+      style={shellStyle}
       onDrop={handleDrop}
       onDragOver={handleDragOver}
     >
-      {zenMode && (
+      {isFrameActive && isSidebarOnly && (
+        <div className="h-2 shrink-0 chrome-drag" aria-hidden="true" />
+      )}
+
+      {zenMode && !isSidebarOnly && (
         <div
           aria-hidden="true"
           className="fixed top-0 left-0 right-0 h-2.5 z-50"
@@ -2514,6 +2565,7 @@ function App() {
         />
       )}
 
+      {!isSidebarOnly && (
       <div
         onMouseEnter={() => { if (zenMode) showZenTop(); }}
         onMouseLeave={scheduleHideZenTop}
@@ -2542,6 +2594,7 @@ function App() {
         onCloseTab={(e, id) => { e.stopPropagation(); handleCloseTab(id); }}
         onAddTab={() => addTab()}
         onTabDragStart={(e, id) => {
+          setDragSplitSide(null);
           setDraggedTabId(id);
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("application/x-axiom-tab-id", String(id));
@@ -2562,6 +2615,7 @@ function App() {
               return newTabs;
             });
           }
+          setDragSplitSide(null);
           setDraggedTabId(null); setDragOverTabId(null);
         }}
         setDragOverTabId={setDragOverTabId}
@@ -2700,8 +2754,39 @@ function App() {
         />
       )}
       </div>
+      )}
 
-      <div className="flex-1 flex min-h-0 relative">
+      {isSidebarOnly && bookmarksBarOpen && !zenMode && (
+        <div className={isFrameActive ? "px-2 pb-1.5" : ""}>
+          <BookmarksBar
+            bookmarks={bookmarks}
+            onOpenUrl={(url, background) => {
+              if (!/^https?:\/\//i.test(url)) return;
+              if (background) {
+                addTab(url, undefined, undefined, { background: true });
+              } else {
+                navigateTo(url);
+              }
+            }}
+            onOpenBookmarksPage={() => openInternalPage("bookmarks")}
+            onRemoveBookmark={handleRemoveBookmark}
+            onCloseBar={() => {
+              setBookmarksBarOpen(false);
+              try { localStorage.setItem("axiom-bookmarks-bar", "0"); } catch { /* ignore */ }
+            }}
+          />
+        </div>
+      )}
+
+      <div
+        className={`flex-1 flex min-h-0 relative ${
+          isFrameActive
+            ? isSidebarOnly
+              ? "px-2 pb-2 gap-2"
+              : "p-2 gap-2"
+            : ""
+        }`}
+      >
         <div
           className={`pointer-events-none absolute top-0 left-0 right-0 z-40 h-[1.5px] bg-transparent overflow-hidden transition-opacity duration-focus-glow ${activeTab?.loading ? "opacity-100" : "opacity-0"}`}
         >
@@ -2720,10 +2805,10 @@ function App() {
             onMouseLeave={scheduleHideZenSidebar}
             className={
               zenMode
-                ? `fixed top-0 bottom-0 left-0 z-50 flex shadow-2xl backdrop-blur-xl transition-transform duration-200 ease-out ${
+                ? `fixed top-0 bottom-0 left-0 z-50 flex shadow-2xl backdrop-blur-xl bg-surface-container-low/95 border-r border-outline-subtle/40 transition-transform duration-200 ease-out ${
                     zenSidebarReveal ? "translate-x-0" : "-translate-x-full pointer-events-none"
                   }`
-                : "flex min-h-0"
+                : `flex min-h-0 ${!isFrameActive && workspaceFrameTint ? "axiom-frame-shell axiom-frame-tinted border-r border-outline-subtle/40" : ""}`
             }
           >
           <VerticalTabBar
@@ -2775,6 +2860,7 @@ function App() {
             draggedTabId={draggedTabId}
             dragOverTabId={dragOverTabId}
             onTabDragStart={(e, id) => {
+              setDragSplitSide(null);
               setDraggedTabId(id);
               e.dataTransfer.effectAllowed = "move";
               e.dataTransfer.setData("application/x-axiom-tab-id", String(id));
@@ -2795,6 +2881,7 @@ function App() {
                   return newTabs;
                 });
               }
+              setDragSplitSide(null);
               setDraggedTabId(null);
               setDragOverTabId(null);
             }}
@@ -2814,19 +2901,65 @@ function App() {
             archivedTabs={archivedTabs}
             onRestoreArchivedTab={handleRestoreArchivedTab}
             onClearWorkspaceArchive={() => clearWorkspaceArchive(activeWorkspaceId)}
+            frameMode={isFrameActive || (!zenMode && workspaceFrameTint)}
+            sidebarOnlyChrome={isSidebarOnly}
+            activeTab={activeTab}
+            canGoBack={effectiveCanGoBack}
+            canGoForward={effectiveCanGoForward}
+            addressQuery={addressQuery}
+            setAddressQuery={setAddressQuery}
+            onAddressSearch={(text) => navigateTo(text ?? addressQuery)}
+            addressInputRef={addressInputRef}
+            onBack={handleGoBack}
+            onForward={handleGoForward}
+            onReload={() => {
+              if (activeTab?.initialUrl && !activeTab.internalPage) {
+                safeReloadWebview(webviewRefs.current.get(activeTabId));
+              }
+            }}
+            onStop={() => safeStopWebview(webviewRefs.current.get(activeTabId))}
+            isCurrentBookmarked={isBookmarked(activeTab?.url)}
+            onToggleBookmark={() =>
+              handleToggleBookmark(
+                activeTab?.title || activeTab?.url || "",
+                activeTab?.url || "",
+                activeTab?.favicon,
+              )
+            }
+            aiOpen={aiOpen}
+            onToggleAi={() => setAiOpen((open) => !open)}
+            isSplitView={Boolean(activeSplitPair)}
+            onToggleSplitView={handleToggleSplitView}
+            onOpenSettings={() => openInternalPage("settings")}
+            onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            isMaximized={isMaximized}
           />
           </div>
         )}
         <div
           ref={splitContainerRef}
-          className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden relative"
+          className={`flex-1 min-w-0 flex flex-col min-h-0 relative ${
+            isFrameActive
+              ? "axiom-viewport-card bg-surface overflow-clip"
+              : "overflow-hidden"
+          }`}
+          style={
+            isFrameActive && showHomeWallpaper
+              ? {
+                  backgroundImage: `url(${bgImage})`,
+                  backgroundSize: "cover",
+                  backgroundPosition: "center",
+                }
+              : undefined
+          }
         >
           {draggedTabId !== null &&
             draggedTabId !== activeTabId &&
-            Boolean(activeTab?.initialUrl && !activeTab?.internalPage) && (
+            activeTab?.internalPage !== "workspaces" &&
+            tabs.find((t) => t.id === draggedTabId)?.internalPage !== "workspaces" && (
             <div className="absolute inset-0 z-40 pointer-events-none">
               {(["left", "right"] as const).map((side) => {
-                const active = dragSplitSide === side;
+                const active = activeDragSplitSide === side;
                 return (
                   <div
                     key={side}
@@ -2855,12 +2988,16 @@ function App() {
                       setDraggedTabId(null);
                       setDragOverTabId(null);
                     }}
-                    className={`absolute top-0 bottom-0 pointer-events-auto flex items-center justify-center transition-all duration-150 ${
-                      side === "left" ? "left-0" : "right-0"
-                    } ${
+                    className={`absolute pointer-events-auto flex items-center justify-center transition-all duration-150 ${
                       active
-                        ? "w-1/2 bg-primary/14 backdrop-blur-[2px]"
-                        : "w-[25%] bg-transparent"
+                        ? side === "left"
+                          ? "inset-y-3 left-3 w-[calc(50%-18px)] rounded-2xl border-2 border-primary/70 bg-primary/14 backdrop-blur-[2px]"
+                          : "inset-y-3 right-3 w-[calc(50%-18px)] rounded-2xl border-2 border-primary/70 bg-primary/14 backdrop-blur-[2px]"
+                        : side === "left"
+                          ? verticalTabs
+                            ? "top-0 bottom-0 left-5 w-[26%] bg-transparent"
+                            : "top-0 bottom-0 left-0 w-[30%] bg-transparent"
+                          : "top-0 bottom-0 right-0 w-[30%] bg-transparent"
                     }`}
                   >
                     {active && (
@@ -2903,7 +3040,7 @@ function App() {
 
             return (
               <section
-                className={`webview-host ${showWebviewHost ? "visible" : ""} ${activeSplitPair ? "!absolute !inset-0" : ""} ${isDraggingSplit ? "pointer-events-none" : ""}`}
+                className={`webview-host ${showWebviewHost ? "visible" : ""} ${activeSplitPair ? "!absolute !inset-0" : ""} ${isDraggingSplit || draggedTabId !== null ? "pointer-events-none" : ""}`}
               >
                 {tabs.filter((t) => !t.sleeping && Boolean(t.mountedWebviewUrl || t.initialUrl) && (!t.internalPage || Boolean(t.homeForwardState?.initialUrl))).map((tab) => {
                   const seedUrl = tab.mountedWebviewUrl || tab.initialUrl!;
@@ -3088,6 +3225,12 @@ function App() {
               onOpenHomepage={handleOpenHomepage}
               verticalTabs={verticalTabs}
               onToggleVerticalTabs={handleToggleVerticalTabs}
+              frameMode={frameMode}
+              onToggleFrameMode={handleToggleFrameMode}
+              sidebarOnlyChrome={sidebarOnlyChrome}
+              onToggleSidebarOnlyChrome={handleToggleSidebarOnlyChrome}
+              workspaceFrameTint={workspaceFrameTint}
+              onToggleWorkspaceFrameTint={handleToggleWorkspaceFrameTint}
               zenMode={zenMode}
               onToggleZenMode={handleToggleZenMode}
               brandAccentId={brandAccentId}
@@ -3303,6 +3446,9 @@ function App() {
         isDark={isDark}
         isSplitView={Boolean(activeSplitPair)}
         verticalTabs={verticalTabs}
+        frameMode={frameMode}
+        sidebarOnlyChrome={sidebarOnlyChrome}
+        workspaceFrameTint={workspaceFrameTint}
         searchEngineId={searchEngineId}
         onSelectTab={handleSelectTabFromPalette}
         onNavigate={(url) => navigateTo(url)}
@@ -3330,6 +3476,9 @@ function App() {
             case "zen-mode": handleToggleZenMode(); break;
             case "reading-mode": void handleToggleReadingMode(); break;
             case "mute-tab": handleToggleMuteTab(activeTabId); break;
+            case "frame-mode": handleToggleFrameMode(); break;
+            case "sidebar-only": handleToggleSidebarOnlyChrome(); break;
+            case "frame-tint": handleToggleWorkspaceFrameTint(); break;
           }
         }}
         onToggleSplitView={handleToggleSplitView}
