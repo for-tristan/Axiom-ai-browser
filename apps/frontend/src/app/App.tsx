@@ -441,10 +441,11 @@ function App() {
   async function extractWorkspaceContent(): Promise<string> {
     const targets = workspaceWebTabs.slice(0, 5);
     if (targets.length === 0) return "";
+    const perTabBudget = Math.min(3000, Math.floor(14000 / targets.length));
     const parts = await Promise.all(
       targets.map(async (tab, i) => {
         const raw = await extractSingleTabContent(tab);
-        const snippet = (raw || "").trim().slice(0, 3000);
+        const snippet = (raw || "").trim().slice(0, perTabBudget);
         return `=== TAB ${i + 1}: ${tab.title || "Untitled"} (${tab.url || tab.initialUrl || ""}) ===\n${snippet || "(No text extracted)"}`;
       }),
     );
