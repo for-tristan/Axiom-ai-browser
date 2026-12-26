@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { AxiomAiIcon } from "../../components/common/AxiomAiIcon";
+import { AxiomMascot } from "../../components/common/AxiomMascot";
 import { renderMarkdown } from "./markdown";
 import "./AIChat.css";
 
@@ -2180,7 +2181,8 @@ export function AIChat({
         <div className="ai-sidebar-inner">
           <div className="ai-sidebar-header">
             <div className="ai-header">
-              <div className="ai-title-wrap">
+              <div className="ai-title-wrap flex items-center gap-2.5">
+                <AxiomMascot size={24} thinking={isTyping || isStreaming} />
                 <div className="ai-title-meta">
                   <div className="ai-title">Axiom AI</div>
                   <div className="ai-subtitle" title={activeTitle || activeUrl || pdfFileName || ""}>
@@ -2802,6 +2804,7 @@ export function AIChat({
               </div>
             ) : messages.length === 0 ? (
               <div className="ai-welcome-box ai-welcome-center">
+                <AxiomMascot size={40} className="mb-3 mx-auto" />
                 {workspaceName && (
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-subtle/70 mb-2">
                     <span

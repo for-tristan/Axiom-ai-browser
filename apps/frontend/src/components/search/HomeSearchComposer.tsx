@@ -98,8 +98,8 @@ export function HomeSearchComposer({
             <input
               ref={inputRef}
               type="search"
-              aria-label={mode === "ai" ? "Ask Axiom AI anything" : `Search ${activeEngine.name} or enter a URL`}
-              placeholder={mode === "ai" ? "Ask Axiom AI anything..." : `Search ${activeEngine.name} or enter a URL...`}
+              aria-label={mode === "ai" ? "Ask Axiom" : `Search ${activeEngine.name} or enter a URL`}
+              placeholder={mode === "ai" ? "Ask Axiom..." : `Search ${activeEngine.name} or enter a URL...`}
               autoComplete="off"
               value={query}
               onChange={(e) => onQueryChange(e.target.value)}

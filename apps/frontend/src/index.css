@@ -376,7 +376,16 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 }
 
 .sparkle-animate {
-  animation: sparkleBreathe 3200ms ease-in-out infinite;
+  animation: none;
+}
+
+/* Terracotta mascot — static by default, subtle opacity breath only while thinking */
+@keyframes axiomMascotThink {
+  0%, 100% { opacity: 0.45; }
+  50%      { opacity: 1; }
+}
+.axiom-mascot-thinking .axiom-mascot-core {
+  animation: axiomMascotThink 1400ms ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -988,7 +997,8 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ambient-spotlight { animation: none; filter: blur(20px); }
+  .ambient-spotlight { animation: none; }
+  .axiom-mascot-thinking .axiom-mascot-core { animation: none; opacity: 1; }
   .tab-enter, .tab-exit, .find-bar-enter, .toast-enter { animation: none; }
   .ws-card-enter, .ws-view-fade { animation: none; }
   .ws-folder-accordion, .tactile-press { transition: none; }

@@ -8,7 +8,7 @@ import {
   type UiDensity,
   type UiFontId,
 } from "../../hooks/useTheme";
-import { AxiomAiIcon } from "../common/AxiomAiIcon";
+import { AxiomMascot } from "../common/AxiomMascot";
 
 export interface OnboardingModalProps {
   isOpen: boolean;
@@ -170,9 +170,7 @@ export function OnboardingModal({
         <header className="px-6 pt-5 pb-4 border-b border-outline-subtle/70 flex flex-col gap-4">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="w-9 h-9 rounded-xl bg-accent-purple-soft flex items-center justify-center text-primary shrink-0">
-                <AxiomAiIcon size={20} />
-              </span>
+              <AxiomMascot size={36} />
               <div className="flex flex-col">
                 <span className="font-label text-label-sm text-primary">
                   Welcome to Axiom · Step {step} of 3

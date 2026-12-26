@@ -3523,7 +3523,7 @@ function App() {
           )}
         </div>
 
-        {/* Floating Robot Mascot & AI Chat */}
+        {/* AI Assistant Panel */}
         <div className={htmlFullscreen ? "hidden" : "contents"}>
         <Suspense fallback={null}>
         <LazyAIChat
