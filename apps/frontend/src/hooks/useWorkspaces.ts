@@ -17,19 +17,28 @@ export const WORKSPACE_ICONS = [
 ] as const;
 
 export const WORKSPACE_COLORS = [
-  "#8b7cff",
-  "#38bdf8",
-  "#34d399",
-  "#f472b6",
-  "#fbbf24",
-  "#fb923c",
+  "#C2562F", // Terracotta
+  "#8C8275", // Warm Stone
+  "#6E7B58", // Olive
+  "#B8863B", // Ochre
+  "#5C7080", // Slate
+  "#5A5550", // Ink
 ] as const;
 
+export const WORKSPACE_COLOR_LABELS: Record<string, string> = {
+  "#C2562F": "Terracotta",
+  "#8C8275": "Warm Stone",
+  "#6E7B58": "Olive",
+  "#B8863B": "Ochre",
+  "#5C7080": "Slate",
+  "#5A5550": "Ink",
+};
+
 const DEFAULT_WORKSPACES: Workspace[] = [
-  { id: "ws-personal", name: "Personal", icon: "person", color: "#8b7cff", createdAt: 1 },
-  { id: "ws-work", name: "Work", icon: "work", color: "#38bdf8", createdAt: 2 },
-  { id: "ws-research", name: "Research", icon: "science", color: "#34d399", createdAt: 3 },
-  { id: "ws-design", name: "Design", icon: "palette", color: "#f472b6", createdAt: 4 },
+  { id: "ws-personal", name: "Personal", icon: "person", color: "#C2562F", createdAt: 1 },
+  { id: "ws-work", name: "Work", icon: "work", color: "#5C7080", createdAt: 2 },
+  { id: "ws-research", name: "Research", icon: "science", color: "#6E7B58", createdAt: 3 },
+  { id: "ws-design", name: "Design", icon: "palette", color: "#B8863B", createdAt: 4 },
 ];
 
 function loadFolders(): TabFolder[] {
