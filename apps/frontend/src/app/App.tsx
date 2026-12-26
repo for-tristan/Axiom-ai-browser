@@ -2270,6 +2270,7 @@ function App() {
           onTogglePinTab={togglePinTab}
           onEditWorkspace={(ws) => setWorkspaceModal({ open: true, mode: "edit", target: ws })}
           onSummarizeWorkspace={handleSummarizeWorkspace}
+          onAutoGroupTabs={handleTidyWorkspaceTabs}
           onExportSnapshot={handleExportWorkspaceSnapshot}
           onImportSnapshot={handleImportWorkspaceSnapshot}
           reports={getWorkspaceReports(activeWorkspace.id)}

@@ -18,7 +18,6 @@ import {
   ReloadLoopIcon,
 } from "../common/ToolbarIcons";
 import { NowPlayingChip } from "../common/NowPlayingChip";
-import { WorkspaceSwitcher } from "../workspaces/WorkspaceSwitcher";
 
 interface VerticalTabBarProps {
   tabs: Tab[];
@@ -186,7 +185,6 @@ export function VerticalTabBar({
   splitTabIds,
   workspaces,
   activeWorkspace,
-  tabCountByWorkspace,
   folders,
   onCreateFolder,
   onRenameFolder,
@@ -202,8 +200,6 @@ export function VerticalTabBar({
   onSplitTab,
   onSelectWorkspace,
   onCreateWorkspace,
-  onEditWorkspace,
-  onDeleteWorkspace,
   onDropTabToWorkspace,
   onSelectTab,
   onCloseTab,
@@ -547,12 +543,7 @@ export function VerticalTabBar({
       const iconName = iconMap[tab.internalPage];
       if (iconName) {
         return (
-          <span
-            className="material-symbols-outlined text-[15px] text-primary shrink-0"
-            aria-hidden="true"
-          >
-            {iconName}
-          </span>
+          <ChromeIcon name={iconName} size={15} className="text-primary shrink-0" />
         );
       }
     }
@@ -643,13 +634,11 @@ export function VerticalTabBar({
           <>
             <span className="font-label text-label-sm truncate flex-1">{tab.title}</span>
             {tab.sleeping && (
-              <span
-                className="material-symbols-outlined text-[12px] text-on-surface-variant/80 shrink-0"
-                title="Sleeping"
-                aria-hidden="true"
-              >
-                bedtime
-              </span>
+              <ChromeIcon
+                name="bedtime"
+                size={12}
+                className="text-on-surface-variant/80 shrink-0"
+              />
             )}
             {(tab.audible || tab.muted) && (
               <button
@@ -662,25 +651,15 @@ export function VerticalTabBar({
                 aria-label={tab.muted ? `Unmute ${tab.title}` : `Mute ${tab.title}`}
                 className="w-4 h-4 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors shrink-0"
               >
-                {tab.muted ? (
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    volume_off
-                  </span>
-                ) : (
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    volume_up
-                  </span>
-                )}
+                <ChromeIcon name={tab.muted ? "volume_off" : "volume_up"} size={14} />
               </button>
             )}
             {splitTabIds?.has(tab.id) && (
-              <span
-                className="material-symbols-outlined text-[12px] text-primary shrink-0"
-                title="In Split View"
-                aria-hidden="true"
-              >
-                vertical_split
-              </span>
+              <ChromeIcon
+                name="vertical_split"
+                size={12}
+                className="text-primary shrink-0"
+              />
             )}
             <button
               type="button"
@@ -696,9 +675,7 @@ export function VerticalTabBar({
                   : "opacity-0 group-hover:opacity-100"
               }`}
             >
-              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                close
-              </span>
+              <ChromeIcon name="close" size={13} />
             </button>
           </>
         )}
@@ -1134,26 +1111,9 @@ export function VerticalTabBar({
         )
       )}
 
-      {/* Top Workspace Switcher */}
-      <div className={collapsed ? "px-2 pt-2 pb-1.5 flex justify-center" : "px-2.5 pt-2 pb-1.5"}>
-        <WorkspaceSwitcher
-          workspaces={workspaces}
-          activeWorkspace={activeWorkspace}
-          tabCountByWorkspace={tabCountByWorkspace}
-          fullWidth={!collapsed}
-          compact={collapsed}
-          align="left"
-          onSelectWorkspace={onSelectWorkspace}
-          onCreateWorkspace={onCreateWorkspace}
-          onEditWorkspace={onEditWorkspace}
-          onDeleteWorkspace={onDeleteWorkspace}
-          onDropTabToWorkspace={onDropTabToWorkspace}
-        />
-      </div>
-
       {/* Special Pinned Workspaces Hub Tab (always on top, distinct from regular tabs) */}
       {onOpenWorkspaces && (
-        <div className={collapsed ? "px-2 pb-1.5" : "px-2.5 pb-1.5"}>
+        <div className={collapsed ? "px-2 pt-2 pb-1.5" : "px-2.5 pt-2 pb-1.5"}>
           <div className="group relative flex items-center">
             <button
               type="button"
@@ -1162,18 +1122,13 @@ export function VerticalTabBar({
               title={collapsed ? "Workspaces Hub" : "Open Workspaces Hub"}
               className={`tactile-press w-full flex items-center ${
                 collapsed ? "justify-center h-9 px-0" : "gap-2 px-2.5 py-2"
-              } rounded-xl border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+              } rounded-[8px] border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
                 isWorkspacesActive
-                  ? "bg-primary/15 border-primary/45 text-on-surface shadow-[0_0_0_1px_rgb(var(--c-primary)/0.2)]"
-                  : "bg-surface-container/60 border-outline-subtle/80 text-on-surface-variant hover:text-on-surface hover:bg-surface-container hover:border-primary/35"
+                  ? "bg-primary/12 border-primary/40 text-on-surface"
+                  : "bg-surface-container/60 border-outline-subtle/70 text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
               }`}
             >
-              <span
-                className="material-symbols-outlined text-[16px] text-primary shrink-0"
-                aria-hidden="true"
-              >
-                grid_view
-              </span>
+              <ChromeIcon name="grid_view" size={15} className="text-primary shrink-0" />
               {!collapsed && (
                 <>
                   <span className="font-label text-[12.5px] font-medium truncate flex-1 text-left">
@@ -1208,9 +1163,7 @@ export function VerticalTabBar({
                     : "opacity-0 group-hover:opacity-100"
                 }`}
               >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  close
-                </span>
+                <ChromeIcon name="close" size={13} />
               </button>
             )}
           </div>
@@ -1220,10 +1173,8 @@ export function VerticalTabBar({
       {/* Live Tab Search Filter */}
       {!collapsed ? (
         <div className="px-2.5 pb-1.5">
-          <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-surface-container/60 border border-outline-subtle/70 focus-within:border-primary/50 focus-within:bg-surface-container transition-colors">
-            <span className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0" aria-hidden="true">
-              search
-            </span>
+          <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-[7px] bg-surface-container/60 border border-outline-subtle/70 focus-within:border-primary/50 focus-within:bg-surface-container transition-colors">
+            <ChromeIcon name="search" size={14} className="text-on-surface-variant shrink-0" />
             <input
               ref={filterInputRef}
               type="text"
@@ -1246,9 +1197,7 @@ export function VerticalTabBar({
                 aria-label="Clear tab filter"
                 className="w-4 h-4 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors shrink-0"
               >
-                <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                  close
-                </span>
+                <ChromeIcon name="close" size={12} />
               </button>
             )}
           </div>
@@ -1381,9 +1330,7 @@ export function VerticalTabBar({
                       aria-label={tab.muted ? `Unmute ${tab.title}` : `Mute ${tab.title}`}
                       className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-surface-container/95 border border-outline-subtle/70 inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
                     >
-                      <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                        {tab.muted ? "volume_off" : "volume_up"}
-                      </span>
+                      <ChromeIcon name={tab.muted ? "volume_off" : "volume_up"} size={12} />
                     </button>
                   )}
                 </div>
@@ -1396,9 +1343,7 @@ export function VerticalTabBar({
                   collapsed ? "h-9 px-0" : "col-span-2 h-10 px-2"
                 } rounded-lg border border-dashed border-outline-subtle flex items-center justify-center gap-1.5 text-on-surface-variant/80`}
               >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  keep
-                </span>
+                <ChromeIcon name="keep" size={14} />
                 {!collapsed && (
                   <span className="font-label text-[11px]">Drop to pin</span>
                 )}
@@ -1441,9 +1386,7 @@ export function VerticalTabBar({
                 : undefined
             }
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              keep
-            </span>
+            <ChromeIcon name="keep" size={13} />
             <span>Drag tabs here to pin</span>
           </div>
         )}
@@ -1458,12 +1401,7 @@ export function VerticalTabBar({
               }}
               className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-surface-container border border-outline-subtle"
             >
-              <span
-                className="material-symbols-outlined text-[15px] text-on-surface-variant shrink-0"
-                aria-hidden="true"
-              >
-                folder
-              </span>
+              <ChromeIcon name="folder" size={15} className="text-on-surface-variant shrink-0" />
               <input
                 ref={newFolderInputRef}
                 type="text"
@@ -1492,9 +1430,7 @@ export function VerticalTabBar({
                 aria-label="Create folder"
                 className="w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors shrink-0"
               >
-                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                  check
-                </span>
+                <ChromeIcon name="check" size={14} />
               </button>
             </form>
           </div>
@@ -1619,20 +1555,18 @@ export function VerticalTabBar({
                         : undefined
                     }
                   >
-                    <span
-                      className={`material-symbols-outlined text-[14px] text-on-surface-variant shrink-0 transition-transform duration-200 ${
+                    <ChromeIcon
+                      name="chevron_right"
+                      size={14}
+                      className={`text-on-surface-variant shrink-0 transition-transform duration-200 ${
                         !folder.collapsed ? "rotate-90" : ""
                       }`}
-                      aria-hidden="true"
-                    >
-                      chevron_right
-                    </span>
-                    <span
-                      className={`material-symbols-outlined text-[15px] shrink-0 ${!folder.collapsed ? "text-primary" : ""}`}
-                      aria-hidden="true"
-                    >
-                      folder
-                    </span>
+                    />
+                    <ChromeIcon
+                      name="folder"
+                      size={15}
+                      className={`shrink-0 ${!folder.collapsed ? "text-primary" : ""}`}
+                    />
 
                     {isRenaming ? (
                       <input
@@ -1762,9 +1696,7 @@ export function VerticalTabBar({
                   aria-label="Tidy tabs into folders"
                   className="tactile-press w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                    cleaning_services
-                  </span>
+                  <ChromeIcon name="cleaning_services" size={14} />
                 </button>
               )}
               <button
@@ -1777,9 +1709,7 @@ export function VerticalTabBar({
                 aria-label="New folder"
                 className="tactile-press w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
               >
-                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                  create_new_folder
-                </span>
+                <ChromeIcon name="create_new_folder" size={14} />
               </button>
               <button
                 type="button"
@@ -1788,9 +1718,7 @@ export function VerticalTabBar({
                 aria-label="New tab"
                 className="tactile-press w-5 h-5 rounded inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
               >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  add
-                </span>
+                <ChromeIcon name="add" size={15} />
               </button>
             </div>
           </div>
@@ -1803,9 +1731,7 @@ export function VerticalTabBar({
               aria-label="New tab"
               className="tactile-press w-full h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                add
-              </span>
+              <ChromeIcon name="add" size={16} />
             </button>
           </div>
         )}
@@ -2010,9 +1936,7 @@ export function VerticalTabBar({
               collapsed ? "w-full h-8" : "flex-1 h-8"
             } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              bedtime
-            </span>
+            <ChromeIcon name="bedtime" size={16} />
             {sleepableTabCount > 0 && (
               <span
                 className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-surface-container-high border border-outline-subtle/70 text-[9px] font-label font-medium text-on-surface leading-none inline-flex items-center justify-center tabular-nums"
@@ -2051,9 +1975,7 @@ export function VerticalTabBar({
                 : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
             }`}
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              inventory_2
-            </span>
+            <ChromeIcon name="inventory_2" size={16} />
             {workspaceArchivedTabs.length > 0 && (
               <span
                 className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-surface-container-high border border-outline-subtle/70 text-[9px] font-label font-medium text-on-surface leading-none inline-flex items-center justify-center tabular-nums"
@@ -2127,9 +2049,7 @@ export function VerticalTabBar({
                       : undefined
                 }
               >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  {ws.icon}
-                </span>
+                <ChromeIcon name={ws.icon} size={16} />
               </button>
             );
           })}
@@ -2140,9 +2060,7 @@ export function VerticalTabBar({
             aria-label="New workspace"
             className="tactile-press w-full h-9 rounded-lg border border-outline-subtle/70 inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              add
-            </span>
+            <ChromeIcon name="add" size={16} />
           </button>
         </div>
       ) : (
@@ -2190,9 +2108,7 @@ export function VerticalTabBar({
                         : undefined
                   }
                 >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                    {ws.icon}
-                  </span>
+                  <ChromeIcon name={ws.icon} size={16} />
                   <span className="text-[10px] font-label truncate max-w-full leading-tight">
                     {ws.name}
                   </span>
@@ -2207,9 +2123,7 @@ export function VerticalTabBar({
             aria-label="New workspace"
             className="tactile-press w-8 h-10 rounded-lg border border-outline-subtle/70 inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container shrink-0 transition-colors"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              add
-            </span>
+            <ChromeIcon name="add" size={16} />
           </button>
         </div>
       )}

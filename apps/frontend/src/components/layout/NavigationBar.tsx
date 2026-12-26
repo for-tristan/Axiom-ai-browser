@@ -153,8 +153,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onOpenCommandPalette,
   isSplitView = false,
   onToggleSplitView,
-  isWorkspacesPage = false,
-  onOpenWorkspaces,
   isReadingMode = false,
   canReadingMode = false,
   onToggleReadingMode,
@@ -207,32 +205,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   const [clearDataConfirmOpen, setClearDataConfirmOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
   const downloadsBtnRef = useRef<HTMLButtonElement>(null);
-
-  // Morphing Bento Grid ripple trigger state.
-  const [wsRippleKey, setWsRippleKey] = useState(0);
-  const wsRippleTimerRef = useRef<number | null>(null);
-  const [wsRippleActive, setWsRippleActive] = useState(false);
-
-  useEffect(() => {
-    return () => {
-      if (wsRippleTimerRef.current !== null) {
-        window.clearTimeout(wsRippleTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleWorkspacesClick = () => {
-    setWsRippleKey((k) => k + 1);
-    setWsRippleActive(true);
-    if (wsRippleTimerRef.current !== null) {
-      window.clearTimeout(wsRippleTimerRef.current);
-    }
-    wsRippleTimerRef.current = window.setTimeout(() => {
-      setWsRippleActive(false);
-      wsRippleTimerRef.current = null;
-    }, 420);
-    onOpenWorkspaces?.();
-  };
 
   // Close the more-menu on outside click / Escape / webview focus (window blur).
   useEffect(() => {
@@ -788,71 +760,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             onClick={onToggleSplitView}
           >
             <SplitViewIcon active={isSplitView} size={18} />
-          </button>
-        )}
-        {onOpenWorkspaces && !unifiedTopBar && (
-          <button
-            type="button"
-            title={workspaceName ? `Workspaces — ${workspaceName}` : "Workspaces"}
-            aria-label="Open Workspaces"
-            aria-pressed={isWorkspacesPage}
-            style={{ "--ws-accent": "rgb(var(--c-primary))" } as React.CSSProperties}
-            className={`${!unifiedTopBar && workspaceName ? "nav-btn h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus relative" : toolBtn} ws-bento-btn ${isWorkspacesPage ? "is-active" : ""}`}
-            onClick={handleWorkspacesClick}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 16 16"
-              fill="none"
-              aria-hidden="true"
-              className="pointer-events-none shrink-0"
-            >
-              <rect
-                x="1.75"
-                y="1.75"
-                width="5.25"
-                height="5.25"
-                rx="1.5"
-                className="ws-bento-sq sq-tl"
-                fill="var(--ws-accent)"
-              />
-              <rect
-                x="9"
-                y="1.75"
-                width="5.25"
-                height="5.25"
-                rx="1.5"
-                className="ws-bento-sq sq-tr"
-                fill="currentColor"
-              />
-              <rect
-                x="1.75"
-                y="9"
-                width="5.25"
-                height="5.25"
-                rx="1.5"
-                className="ws-bento-sq sq-bl"
-                fill="currentColor"
-              />
-              <rect
-                x="9"
-                y="9"
-                width="5.25"
-                height="5.25"
-                rx="1.5"
-                className="ws-bento-sq sq-br"
-                fill="currentColor"
-              />
-            </svg>
-            {!unifiedTopBar && workspaceName && (
-              <span className="font-label text-label-sm max-w-[96px] truncate">
-                {workspaceName}
-              </span>
-            )}
-            {wsRippleActive && (
-              <span key={wsRippleKey} className="ws-bento-ripple" aria-hidden="true" />
-            )}
           </button>
         )}
         {!unifiedTopBar && (

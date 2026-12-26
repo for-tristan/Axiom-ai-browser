@@ -67,6 +67,35 @@ function loadFolders(): TabFolder[] {
   }
 }
 
+function migrateWorkspaceColor(ws: Workspace): Workspace {
+  const normalized = ws.color.trim().toUpperCase();
+  const exact = WORKSPACE_COLORS.find((c) => c.toUpperCase() === normalized);
+  if (exact) {
+    return ws.color === exact ? ws : { ...ws, color: exact };
+  }
+
+  if (ws.id === "ws-personal") {
+    return { ...ws, color: "#C2562F" };
+  }
+
+  const hexMatch = normalized.match(/^#?([0-9A-F]{6})$/);
+  if (!hexMatch) {
+    return { ...ws, color: "#8C8275" };
+  }
+
+  const hex = hexMatch[1];
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+
+  // Map legacy rainbow/neon colors to the nearest curated Terracotta-compatible tone.
+  if (r > 180 && g > 130 && b < 110) return { ...ws, color: "#B8863B" }; // Ochre
+  if (r > g && r > b && r - b > 60) return { ...ws, color: "#C2562F" }; // Terracotta
+  if (g > r && g >= b) return { ...ws, color: "#6E7B58" }; // Olive
+  if (b >= r && b >= g) return { ...ws, color: "#5C7080" }; // Slate
+  return { ...ws, color: "#8C8275" }; // Warm Stone
+}
+
 function loadWorkspaces(): Workspace[] {
   try {
     const raw = localStorage.getItem(WORKSPACES_KEY);
@@ -82,10 +111,12 @@ function loadWorkspaces(): Workspace[] {
         typeof ws.icon === "string" &&
         typeof ws.color === "string"
       );
-    }).map((ws) => ({
-      ...ws,
-      ...(typeof ws.isolatedSession === "boolean" ? { isolatedSession: ws.isolatedSession } : {}),
-    }));
+    }).map((ws) =>
+      migrateWorkspaceColor({
+        ...ws,
+        ...(typeof ws.isolatedSession === "boolean" ? { isolatedSession: ws.isolatedSession } : {}),
+      }),
+    );
     return valid.length > 0 ? valid : DEFAULT_WORKSPACES;
   } catch {
     return DEFAULT_WORKSPACES;
