@@ -12,8 +12,8 @@
 :root {
   /* Unified motion tokens */
   --motion-fast: 120ms;
-  --motion-base: 180ms;
-  --motion-slow: 260ms;
+  --motion-base: 150ms;
+  --motion-slow: 220ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -156,6 +156,11 @@ body {
   color: rgb(var(--c-on-surface));
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Default precision desktop density for tabs */
+[role="tab"] {
+  line-height: 1.25;
 }
 
 /* Interface Density toggle (Settings -> Appearance) */
@@ -422,7 +427,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   width: 248px;
   background: rgb(var(--c-surface-container));
   border: 1px solid rgb(var(--c-outline-subtle));
-  box-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.52);
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.36);
 }
 
 .aether-menu-item {
@@ -513,7 +518,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   width: 204px;
   background: rgb(var(--c-surface-container));
   border: 1px solid rgb(var(--c-outline-subtle));
-  box-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.36);
 }
 
 .modal-panel {
@@ -809,12 +814,12 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   background: transparent;
 }
 
-/* Tab entrance: fade + slide-down + scale-in when a tab is created. */
+/* Tab entrance: subtle spring fade + lift when a tab is created. */
 @keyframes ax-tab-enter {
-  0%   { opacity: 0; transform: translateY(-4px) scale(0.96); }
+  0%   { opacity: 0; transform: translateY(-3px) scale(0.97); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
-.tab-enter { animation: ax-tab-enter var(--motion-base) var(--motion-ease); }
+.tab-enter { animation: ax-tab-enter 180ms var(--motion-ease-spring); }
 
 /* Tab exit: fade + scale-down + collapse width before unmounting. */
 @keyframes ax-tab-exit {
@@ -833,23 +838,23 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   animation: none;
 }
 
-/* Home Search Composer: restrained hairline border with warm graphite depth */
+/* Home Search Composer: crisp hairline border, tight radius */
 .composer-frame {
   position: relative;
-  border-radius: 20px;
+  border-radius: 10px;
   padding: 1px;
   background: rgb(var(--c-outline-subtle));
-  box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.52);
+  box-shadow: 0 4px 16px -10px rgba(0, 0, 0, 0.32);
   transition: background var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
 }
 
 .composer-frame:focus-within {
   background: rgb(var(--c-primary) / 0.65);
-  box-shadow: 0 14px 34px -16px rgba(0, 0, 0, 0.62);
+  box-shadow: 0 6px 20px -10px rgba(0, 0, 0, 0.38);
 }
 
 .composer-shell {
-  border-radius: 19px;
+  border-radius: 9px;
   background: rgb(var(--c-surface-container));
   transition: background var(--motion-base) var(--motion-ease);
 }
@@ -859,9 +864,9 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 }
 
 .composer-shell-light {
-  border-radius: 19px;
+  border-radius: 9px;
   background: rgb(var(--c-surface-container));
-  box-shadow: 0 1px 3px rgba(26, 24, 22, 0.05);
+  box-shadow: 0 1px 2px rgba(26, 24, 22, 0.04);
 }
 
 /* Find in Page bar entrance */

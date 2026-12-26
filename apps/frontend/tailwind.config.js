@@ -37,9 +37,9 @@ export default {
         "neutral-90": "rgb(var(--c-neutral-90) / <alpha-value>)",
       },
       borderRadius: {
-        md: "12px",
-        lg: "16px",
-        xl: "20px",
+        md: "6px",
+        lg: "8px",
+        xl: "10px",
         full: "9999px",
       },
       spacing: {
@@ -74,12 +74,12 @@ export default {
         "mono-sm": ["12px", { lineHeight: "16px", letterSpacing: "0.2px", fontWeight: "500" }],
       },
       transitionDuration: {
-        "hover-shift": "180ms",
-        "focus-glow": "220ms",
+        "hover-shift": "150ms",
+        "focus-glow": "150ms",
         "sparkle-breathe": "3200ms",
         fast: "120ms",
-        base: "180ms",
-        slow: "260ms",
+        base: "150ms",
+        slow: "220ms",
       },
       transitionDelay: {
         "hover-shift": "0ms",

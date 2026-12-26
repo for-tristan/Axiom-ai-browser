@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
 import type { BookmarkEntry } from "../../hooks/useBookmarks";
 import type { Shortcut, Workspace } from "../../types/browser";
@@ -42,13 +42,31 @@ interface ContinueItem {
 }
 
 const DOMAIN_TINT_PALETTE = [
-  "#6D5CF6",
+  "#C2562F",
   "#3B82F6",
   "#10B981",
   "#F59E0B",
   "#EC4899",
   "#06B6D4",
 ];
+
+const DAILY_QUOTES = [
+  "Quiet speed for deep work.",
+  "Fewer surfaces, sharper focus.",
+  "Clarity is the default state.",
+  "Tools should stay out of the way.",
+  "Calm interfaces invite longer thought.",
+];
+
+function formatClock(now: Date): string {
+  return now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function getDailyQuote(now: Date): string {
+  const start = new Date(now.getFullYear(), 0, 0);
+  const day = Math.floor((now.getTime() - start.getTime()) / 86_400_000);
+  return DAILY_QUOTES[Math.abs(day) % DAILY_QUOTES.length];
+}
 
 function getDomainTint(host: string): string {
   let hash = 0;
@@ -204,6 +222,13 @@ export function HomePage({
           favicon: bm.favicon,
         }));
 
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const useLightText = hasWallpaper && bgIsDark;
   const useDarkTextOnWallpaper = hasWallpaper && !bgIsDark;
 
@@ -251,7 +276,7 @@ export function HomePage({
           ? bgIsDark
             ? "linear-gradient(180deg, rgba(8, 10, 16, 0.52) 0%, rgba(8, 10, 16, 0.28) 44%, rgba(8, 10, 16, 0.58) 100%)"
             : "linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.34) 44%, rgba(255, 255, 255, 0.62) 100%)"
-          : `radial-gradient(720px 300px at 50% -4%, ${activeWorkspace.color}22, transparent 68%), radial-gradient(480px 260px at 85% 12%, ${activeWorkspace.color}12, transparent 65%), radial-gradient(420px 240px at 14% 18%, ${activeWorkspace.color}0d, transparent 68%)`,
+          : undefined,
       }}
     >
       <div className="w-full max-w-3xl flex flex-col items-center gap-section-sm my-auto">
@@ -275,18 +300,25 @@ export function HomePage({
               {activeWorkspace.name} · {tabCount} {tabCount === 1 ? "tab" : "tabs"}
             </span>
           </div>
-          <div className="flex flex-col gap-gutter-xs">
+          <div className="flex flex-col gap-gutter-xs items-center">
+            <div
+              className={`font-editorial font-medium tabular-nums text-[48px] md:text-[64px] leading-none tracking-[-0.03em] ${headingClass}`}
+              style={wallpaperHeadingShadow}
+              aria-live="off"
+            >
+              {formatClock(now)}
+            </div>
             <h1
-              className={`font-editorial font-normal text-[36px] leading-[1.12] md:text-[52px] tracking-[-0.025em] ${headingClass}`}
+              className={`font-editorial font-normal text-[24px] leading-[1.2] md:text-[28px] tracking-[-0.02em] ${headingClass}`}
               style={wallpaperHeadingShadow}
             >
               {getGreeting()}
             </h1>
             <p
-              className={`font-body text-body-md ${subtextClass}`}
+              className={`font-body text-body-sm ${subtextClass}`}
               style={wallpaperSubtextShadow}
             >
-              What would you like to explore today?
+              {getDailyQuote(now)}
             </p>
           </div>
         </header>
