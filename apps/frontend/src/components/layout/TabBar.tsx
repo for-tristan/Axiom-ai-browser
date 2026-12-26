@@ -485,8 +485,15 @@ export const TabBar: React.FC<TabBarProps> = ({
           setHighlighted(0);
           setMenu({ id: tab.id, x: event.clientX, y: event.clientY });
         }}
-        draggable
-        onDragStart={(event) => { cancelHoverPreview(); onTabDragStart(event, tab.id); }}
+        draggable={tab.internalPage !== "workspaces"}
+        onDragStart={(event) => {
+          if (tab.internalPage === "workspaces") {
+            event.preventDefault();
+            return;
+          }
+          cancelHoverPreview();
+          onTabDragStart(event, tab.id);
+        }}
         onDragOver={(event) => {
           event.preventDefault();
           setDragOverTabId(tab.id);

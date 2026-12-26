@@ -34,6 +34,7 @@ export interface UseKeyboardShortcutsParams {
   handleGoBack: () => void;
   handleGoForward: () => void;
   handleToggleZenMode: () => void;
+  zenMode?: boolean;
   commandPaletteOpen: boolean;
   toggleCommandPalette: () => void;
   closeCommandPalette: () => void;
@@ -153,7 +154,16 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         s.toggleCommandPalette();
         return;
       }
-      if (mod && key === "l") { event.preventDefault(); s.addressInputRef.current?.focus(); s.addressInputRef.current?.select(); return; }
+      if (mod && key === "l") {
+        event.preventDefault();
+        if (!s.zenMode && s.addressInputRef.current) {
+          s.addressInputRef.current.focus();
+          s.addressInputRef.current.select();
+        } else {
+          s.toggleCommandPalette();
+        }
+        return;
+      }
       if (mod && key === "h") { event.preventDefault(); s.openInternalPage("history"); return; }
       if (mod && event.shiftKey && key === "b") { event.preventDefault(); s.handleToggleBookmarksBar?.(); return; }
       if (mod && !event.shiftKey && key === "b") { event.preventDefault(); s.openInternalPage("bookmarks"); return; }

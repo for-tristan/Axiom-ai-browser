@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   DragEvent as ReactDragEvent,
+  FormEvent,
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent,
+  RefObject,
 } from "react";
 import type { Tab, TabFolder, Workspace } from "../../types/browser";
 import type { ArchivedTab } from "../../hooks/useArchivedTabs";
@@ -12,6 +14,7 @@ import {
   BookmarkRibbonIcon,
   DownloadsCircleIcon,
   HistoryClockIcon,
+  ReloadLoopIcon,
 } from "../common/ToolbarIcons";
 import { NowPlayingChip } from "../common/NowPlayingChip";
 import { WorkspaceSwitcher } from "../workspaces/WorkspaceSwitcher";
@@ -67,6 +70,29 @@ interface VerticalTabBarProps {
   archivedTabs?: ArchivedTab[];
   onRestoreArchivedTab?: (item: ArchivedTab) => void;
   onClearWorkspaceArchive?: () => void;
+  /** Floating Frame & Sidebar-Only Chrome mode (Arc/Zen Option B) */
+  frameMode?: boolean;
+  sidebarOnlyChrome?: boolean;
+  activeTab?: Tab;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  addressQuery?: string;
+  setAddressQuery?: (query: string) => void;
+  onAddressSearch?: (text?: string) => void;
+  addressInputRef?: RefObject<HTMLInputElement | null>;
+  onBack?: () => void;
+  onForward?: () => void;
+  onReload?: () => void;
+  onStop?: () => void;
+  isCurrentBookmarked?: boolean;
+  onToggleBookmark?: () => void;
+  aiOpen?: boolean;
+  onToggleAi?: () => void;
+  isSplitView?: boolean;
+  onToggleSplitView?: () => void;
+  onOpenSettings?: () => void;
+  onOpenCommandPalette?: () => void;
+  isMaximized?: boolean;
 }
 
 function getArchiveHostname(rawUrl: string): string {
@@ -155,6 +181,7 @@ export function VerticalTabBar({
   tabs,
   activeTabId,
   collapsed,
+  onToggleCollapse,
   splitTabIds,
   workspaces,
   activeWorkspace,
@@ -200,7 +227,71 @@ export function VerticalTabBar({
   archivedTabs,
   onRestoreArchivedTab,
   onClearWorkspaceArchive,
+  frameMode = false,
+  sidebarOnlyChrome = false,
+  activeTab,
+  canGoBack = false,
+  canGoForward = false,
+  addressQuery = "",
+  setAddressQuery,
+  onAddressSearch,
+  addressInputRef,
+  onBack,
+  onForward,
+  onReload,
+  onStop,
+  isCurrentBookmarked = false,
+  onToggleBookmark,
+  aiOpen = false,
+  onToggleAi,
+  isSplitView = false,
+  onToggleSplitView,
+  onOpenSettings,
+  onOpenCommandPalette,
+  isMaximized = false,
 }: VerticalTabBarProps) {
+  const [urlFocused, setUrlFocused] = useState(false);
+  const [urlCopied, setUrlCopied] = useState(false);
+  const urlCopyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (urlCopyTimerRef.current != null) {
+        window.clearTimeout(urlCopyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const isHttpPage = Boolean(activeTab?.url && /^https?:\/\//i.test(activeTab.url));
+  const isHttpsPage = Boolean(activeTab?.url && /^https:\/\//i.test(activeTab.url));
+
+  const compactUrlLabel = (() => {
+    if (activeTab?.internalPage) {
+      return INTERNAL_PREVIEW_META[activeTab.internalPage]?.label ?? activeTab.title ?? "Axiom";
+    }
+    const raw = activeTab?.url || activeTab?.initialUrl || "";
+    if (!raw) return "Search or enter URL…";
+    try {
+      return new URL(raw).hostname.replace(/^www\./, "") || raw;
+    } catch {
+      return raw;
+    }
+  })();
+
+  function handleSidebarUrlSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onAddressSearch?.(addressQuery);
+    addressInputRef?.current?.blur();
+  }
+
+  function handleCopyCurrentUrl() {
+    const raw = activeTab?.url || activeTab?.initialUrl;
+    if (!raw) return;
+    void navigator.clipboard?.writeText(raw).catch(() => {});
+    setUrlCopied(true);
+    if (urlCopyTimerRef.current != null) window.clearTimeout(urlCopyTimerRef.current);
+    urlCopyTimerRef.current = window.setTimeout(() => setUrlCopied(false), 1400);
+  }
   const [dragOverWsId, setDragOverWsId] = useState<string | null>(null);
   const [dragOverPinned, setDragOverPinned] = useState(false);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
@@ -754,12 +845,293 @@ export function VerticalTabBar({
   return (
     <aside
       aria-label="Workspace sidebar"
-      className={`relative z-20 shrink-0 bg-surface-container-low border-r border-outline-subtle/40 flex flex-col select-none transition-[width] duration-150 ${
-        collapsed ? "w-[56px]" : "w-[244px]"
-      }`}
+      className={`relative z-20 shrink-0 flex flex-col select-none transition-[width] duration-150 ${
+        frameMode
+          ? "bg-transparent"
+          : "bg-surface-container-low border-r border-outline-subtle/40"
+      } ${collapsed ? "w-[56px]" : "w-[244px]"}`}
     >
+      {/* Option B: Sidebar-Only Top Window Controls + Navigation + URL Pill */}
+      {sidebarOnlyChrome && (
+        collapsed ? (
+          <div className="chrome-drag px-1 pt-2 pb-1 flex flex-col items-center gap-1">
+            <div className="chrome-no-drag flex items-center justify-center gap-0.5 w-full" aria-label="Window controls">
+              <button
+                type="button"
+                aria-label="Close window"
+                title="Close"
+                onClick={() => window.electronAPI?.close?.()}
+                className="w-3.5 h-3.5 rounded inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-red-500/85 hover:text-white transition-colors"
+              >
+                <span className="material-symbols-outlined text-[10px]" aria-hidden="true">close</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Minimize window"
+                title="Minimize"
+                onClick={() => window.electronAPI?.minimize?.()}
+                className="w-3.5 h-3.5 rounded inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-surface-container hover:text-on-surface transition-colors"
+              >
+                <span className="material-symbols-outlined text-[10px]" aria-hidden="true">remove</span>
+              </button>
+              <button
+                type="button"
+                aria-label={isMaximized ? "Restore window" : "Maximize window"}
+                title={isMaximized ? "Restore" : "Maximize"}
+                onClick={() => window.electronAPI?.maximize?.()}
+                className="w-3.5 h-3.5 rounded inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-surface-container hover:text-on-surface transition-colors"
+              >
+                <span className="material-symbols-outlined text-[9px]" aria-hidden="true">
+                  {isMaximized ? "filter_none" : "crop_square"}
+                </span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="chrome-no-drag tactile-press w-full h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">dock_to_right</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              title="Search or enter URL"
+              aria-label="Search or enter URL"
+              className="chrome-no-drag tactile-press w-full h-8 rounded-lg inline-flex items-center justify-center bg-surface-container/75 border border-outline-subtle/60 text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">search</span>
+            </button>
+            {onToggleAi && (
+              <button
+                type="button"
+                onClick={onToggleAi}
+                title={aiOpen ? "Hide AI Assistant" : "Open AI Assistant"}
+                aria-label="Toggle AI Assistant"
+                aria-pressed={aiOpen}
+                className={`chrome-no-drag tactile-press w-full h-8 rounded-lg inline-flex items-center justify-center transition-colors ${
+                  aiOpen
+                    ? "bg-primary/15 text-primary"
+                    : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                }`}
+              >
+                <AxiomAiIcon size={15} />
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="chrome-drag flex flex-col gap-1.5 px-2.5 pt-2.5 pb-1">
+            {/* Top row: quiet window controls (left) + nav buttons (right), draggable middle */}
+            <div className="chrome-drag flex items-center justify-between gap-1 h-7">
+              <div className="chrome-no-drag flex items-center gap-0.5 shrink-0" aria-label="Window controls">
+                <button
+                  type="button"
+                  aria-label="Close window"
+                  title="Close"
+                  onClick={() => window.electronAPI?.close?.()}
+                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-red-500/85 hover:text-white transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Minimize window"
+                  title="Minimize"
+                  onClick={() => window.electronAPI?.minimize?.()}
+                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-surface-container hover:text-on-surface transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">remove</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={isMaximized ? "Restore window" : "Maximize window"}
+                  title={isMaximized ? "Restore" : "Maximize"}
+                  onClick={() => window.electronAPI?.maximize?.()}
+                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-surface-container hover:text-on-surface transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                    {isMaximized ? "filter_none" : "crop_square"}
+                  </span>
+                </button>
+              </div>
+
+              <div className="chrome-no-drag flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={onBack}
+                  disabled={!canGoBack}
+                  title="Back"
+                  aria-label="Back"
+                  className="tactile-press w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onForward}
+                  disabled={!canGoForward}
+                  title="Forward"
+                  aria-label="Forward"
+                  className="tactile-press w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (activeTab?.loading ? onStop?.() : onReload?.())}
+                  title={activeTab?.loading ? "Stop loading" : "Reload"}
+                  aria-label={activeTab?.loading ? "Stop loading" : "Reload"}
+                  className="tactile-press w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+                >
+                  {activeTab?.loading ? (
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                  ) : (
+                    <ReloadLoopIcon size={14} />
+                  )}
+                </button>
+                {onToggleSplitView && (
+                  <button
+                    type="button"
+                    onClick={onToggleSplitView}
+                    title={isSplitView ? "Exit Split View" : "Split View"}
+                    aria-label="Split View"
+                    aria-pressed={isSplitView}
+                    className={`tactile-press w-6 h-6 rounded-md inline-flex items-center justify-center transition-colors ${
+                      isSplitView
+                        ? "bg-primary/15 text-primary"
+                        : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">vertical_split</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onToggleCollapse}
+                  title="Collapse sidebar"
+                  aria-label="Collapse sidebar"
+                  className="tactile-press w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">dock_to_left</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Compact Sidebar URL Pill + AI button */}
+            <div className="chrome-no-drag flex items-center gap-1.5">
+              <form
+                onSubmit={handleSidebarUrlSubmit}
+                className={`group flex-1 min-w-0 h-8 px-2 rounded-xl border flex items-center gap-1.5 transition-colors ${
+                  urlFocused
+                    ? "bg-surface-container border-primary/60 shadow-sm"
+                    : "bg-surface-container/65 border-outline-subtle/70 hover:bg-surface-container hover:border-outline-subtle"
+                }`}
+              >
+                <span
+                  className={`material-symbols-outlined text-[13px] shrink-0 ${
+                    isHttpsPage ? "text-emerald-500/90" : "text-on-surface-variant/80"
+                  }`}
+                  aria-hidden="true"
+                >
+                  {isHttpsPage ? "lock" : isHttpPage ? "public" : "search"}
+                </span>
+                <input
+                  ref={addressInputRef}
+                  type="text"
+                  value={urlFocused ? addressQuery : compactUrlLabel}
+                  onFocus={(e) => {
+                    setUrlFocused(true);
+                    setAddressQuery?.(activeTab?.url ?? activeTab?.initialUrl ?? "");
+                    const target = e.currentTarget;
+                    window.requestAnimationFrame(() => target.select());
+                  }}
+                  onBlur={() => {
+                    setUrlFocused(false);
+                    setAddressQuery?.(activeTab?.url ?? "");
+                  }}
+                  onChange={(e) => setAddressQuery?.(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      setAddressQuery?.(activeTab?.url ?? "");
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  placeholder="Search or enter URL…"
+                  aria-label="Address bar"
+                  spellCheck={false}
+                  autoComplete="off"
+                  className={`flex-1 min-w-0 bg-transparent border-0 p-0 text-[12px] font-label truncate focus:outline-none focus:ring-0 ${
+                    urlFocused
+                      ? "text-on-surface"
+                      : isHttpPage || activeTab?.internalPage
+                        ? "text-on-surface/90"
+                        : "text-on-surface-variant/80"
+                  }`}
+                />
+                {!urlFocused && isHttpPage && (
+                  <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleCopyCurrentUrl();
+                      }}
+                      title={urlCopied ? "Copied!" : "Copy URL"}
+                      aria-label="Copy URL"
+                      className="w-5 h-5 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                        {urlCopied ? "check" : "link"}
+                      </span>
+                    </button>
+                    {onToggleBookmark && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onToggleBookmark();
+                        }}
+                        title={isCurrentBookmarked ? "Remove bookmark" : "Bookmark page"}
+                        aria-label={isCurrentBookmarked ? "Remove bookmark" : "Bookmark page"}
+                        className={`w-5 h-5 rounded-md inline-flex items-center justify-center hover:bg-surface-container-high transition-colors ${
+                          isCurrentBookmarked ? "text-[color:var(--c-bookmark-gold)]" : "text-on-surface-variant hover:text-on-surface"
+                        }`}
+                      >
+                        <BookmarkRibbonIcon bookmarked={isCurrentBookmarked} size={12} />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </form>
+
+              {onToggleAi && (
+                <button
+                  type="button"
+                  onClick={onToggleAi}
+                  title={aiOpen ? "Hide AI Assistant" : "Open AI Assistant"}
+                  aria-label="AI Assistant"
+                  aria-pressed={aiOpen}
+                  className={`tactile-press w-8 h-8 rounded-xl border inline-flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                    aiOpen
+                      ? "bg-primary/15 border-primary/50 text-primary"
+                      : "bg-surface-container/65 border-outline-subtle/70 text-on-surface-variant hover:text-primary hover:bg-surface-container"
+                  }`}
+                >
+                  <AxiomAiIcon size={15} />
+                </button>
+              )}
+            </div>
+          </div>
+        )
+      )}
+
       {/* Top Workspace Switcher */}
-      <div className={collapsed ? "px-2 pt-2.5 pb-1.5 flex justify-center" : "px-2.5 pt-2.5 pb-1.5"}>
+      <div className={collapsed ? "px-2 pt-2 pb-1.5 flex justify-center" : "px-2.5 pt-2 pb-1.5"}>
         <WorkspaceSwitcher
           workspaces={workspaces}
           activeWorkspace={activeWorkspace}
@@ -1687,6 +2059,22 @@ export function VerticalTabBar({
               </span>
             )}
           </button>
+
+          {sidebarOnlyChrome && onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title="Settings"
+              aria-label="Settings"
+              className={`tactile-press ${
+                collapsed ? "w-full h-8" : "flex-1 h-8"
+              } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors`}
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                settings
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
