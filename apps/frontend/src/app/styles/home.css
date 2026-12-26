@@ -73,7 +73,7 @@
 
 .sparkle-ai-btn:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(124, 92, 252, 0.35);
+  background: color-mix(in srgb, var(--accent-purple) 88%, #000000);
 }
 
 .sparkle-ai-btn:active {
@@ -88,13 +88,12 @@
    would be invisible, so give it the same light-pill / dark-text treatment
    used by the other accent fills (see base.css filled-button overrides). */
 .theme-dark .sparkle-ai-btn {
-  background: #e8eaee;
-  color: #1a1a1a;
+  background: rgb(var(--c-primary));
+  color: rgb(var(--c-on-primary));
 }
 
 .theme-dark .sparkle-ai-btn:hover {
-  background: #ffffff;
-  box-shadow: 0 6px 18px rgba(255, 255, 255, 0.18);
+  background: color-mix(in srgb, rgb(var(--c-primary)) 88%, #ffffff);
 }
 
 .greeting-section p {

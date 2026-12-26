@@ -44,7 +44,7 @@ const UI_FONT_KEY = "axiom-ui-font";
 const UI_DENSITY_KEY = "axiom-ui-density";
 
 export type ThemeMode = "light" | "dark" | "system";
-export type BrandAccentId = "violet" | "cobalt" | "jade" | "ember";
+export type BrandAccentId = "terracotta" | "violet" | "cobalt" | "jade" | "ember";
 export type UiFontId = "jakarta" | "dm-sans" | "plex" | "inter" | "system";
 export type UiDensity = "comfortable" | "compact";
 
@@ -108,6 +108,16 @@ export interface BrandAccentPreset {
 }
 
 export const BRAND_ACCENTS: Record<BrandAccentId, BrandAccentPreset> = {
+  terracotta: {
+    id: "terracotta",
+    label: "Axiom Terracotta",
+    shortLabel: "Terracotta",
+    light: "180 74 38",
+    dark: "194 86 47",
+    softLight: "250 236 230",
+    softDark: "56 32 24",
+    swatch: "#C2562F",
+  },
   violet: {
     id: "violet",
     label: "Axiom Violet",
@@ -150,7 +160,7 @@ export const BRAND_ACCENTS: Record<BrandAccentId, BrandAccentPreset> = {
   },
 };
 
-const VALID_BRAND_ACCENTS = new Set<BrandAccentId>(["violet", "cobalt", "jade", "ember"]);
+const VALID_BRAND_ACCENTS = new Set<BrandAccentId>(["terracotta", "violet", "cobalt", "jade", "ember"]);
 
 /**
  * Plain light/dark theme. Color schemes (the old gradient swatches: Ocean,
@@ -170,7 +180,7 @@ export function useTheme() {
   );
   const [brandAccentId, setBrandAccentIdState] = useState<BrandAccentId>(() => {
     const saved = localStorage.getItem(BRAND_ACCENT_KEY) as BrandAccentId | null;
-    return saved && VALID_BRAND_ACCENTS.has(saved) ? saved : "violet";
+    return saved && VALID_BRAND_ACCENTS.has(saved) ? saved : "terracotta";
   });
   const [uiFontId, setUiFontIdState] = useState<UiFontId>(() => {
     const saved = localStorage.getItem(UI_FONT_KEY) as UiFontId | null;
@@ -191,9 +201,8 @@ export function useTheme() {
   const isDark = themeMode === "dark" || (themeMode === "system" && systemDark);
 
   // The tab bar color depends only on the effective light/dark mode.
-  // Light = grayish white, dark = grayish black (not pure black/white, so
-  // the tab strip still reads as a surface against the page).
-  const tabBarColor = isDark ? "#1f2024" : "#d3d6db";
+  // Light = warm stone, dark = warm graphite.
+  const tabBarColor = isDark ? "#1F1D1B" : "#E8E4DC";
 
   // Hydrate custom wallpaper from IndexedDB, migrating any legacy localStorage
   // base64 entry out to free quota.
@@ -261,8 +270,9 @@ export function useTheme() {
     if (isDark) root.classList.add("theme-dark");
     else root.classList.remove("theme-dark");
     root.style.setProperty("--tab-bar-bg", tabBarColor);
-    const accent = BRAND_ACCENTS[brandAccentId] ?? BRAND_ACCENTS.violet;
+    const accent = BRAND_ACCENTS[brandAccentId] ?? BRAND_ACCENTS.terracotta;
     root.style.setProperty("--c-primary", isDark ? accent.dark : accent.light);
+    root.style.setProperty("--c-on-primary", "255 255 255");
     root.style.setProperty("--c-accent-purple-soft", isDark ? accent.softDark : accent.softLight);
     const fontPreset = UI_FONTS[uiFontId] ?? UI_FONTS.jakarta;
     root.style.setProperty("--font-ui", fontPreset.stack);
@@ -272,7 +282,7 @@ export function useTheme() {
 
   const setBrandAccentId = (id: BrandAccentId) => {
     setBrandAccentIdState(id);
-    if (id === "violet") localStorage.removeItem(BRAND_ACCENT_KEY);
+    if (id === "terracotta") localStorage.removeItem(BRAND_ACCENT_KEY);
     else localStorage.setItem(BRAND_ACCENT_KEY, id);
   };
 
