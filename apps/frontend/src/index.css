@@ -19,7 +19,7 @@
 
   /* Typography system — swapped live by useTheme() */
   --font-ui: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
-  --font-editorial: "Newsreader", Georgia, Cambria, "Times New Roman", serif;
+  --font-editorial: "Fraunces", "Newsreader", Georgia, Cambria, "Times New Roman", serif;
   /* Brand Identity Tokens — Terracotta Light */
   --c-primary: 180 74 38;
   --c-on-primary: 255 255 255;

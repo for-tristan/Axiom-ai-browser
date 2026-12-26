@@ -10,6 +10,7 @@ import type { Tab, TabFolder, Workspace } from "../../types/browser";
 import type { ArchivedTab } from "../../hooks/useArchivedTabs";
 import { SiteFavicon } from "../common/SiteFavicon";
 import { AxiomAiIcon } from "../common/AxiomAiIcon";
+import { ChromeIcon } from "../common/ChromeIcon";
 import {
   BookmarkRibbonIcon,
   DownloadsCircleIcon,
@@ -870,7 +871,7 @@ export function VerticalTabBar({
                 onClick={() => window.electronAPI?.close?.()}
                 className="w-4 h-4 rounded-md inline-flex items-center justify-center text-on-surface-variant/85 hover:bg-red-500/85 hover:text-white transition-colors"
               >
-                <span className="material-symbols-outlined text-[11px]" aria-hidden="true">close</span>
+                <ChromeIcon name="close" size={11} />
               </button>
               <button
                 type="button"
@@ -879,7 +880,7 @@ export function VerticalTabBar({
                 onClick={() => window.electronAPI?.minimize?.()}
                 className="w-4 h-4 rounded-md inline-flex items-center justify-center text-on-surface-variant/85 hover:bg-surface-container hover:text-on-surface transition-colors"
               >
-                <span className="material-symbols-outlined text-[11px]" aria-hidden="true">remove</span>
+                <ChromeIcon name="remove" size={11} />
               </button>
               <button
                 type="button"
@@ -888,9 +889,7 @@ export function VerticalTabBar({
                 onClick={() => window.electronAPI?.maximize?.()}
                 className="w-4 h-4 rounded-md inline-flex items-center justify-center text-on-surface-variant/85 hover:bg-surface-container hover:text-on-surface transition-colors"
               >
-                <span className="material-symbols-outlined text-[10px]" aria-hidden="true">
-                  {isMaximized ? "filter_none" : "crop_square"}
-                </span>
+                <ChromeIcon name={isMaximized ? "filter_none" : "crop_square"} size={10} />
               </button>
             </div>
             <button
@@ -900,7 +899,7 @@ export function VerticalTabBar({
               aria-label="Expand sidebar"
               className="chrome-no-drag tactile-press w-full h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
             >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">dock_to_right</span>
+              <ChromeIcon name="dock_to_right" size={16} />
             </button>
             <button
               type="button"
@@ -909,7 +908,7 @@ export function VerticalTabBar({
               aria-label="Search or enter URL"
               className="chrome-no-drag tactile-press w-full h-8 rounded-lg inline-flex items-center justify-center bg-surface-container/75 border border-outline-subtle/60 text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">search</span>
+              <ChromeIcon name="search" size={15} />
             </button>
             {onToggleAi && (
               <button
@@ -940,7 +939,7 @@ export function VerticalTabBar({
                   onClick={() => window.electronAPI?.close?.()}
                   className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-red-500/85 hover:text-white transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
+                  <ChromeIcon name="close" size={13} />
                 </button>
                 <button
                   type="button"
@@ -949,7 +948,7 @@ export function VerticalTabBar({
                   onClick={() => window.electronAPI?.minimize?.()}
                   className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-surface-container hover:text-on-surface transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">remove</span>
+                  <ChromeIcon name="remove" size={13} />
                 </button>
                 <button
                   type="button"
@@ -958,9 +957,7 @@ export function VerticalTabBar({
                   onClick={() => window.electronAPI?.maximize?.()}
                   className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-surface-container hover:text-on-surface transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                    {isMaximized ? "filter_none" : "crop_square"}
-                  </span>
+                  <ChromeIcon name={isMaximized ? "filter_none" : "crop_square"} size={11} />
                 </button>
               </div>
 
@@ -973,7 +970,7 @@ export function VerticalTabBar({
                   aria-label="Back"
                   className="tactile-press w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+                  <ChromeIcon name="arrow_back" size={15} />
                 </button>
                 <button
                   type="button"
@@ -983,7 +980,7 @@ export function VerticalTabBar({
                   aria-label="Forward"
                   className="tactile-press w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+                  <ChromeIcon name="arrow_forward" size={15} />
                 </button>
                 <button
                   type="button"
@@ -993,7 +990,7 @@ export function VerticalTabBar({
                   className="tactile-press w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
                 >
                   {activeTab?.loading ? (
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                    <ChromeIcon name="close" size={14} />
                   ) : (
                     <ReloadLoopIcon size={14} />
                   )}
@@ -1011,7 +1008,7 @@ export function VerticalTabBar({
                         : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
                     }`}
                   >
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">vertical_split</span>
+                    <ChromeIcon name="vertical_split" size={14} />
                   </button>
                 )}
                 <button
@@ -1021,7 +1018,7 @@ export function VerticalTabBar({
                   aria-label="Collapse sidebar"
                   className="tactile-press w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">dock_to_left</span>
+                  <ChromeIcon name="dock_to_left" size={14} />
                 </button>
               </div>
             </div>

@@ -321,7 +321,7 @@ export function SettingsPage({
           className="settings-sidebar shrink-0 overflow-y-auto bg-surface-container-low border-r border-outline-subtle p-gutter-lg flex flex-col gap-gutter-lg"
         >
         <div className="px-gutter-sm pt-gutter-xs">
-          <h1 className="font-headline text-headline-md text-on-surface">Settings</h1>
+          <h1 className="font-editorial font-normal tracking-[-0.02em] text-headline-md text-on-surface">Settings</h1>
         </div>
         <nav className="flex flex-col gap-gutter-xs" aria-label="Settings sections">
           {SETTINGS_NAV_ITEMS.map((item) => {
@@ -372,7 +372,7 @@ export function SettingsPage({
                   data-component-id="typography-display"
                   data-component-type="typography"
                   data-component-variant="display"
-                  className="font-display text-display-lg-mobile text-on-surface"
+                  className="font-editorial font-normal tracking-[-0.025em] text-display-lg-mobile text-on-surface"
                 >
                   General
                 </h2>
@@ -736,7 +736,7 @@ export function SettingsPage({
           {activeTab === "appearance" && (
             <>
               <header className="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-subtle">
-                <h2 className="font-display text-display-lg-mobile text-on-surface">Appearance</h2>
+                <h2 className="font-editorial font-normal tracking-[-0.025em] text-display-lg-mobile text-on-surface">Appearance</h2>
                 <p className="font-body text-body-md text-on-surface-variant">
                   Switch between light and dark mode, and choose a custom background image for the browser.
                 </p>
@@ -1106,7 +1106,7 @@ export function SettingsPage({
           {activeTab === "search" && (
             <>
               <header className="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-subtle">
-                <h2 className="font-display text-display-lg-mobile text-on-surface">Search Engine</h2>
+                <h2 className="font-editorial font-normal tracking-[-0.025em] text-display-lg-mobile text-on-surface">Search Engine</h2>
                 <p className="font-body text-body-md text-on-surface-variant">
                   Choose the search engine used in the address bar and new tab.
                 </p>
@@ -1148,7 +1148,7 @@ export function SettingsPage({
           {activeTab === "privacy" && (
             <>
               <header className="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-subtle">
-                <h2 className="font-display text-display-lg-mobile text-on-surface">Privacy &amp; Security</h2>
+                <h2 className="font-editorial font-normal tracking-[-0.025em] text-display-lg-mobile text-on-surface">Privacy &amp; Security</h2>
                 <p className="font-body text-body-md text-on-surface-variant">
                   Control tracking and browsing data. Preferences here take effect immediately and persist across launches.
                 </p>
@@ -1220,7 +1220,7 @@ export function SettingsPage({
           {activeTab === "downloads" && (
             <>
               <header className="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-subtle">
-                <h2 className="font-display text-display-lg-mobile text-on-surface">Downloads</h2>
+                <h2 className="font-editorial font-normal tracking-[-0.025em] text-display-lg-mobile text-on-surface">Downloads</h2>
                 <p className="font-body text-body-md text-on-surface-variant">
                   Choose where files are saved and manage the download list.
                 </p>
@@ -1294,7 +1294,7 @@ export function SettingsPage({
           {activeTab === "shortcuts" && (
             <>
               <header className="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-subtle">
-                <h2 className="font-display text-display-lg-mobile text-on-surface">Shortcuts</h2>
+                <h2 className="font-editorial font-normal tracking-[-0.025em] text-display-lg-mobile text-on-surface">Shortcuts</h2>
                 <p className="font-body text-body-md text-on-surface-variant">
                   Keyboard shortcuts in the browser. Turn them off if they conflict with sites you use.
                 </p>

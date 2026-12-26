@@ -253,7 +253,7 @@ export function HistoryPage({
           <div className="max-w-4xl w-full mx-auto flex flex-col gap-gutter-lg">
             <div className="flex flex-wrap items-center justify-between gap-gutter-md pb-gutter-lg border-b border-outline-subtle">
               <div className="flex items-baseline gap-gutter-md">
-                <h1 className="font-headline text-headline-md text-on-surface">
+                <h1 className="font-editorial font-normal tracking-[-0.02em] text-headline-md text-on-surface">
                   Browsing History
                 </h1>
                 <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums">

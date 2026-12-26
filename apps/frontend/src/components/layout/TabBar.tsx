@@ -4,6 +4,7 @@ import type { DragEvent as ReactDragEvent } from 'react';
 import type { Tab, TabFolder, Workspace } from '../../types/browser';
 import { SiteFavicon } from '../common/SiteFavicon';
 import { AxiomAiIcon } from '../common/AxiomAiIcon';
+import { ChromeIcon } from '../common/ChromeIcon';
 
 interface TabBarProps {
   tabs: Tab[];
@@ -590,7 +591,7 @@ export const TabBar: React.FC<TabBarProps> = ({
           aria-label={`Close ${tab.title}`}
           disabled={singleTab}
         >
-          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
+          <ChromeIcon name="close" size={13} />
         </button>
       </div>
     );
@@ -619,7 +620,7 @@ export const TabBar: React.FC<TabBarProps> = ({
           title="New tab (Ctrl+T)"
           aria-label="New tab"
         >
-          <span className="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>
+          <ChromeIcon name="add" size={16} />
         </button>
       </div>
 
@@ -632,11 +633,11 @@ export const TabBar: React.FC<TabBarProps> = ({
             aria-label="Switch to vertical tabs"
             className={winBtn}
           >
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">view_sidebar</span>
+            <ChromeIcon name="view_sidebar" size={15} />
           </button>
         )}
         <button type="button" aria-label="Minimize window" className={winBtn} onClick={() => window.electronAPI?.minimize?.()}>
-          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">remove</span>
+          <ChromeIcon name="remove" size={15} />
         </button>
         <button
           type="button"
@@ -645,9 +646,7 @@ export const TabBar: React.FC<TabBarProps> = ({
           className={winBtn}
           onClick={() => window.electronAPI?.maximize?.()}
         >
-          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-            {isMaximized ? "filter_none" : "crop_square"}
-          </span>
+          <ChromeIcon name={isMaximized ? "filter_none" : "crop_square"} size={13} />
         </button>
         <button
           type="button"
@@ -655,7 +654,7 @@ export const TabBar: React.FC<TabBarProps> = ({
           className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-red-500/85 hover:text-white transition-colors duration-hover-shift"
           onClick={() => window.electronAPI?.close?.()}
         >
-          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+          <ChromeIcon name="close" size={15} />
         </button>
       </div>
 

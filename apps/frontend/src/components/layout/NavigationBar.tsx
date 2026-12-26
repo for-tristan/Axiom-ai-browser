@@ -12,6 +12,7 @@ import { SiteInfoPopover } from '../common/SiteInfoPopover';
 import { DownloadsPopover } from '../downloads/DownloadsPopover';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { AxiomAiIcon } from '../common/AxiomAiIcon';
+import { ChromeIcon } from '../common/ChromeIcon';
 import {
   BookmarkRibbonIcon,
   ClearSweepIcon,
@@ -440,9 +441,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             onClick={onToggleSidebarCollapse}
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              {sidebarCollapsed ? "left_panel_open" : "left_panel_close"}
-            </span>
+            <ChromeIcon name={sidebarCollapsed ? "left_panel_open" : "left_panel_close"} size={17} />
           </button>
         )}
         <button
@@ -453,7 +452,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onClick={onBack}
           disabled={!canGoBack}
         >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+          <ChromeIcon name="arrow_back" size={17} />
         </button>
         <button
           type="button"
@@ -463,7 +462,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           onClick={onForward}
           disabled={!canGoForward}
         >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
+          <ChromeIcon name="arrow_forward" size={17} />
         </button>
         <button
           type="button"
@@ -474,7 +473,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           disabled={!canReload}
         >
           {activeTab?.loading ? (
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+            <ChromeIcon name="close" size={17} />
           ) : (
             <ReloadLoopIcon size={18} />
           )}
@@ -905,7 +904,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             className={`${toolBtn} chrome-no-drag`}
             onClick={onSwitchToTopTabs}
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">tab</span>
+            <ChromeIcon name="tab" size={17} />
           </button>
         )}
 
@@ -939,7 +938,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
               setMenuOpen((prev) => !prev);
             }}
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">more_vert</span>
+            <ChromeIcon name="more_vert" size={17} />
           </button>
 
           {menuOpen && (
@@ -951,15 +950,15 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
               {/* Group 1: Tabs & Windows */}
               <div className="px-gutter-xs flex flex-col gap-gutter-xs">
                 <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewTab?.())}>
-                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">tab</span>
+                  <ChromeIcon name="tab" size={16} className="menu-item-icon" />
                   <span className="font-body text-body-sm">New Tab</span>
                 </button>
                 <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewWindow?.())}>
-                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">open_in_new</span>
+                  <ChromeIcon name="open_in_new" size={16} className="menu-item-icon" />
                   <span className="font-body text-body-sm">New Window</span>
                 </button>
                 <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onNewIncognitoWindow?.())}>
-                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">visibility_off</span>
+                  <ChromeIcon name="visibility_off" size={16} className="menu-item-icon" />
                   <span className="font-body text-body-sm">Private Window</span>
                 </button>
               </div>
@@ -1007,19 +1006,19 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
               <div className="px-gutter-xs">
                 <div className="w-full px-gutter-md py-gutter-xs flex items-center justify-between gap-gutter-sm">
                   <span className="flex items-center gap-gutter-md min-w-0">
-                    <span className="material-symbols-outlined text-[17px] text-on-surface-variant shrink-0" aria-hidden="true">zoom_in</span>
+                    <ChromeIcon name="zoom_in" size={16} className="text-on-surface-variant" />
                     <span className="font-body text-body-sm text-on-surface">Zoom</span>
                   </span>
                   <div className="flex items-center gap-gutter-xs shrink-0">
                     <div className="flex items-center rounded-md bg-surface border border-outline-subtle p-0.5">
                       <button type="button" aria-label="Zoom out" className="w-6 h-6 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift" onClick={() => onZoomOut?.()}>
-                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">remove</span>
+                        <ChromeIcon name="remove" size={14} />
                       </button>
                       <button type="button" aria-label="Reset zoom" title="Reset zoom" className="font-mono text-mono-sm text-on-surface tabular-nums px-gutter-sm min-w-[44px] text-center hover:text-primary transition-colors" onClick={() => onZoomReset?.()}>
                         {zoomLevel}%
                       </button>
                       <button type="button" aria-label="Zoom in" className="w-6 h-6 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift" onClick={() => onZoomIn?.()}>
-                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">add</span>
+                        <ChromeIcon name="add" size={14} />
                       </button>
                     </div>
                   </div>
@@ -1032,16 +1031,16 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
               <div className="px-gutter-xs flex flex-col gap-gutter-xs">
                 {onOpenCommandPalette && (
                   <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(onOpenCommandPalette)}>
-                    <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">terminal</span>
+                    <ChromeIcon name="terminal" size={16} className="menu-item-icon" />
                     <span className="font-body text-body-sm">Command Palette</span>
                   </button>
                 )}
                 <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onPrint?.())}>
-                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">print</span>
+                  <ChromeIcon name="print" size={16} className="menu-item-icon" />
                   <span className="font-body text-body-sm">Print</span>
                 </button>
                 <button type="button" role="menuitem" className="aether-menu-item w-full px-gutter-md py-gutter-xs rounded-md flex items-center gap-gutter-md text-left text-on-surface-variant" onClick={() => selectMenuItem(() => onFindInPage?.())}>
-                  <span className="menu-item-icon material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">find_in_page</span>
+                  <ChromeIcon name="find_in_page" size={16} className="menu-item-icon" />
                   <span className="font-body text-body-sm">Find in Page</span>
                 </button>
               </div>
@@ -1069,7 +1068,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
                 className={winBtn}
                 onClick={() => window.electronAPI?.minimize?.()}
               >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">remove</span>
+                <ChromeIcon name="remove" size={15} />
               </button>
               <button
                 type="button"
@@ -1078,9 +1077,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
                 className={winBtn}
                 onClick={() => window.electronAPI?.maximize?.()}
               >
-                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                  {isMaximized ? "filter_none" : "crop_square"}
-                </span>
+                <ChromeIcon name={isMaximized ? "filter_none" : "crop_square"} size={13} />
               </button>
               <button
                 type="button"
@@ -1088,7 +1085,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
                 className="w-7 h-7 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-red-500/85 hover:text-white transition-colors duration-hover-shift"
                 onClick={() => window.electronAPI?.close?.()}
               >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+                <ChromeIcon name="close" size={15} />
               </button>
             </div>
           </>

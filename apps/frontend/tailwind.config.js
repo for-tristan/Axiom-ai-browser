@@ -58,7 +58,7 @@ export default {
         title: ["var(--font-ui)", '"Inter"', "sans-serif"],
         body: ["var(--font-ui)", '"Inter"', "sans-serif"],
         label: ["var(--font-ui)", '"Inter"', "sans-serif"],
-        editorial: ["var(--font-editorial)", '"Newsreader"', "Georgia", "serif"],
+        editorial: ["var(--font-editorial)", '"Fraunces"', '"Newsreader"', "Georgia", "serif"],
         mono: ['"Source Code Pro"', "monospace"],
       },
       fontSize: {

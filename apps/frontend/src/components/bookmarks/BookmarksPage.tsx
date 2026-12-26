@@ -432,7 +432,7 @@ export function BookmarksPage({
           <div className="max-w-5xl w-full mx-auto flex flex-col gap-gutter-lg">
             <div className="flex flex-wrap items-center justify-between gap-gutter-md pb-gutter-lg border-b border-outline-subtle">
               <div className="flex items-baseline gap-gutter-md">
-                <h1 className="font-headline text-headline-md text-on-surface">Bookmarks</h1>
+                <h1 className="font-editorial font-normal tracking-[-0.02em] text-headline-md text-on-surface">Bookmarks</h1>
                 <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums">
                   {bookmarks.length} saved
                 </span>
