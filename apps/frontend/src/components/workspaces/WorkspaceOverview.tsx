@@ -781,18 +781,34 @@ export function WorkspaceOverview({
   } | null>(null);
   const [isAddingClip, setIsAddingClip] = useState(false);
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
+  const [searchModeMenuOpen, setSearchModeMenuOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const overflowMenuRef = useRef<HTMLDivElement>(null);
+  const searchModeMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!overflowMenuOpen) return;
+    if (!overflowMenuOpen && !searchModeMenuOpen) return;
     function handleOutside(e: globalThis.MouseEvent) {
-      if (overflowMenuRef.current && !overflowMenuRef.current.contains(e.target as Node)) {
+      if (
+        overflowMenuOpen &&
+        overflowMenuRef.current &&
+        !overflowMenuRef.current.contains(e.target as Node)
+      ) {
         setOverflowMenuOpen(false);
+      }
+      if (
+        searchModeMenuOpen &&
+        searchModeMenuRef.current &&
+        !searchModeMenuRef.current.contains(e.target as Node)
+      ) {
+        setSearchModeMenuOpen(false);
       }
     }
     function handleKey(e: globalThis.KeyboardEvent) {
-      if (e.key === "Escape") setOverflowMenuOpen(false);
+      if (e.key === "Escape") {
+        setOverflowMenuOpen(false);
+        setSearchModeMenuOpen(false);
+      }
     }
     document.addEventListener("mousedown", handleOutside);
     document.addEventListener("keydown", handleKey);
@@ -800,7 +816,7 @@ export function WorkspaceOverview({
       document.removeEventListener("mousedown", handleOutside);
       document.removeEventListener("keydown", handleKey);
     };
-  }, [overflowMenuOpen]);
+  }, [overflowMenuOpen, searchModeMenuOpen]);
   const [newClipQuote, setNewClipQuote] = useState("");
   const [newClipSource, setNewClipSource] = useState("");
   const [copiedClipId, setCopiedClipId] = useState<string | null>(null);
@@ -1384,55 +1400,155 @@ export function WorkspaceOverview({
                   <ChromeIcon name="close" size={14} />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  const trimmed = query.trim();
-                  if (searchMode === "research") {
-                    if (trimmed) {
-                      if (onRunDeepResearch) {
-                        onRunDeepResearch(trimmed);
-                      } else {
-                        onAskAI(trimmed);
-                      }
-                      onQueryChange("");
-                    } else {
-                      setSearchMode("research");
-                      homeSearchInputRef.current?.focus();
-                    }
-                    return;
-                  }
-                  if (searchMode === "web" && trimmed && onOpenUrl) {
-                    onOpenUrl(
-                      isUrlLike(trimmed)
-                        ? trimmed
-                        : buildSearchUrl(searchEngineId ?? "google", trimmed),
-                    );
-                    onQueryChange("");
-                    return;
-                  }
-                  onAskAI(
-                    trimmed ||
-                      `Summarize the key topics and main points across all open tabs in the ${activeWorkspace.name} workspace.`,
-                  );
-                  if (trimmed) onQueryChange("");
-                }}
-                title={`Submit (${activeOmniMode.label})`}
-                className="tactile-press h-8 px-2.5 rounded-[6px] inline-flex items-center gap-1.5 bg-surface-container hover:bg-surface-container-high border border-outline-subtle/70 font-label text-[12px] text-on-surface transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-              >
-                {searchMode === "web" ? (
-                  <ChromeIcon name="search" size={13} className="text-on-surface-variant" />
-                ) : (
-                  <AxiomAiIcon size={13} className="text-primary shrink-0" />
+              <div ref={searchModeMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={searchModeMenuOpen}
+                  title={`Switch search mode (${activeOmniMode.label})`}
+                  onClick={() => setSearchModeMenuOpen((prev) => !prev)}
+                  className="tactile-press h-8 px-2.5 rounded-[6px] inline-flex items-center gap-1.5 bg-surface-container hover:bg-surface-container-high border border-outline-subtle/70 font-label text-[12px] text-on-surface transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                >
+                  {searchMode === "web" ? (
+                    <ChromeIcon name="search" size={13} className="text-on-surface-variant" />
+                  ) : (
+                    <AxiomAiIcon size={13} className="text-primary shrink-0" />
+                  )}
+                  <span>
+                    {searchMode === "research"
+                      ? "Deep Research"
+                      : searchMode === "web"
+                        ? "Web"
+                        : "Ask Axiom"}
+                  </span>
+                  <ChromeIcon
+                    name="chevron_down"
+                    size={12}
+                    className={`text-on-surface-variant transition-transform duration-150 ${
+                      searchModeMenuOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {searchModeMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Workspace search modes"
+                    className="absolute right-0 top-10 z-50 min-w-[260px] rounded-[8px] border border-outline-subtle bg-surface-container-low p-1 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.45)]"
+                  >
+                    {(
+                      [
+                        {
+                          id: "tabs" as OmniSearchMode,
+                          title: "Ask Axiom",
+                          desc: "Search tabs or ask AI about this space",
+                          icon: "axiom-ai",
+                        },
+                        {
+                          id: "web" as OmniSearchMode,
+                          title: "Web",
+                          desc: "Search the web or open a URL",
+                          icon: "search",
+                        },
+                        {
+                          id: "research" as OmniSearchMode,
+                          title: "Deep Research",
+                          desc: "Generate a multi-source research report",
+                          icon: "axiom-ai",
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const isActive = searchMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isActive}
+                          onClick={() => {
+                            const trimmed = query.trim();
+                            setSearchModeMenuOpen(false);
+                            if (isActive && trimmed) {
+                              if (opt.id === "research") {
+                                if (onRunDeepResearch) {
+                                  onRunDeepResearch(trimmed);
+                                } else {
+                                  onAskAI(trimmed);
+                                }
+                              } else if (opt.id === "web" && onOpenUrl) {
+                                onOpenUrl(
+                                  isUrlLike(trimmed)
+                                    ? trimmed
+                                    : buildSearchUrl(searchEngineId ?? "google", trimmed),
+                                );
+                              } else {
+                                onAskAI(trimmed);
+                              }
+                              onQueryChange("");
+                              return;
+                            }
+                            setSearchMode(opt.id);
+                            homeSearchInputRef.current?.focus();
+                          }}
+                          className={`w-full px-2.5 py-2 rounded-[6px] flex items-start gap-2.5 text-left transition-colors duration-150 ${
+                            isActive
+                              ? "bg-surface-container text-on-surface"
+                              : "text-on-surface hover:bg-surface-container/70"
+                          }`}
+                        >
+                          <span className="mt-0.5 shrink-0">
+                            {opt.icon === "axiom-ai" ? (
+                              <AxiomAiIcon
+                                size={14}
+                                className={isActive ? "text-primary" : "text-on-surface-variant"}
+                              />
+                            ) : (
+                              <ChromeIcon
+                                name="search"
+                                size={14}
+                                className={isActive ? "text-primary" : "text-on-surface-variant"}
+                              />
+                            )}
+                          </span>
+                          <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                            <span className="font-label text-[12px] font-medium leading-4">
+                              {opt.title}
+                            </span>
+                            <span className="font-body text-[11px] text-on-surface-variant leading-snug">
+                              {opt.desc}
+                            </span>
+                          </span>
+                          {isActive && (
+                            <ChromeIcon
+                              name="check"
+                              size={13}
+                              className="text-primary mt-0.5 shrink-0"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+
+                    {webTabCount >= 2 && (
+                      <>
+                        <div className="my-1 border-t border-outline-subtle/70" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setSearchModeMenuOpen(false);
+                            onSummarizeWorkspace();
+                          }}
+                          className="w-full px-2.5 py-2 rounded-[6px] flex items-center gap-2.5 text-left font-label text-[12px] text-on-surface hover:bg-surface-container transition-colors duration-150"
+                        >
+                          <AxiomAiIcon size={14} className="text-primary shrink-0" />
+                          <span>Summarize workspace</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
-                <span>
-                  {searchMode === "research"
-                    ? "Deep Research"
-                    : searchMode === "web"
-                      ? "Web"
-                      : "Ask Axiom"}
-                </span>
-              </button>
+              </div>
             </form>
           </section>
 
