@@ -2,7 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
 import type { BookmarkEntry } from "../../hooks/useBookmarks";
 import type { Shortcut, Workspace } from "../../types/browser";
-import { HomeSearchComposer } from "../search/HomeSearchComposer";
+import { HomeSearchComposer, type SearchComposerCommandItem, type SearchComposerTabItem } from "../search/HomeSearchComposer";
 import { ShortcutsGrid } from "../search/ShortcutsGrid";
 import { SiteFavicon } from "../common/SiteFavicon";
 
@@ -31,6 +31,11 @@ export interface HomePageProps {
   }[];
   hasWallpaper?: boolean;
   bgIsDark?: boolean;
+  openTabs?: SearchComposerTabItem[];
+  activeTabId?: number;
+  onSelectTab?: (tabId: number) => void;
+  commands?: SearchComposerCommandItem[];
+  onRunCommand?: (commandId: string) => void;
 }
 
 interface ContinueItem {
@@ -205,6 +210,11 @@ export function HomePage({
   recentHistory,
   hasWallpaper = false,
   bgIsDark = true,
+  openTabs,
+  activeTabId,
+  onSelectTab,
+  commands,
+  onRunCommand,
 }: HomePageProps) {
   const continueItems: ContinueItem[] =
     recentHistory && recentHistory.length > 0
@@ -223,6 +233,7 @@ export function HomePage({
         }));
 
   const [now, setNow] = useState<Date>(() => new Date());
+  const [searchFocused, setSearchFocused] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 15_000);
@@ -281,7 +292,11 @@ export function HomePage({
     >
       <div className="w-full max-w-3xl flex flex-col items-center gap-section-sm my-auto">
         {/* Workspace badge & greeting */}
-        <header className="flex flex-col items-center text-center gap-gutter-md">
+        <header
+          className={`flex flex-col items-center text-center gap-gutter-md transition-opacity duration-150 ${
+            searchFocused ? "opacity-55" : "opacity-100"
+          }`}
+        >
           <div
             className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border font-label text-label-sm ${
               useLightText
@@ -334,6 +349,15 @@ export function HomePage({
             isDark={isDark}
             onSearch={onSearch}
             onAskAI={onAskAI}
+            onNavigate={onNavigate}
+            openTabs={openTabs}
+            activeTabId={activeTabId}
+            onSelectTab={onSelectTab}
+            bookmarks={bookmarks}
+            recentHistory={recentHistory}
+            commands={commands}
+            onRunCommand={onRunCommand}
+            onFocusChange={setSearchFocused}
           />
         </div>
 

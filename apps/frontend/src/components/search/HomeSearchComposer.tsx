@@ -1,13 +1,60 @@
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent, RefObject } from "react";
+import { useMemo, useRef, useState } from "react";
+import type { FormEvent, KeyboardEvent, RefObject } from "react";
 import { SEARCH_ENGINES, type SearchEngineId } from "../../hooks/useSearchEngine";
 import { AxiomAiIcon } from "../common/AxiomAiIcon";
+import { ChromeIcon } from "../common/ChromeIcon";
+import { SiteFavicon } from "../common/SiteFavicon";
+import { detectSearchIntent, type SearchIntent } from "./detectSearchIntent";
 
-type ComposerMode = "search" | "ai";
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
 
-const COMPOSER_MODE_KEY = "axiom-home-composer-mode";
+export interface SearchComposerTabItem {
+  id: number;
+  title: string;
+  url: string;
+  favicon?: string;
+}
 
-interface HomeSearchComposerProps {
+export interface SearchComposerBookmarkItem {
+  id: string;
+  title: string;
+  url: string;
+  favicon?: string;
+}
+
+export interface SearchComposerHistoryItem {
+  title: string;
+  url: string;
+  visitedAt?: number;
+  favicon?: string;
+}
+
+export interface SearchComposerCommandItem {
+  id: string;
+  label: string;
+  icon?: string;
+}
+
+interface SuggestionRow {
+  key: string;
+  kind: "tab" | "history" | "bookmark" | "command" | "ask";
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  rightLabel: string;
+  icon?: string;
+  url?: string;
+  favicon?: string;
+  onSelect: () => void;
+}
+
+export interface HomeSearchComposerProps {
   query: string;
   onQueryChange: (value: string) => void;
   inputRef: RefObject<HTMLInputElement | null>;
@@ -16,6 +63,15 @@ interface HomeSearchComposerProps {
   isDark: boolean;
   onSearch: (query: string) => void;
   onAskAI: (prompt: string) => void;
+  onNavigate?: (url: string) => void;
+  openTabs?: SearchComposerTabItem[];
+  activeTabId?: number;
+  onSelectTab?: (tabId: number) => void;
+  bookmarks?: SearchComposerBookmarkItem[];
+  recentHistory?: SearchComposerHistoryItem[];
+  commands?: SearchComposerCommandItem[];
+  onRunCommand?: (commandId: string) => void;
+  onFocusChange?: (focused: boolean) => void;
 }
 
 export function HomeSearchComposer({
@@ -23,164 +79,417 @@ export function HomeSearchComposer({
   onQueryChange,
   inputRef,
   searchEngineId,
-  isDark,
   onSearch,
   onAskAI,
+  onNavigate,
+  openTabs = [],
+  activeTabId,
+  onSelectTab,
+  bookmarks = [],
+  recentHistory = [],
+  commands = [],
+  onRunCommand,
+  onFocusChange,
 }: HomeSearchComposerProps) {
-  const [mode, setMode] = useState<ComposerMode>("search");
+  const [isFocused, setIsFocused] = useState(false);
+  const [intentOverride, setIntentOverride] = useState<"search" | "ask" | null>(null);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
 
-  const frameRef = useRef<HTMLDivElement>(null);
-
-  const hasQuery = query.trim().length > 0;
+  const trimmed = query.trim();
+  const hasQuery = trimmed.length > 0;
   const activeEngine = SEARCH_ENGINES[searchEngineId] ?? SEARCH_ENGINES.google;
 
-  useEffect(() => {
-    try {
-      sessionStorage.setItem(COMPOSER_MODE_KEY, mode);
-    } catch {
-      /* ignore */
+  const detectedIntent = useMemo(() => detectSearchIntent(query), [query]);
+  const resolvedIntent: SearchIntent =
+    detectedIntent === "url" && !intentOverride
+      ? "url"
+      : (intentOverride ?? detectedIntent);
+
+  const navigateTarget = onNavigate ?? onSearch;
+
+  const suggestions = useMemo<SuggestionRow[]>(() => {
+    if (!hasQuery) return [];
+    const needle = trimmed.toLowerCase();
+    const rows: SuggestionRow[] = [];
+    const seenUrls = new Set<string>();
+
+    // Open tabs (up to 2, excluding active tab)
+    let tabMatches = 0;
+    for (const tab of openTabs) {
+      if (tabMatches >= 2) break;
+      if (activeTabId && tab.id === activeTabId) continue;
+      const hay = `${tab.title} ${tab.url}`.toLowerCase();
+      if (!hay.includes(needle)) continue;
+      seenUrls.add(tab.url);
+      tabMatches++;
+      rows.push({
+        key: `tab-${tab.id}`,
+        kind: "tab",
+        title: tab.title || hostOf(tab.url),
+        badge: "Open Tab",
+        rightLabel: "Switch ↵",
+        url: tab.url,
+        favicon: tab.favicon,
+        onSelect: () => {
+          onQueryChange("");
+          onSelectTab?.(tab.id);
+        },
+      });
     }
-  }, [mode]);
 
-  function handleMouseMove(e: React.MouseEvent<HTMLDivElement>) {
-    const el = frameRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-    el.style.setProperty("--my", `${e.clientY - rect.top}px`);
-    el.style.setProperty("--spot-opacity", "1");
+    // History items (up to 2, deduped by URL)
+    let historyMatches = 0;
+    for (const item of recentHistory) {
+      if (historyMatches >= 2) break;
+      if (!item.url || seenUrls.has(item.url)) continue;
+      const hay = `${item.title} ${item.url}`.toLowerCase();
+      if (!hay.includes(needle)) continue;
+      seenUrls.add(item.url);
+      historyMatches++;
+      rows.push({
+        key: `history-${item.url}`,
+        kind: "history",
+        title: item.title || hostOf(item.url),
+        rightLabel: "History",
+        icon: "history",
+        url: item.url,
+        onSelect: () => {
+          onQueryChange("");
+          navigateTarget(item.url);
+        },
+      });
+    }
+
+    // Bookmarks (up to 2, deduped by URL)
+    let bookmarkMatches = 0;
+    for (const bm of bookmarks) {
+      if (bookmarkMatches >= 2) break;
+      if (!bm.url || seenUrls.has(bm.url)) continue;
+      const hay = `${bm.title} ${bm.url}`.toLowerCase();
+      if (!hay.includes(needle)) continue;
+      seenUrls.add(bm.url);
+      bookmarkMatches++;
+      rows.push({
+        key: `bookmark-${bm.id}`,
+        kind: "bookmark",
+        title: bm.title || hostOf(bm.url),
+        rightLabel: "Bookmark",
+        icon: "bookmarks",
+        url: bm.url,
+        onSelect: () => {
+          onQueryChange("");
+          navigateTarget(bm.url);
+        },
+      });
+    }
+
+    // Browser commands (up to 2)
+    let commandMatches = 0;
+    for (const cmd of commands) {
+      if (commandMatches >= 2) break;
+      if (!cmd.label.toLowerCase().includes(needle)) continue;
+      commandMatches++;
+      rows.push({
+        key: `cmd-${cmd.id}`,
+        kind: "command",
+        title: cmd.label,
+        rightLabel: "Command",
+        icon: cmd.icon ?? "terminal",
+        onSelect: () => {
+          onQueryChange("");
+          onRunCommand?.(cmd.id);
+        },
+      });
+    }
+
+    // Always pin Ask Axiom as the last row
+    rows.push({
+      key: "ask-axiom",
+      kind: "ask",
+      title: "Ask Axiom",
+      subtitle: `about "${trimmed}"`,
+      rightLabel: "⇥",
+      onSelect: () => {
+        onAskAI(trimmed);
+      },
+    });
+
+    return rows;
+  }, [
+    activeTabId,
+    bookmarks,
+    commands,
+    hasQuery,
+    navigateTarget,
+    onAskAI,
+    onQueryChange,
+    onRunCommand,
+    onSelectTab,
+    openTabs,
+    recentHistory,
+    trimmed,
+  ]);
+
+  const showSuggestions = isFocused && hasQuery && suggestions.length > 0;
+  const askRowIndex = suggestions.length - 1;
+  const highlightedIndex =
+    activeIndex !== null && activeIndex >= 0 && activeIndex < suggestions.length
+      ? activeIndex
+      : resolvedIntent === "ask" && askRowIndex >= 0
+        ? askRowIndex
+        : null;
+
+  function setFocusedState(next: boolean) {
+    setIsFocused(next);
+    onFocusChange?.(next);
   }
 
-  function handleMouseLeave() {
-    frameRef.current?.style.setProperty("--spot-opacity", "0");
+  function handleQueryInputChange(value: string) {
+    onQueryChange(value);
+    setActiveIndex(null);
+    if (!value.trim()) {
+      setIntentOverride(null);
+    }
   }
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const trimmed = query.trim();
-    if (!trimmed) return;
-    if (mode === "ai") {
+  function executeResolvedIntent() {
+    if (!hasQuery) return;
+    if (resolvedIntent === "ask") {
       onAskAI(trimmed);
+    } else if (resolvedIntent === "url") {
+      navigateTarget(trimmed);
     } else {
       onSearch(trimmed);
     }
   }
 
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!hasQuery) return;
+    if (showSuggestions && highlightedIndex !== null && suggestions[highlightedIndex]) {
+      suggestions[highlightedIndex].onSelect();
+      return;
+    }
+    executeResolvedIntent();
+  }
+
+  function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const next: "search" | "ask" = resolvedIntent === "ask" ? "search" : "ask";
+      setIntentOverride(next);
+      setActiveIndex(null);
+      return;
+    }
+
+    if (e.key === "Escape") {
+      setActiveIndex(null);
+      setFocusedState(false);
+      inputRef.current?.blur();
+      return;
+    }
+
+    if (!showSuggestions) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIndex((prev) => {
+        const base = prev ?? highlightedIndex ?? -1;
+        return (base + 1) % suggestions.length;
+      });
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIndex((prev) => {
+        const base = prev ?? highlightedIndex ?? 0;
+        return (base - 1 + suggestions.length) % suggestions.length;
+      });
+    }
+  }
+
+  const intentChipLabel =
+    resolvedIntent === "url"
+      ? "↵ Open"
+      : resolvedIntent === "ask"
+        ? "⇥ Ask Axiom"
+        : "↵ Search";
+
   return (
-    <section aria-label="AI Search" className="search-group relative w-full flex flex-col items-center">
+    <section
+      aria-label="Search or ask Axiom"
+      className="search-group relative w-full flex flex-col items-center"
+    >
       <div
-        aria-hidden="true"
-        className="ambient-spotlight pointer-events-none absolute -inset-x-24 -inset-y-16 rounded-full"
-      />
-      <div
-        ref={frameRef}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
-        className="composer-frame relative z-10 w-full"
+        ref={containerRef}
+        className="composer-frame relative z-10 w-full overflow-hidden"
       >
         <form
           role="search"
           onSubmit={handleSubmit}
-          className={`${isDark ? "composer-shell" : "composer-shell-light"} w-full flex flex-col px-gutter-xl pt-gutter-lg pb-gutter-md gap-gutter-md`}
+          className="composer-shell w-full flex flex-col"
         >
-          {/* Top input row */}
-          <div className="flex items-center gap-gutter-md">
-            {mode === "ai" ? (
+          {/* Editorial input row */}
+          <div className="flex items-center gap-3 px-5 py-4">
+            {resolvedIntent === "ask" ? (
               <AxiomAiIcon size={20} className="text-primary shrink-0" />
             ) : (
-              <span
-                className="material-symbols-outlined text-[21px] shrink-0 text-on-surface-variant transition-colors duration-150"
-                aria-hidden="true"
-              >
-                search
-              </span>
+              <ChromeIcon
+                name="search"
+                size={20}
+                className="text-on-surface-variant shrink-0 transition-colors duration-150"
+              />
             )}
             <input
               ref={inputRef}
               type="search"
-              aria-label={mode === "ai" ? "Ask Axiom" : `Search ${activeEngine.name} or enter a URL`}
-              placeholder={mode === "ai" ? "Ask Axiom..." : `Search ${activeEngine.name} or enter a URL...`}
+              aria-label={
+                resolvedIntent === "ask"
+                  ? "Ask Axiom"
+                  : resolvedIntent === "url"
+                    ? "Open URL"
+                    : `Search ${activeEngine.name} or ask Axiom`
+              }
+              placeholder="Search or ask…"
               autoComplete="off"
               value={query}
-              onChange={(e) => onQueryChange(e.target.value)}
-              className="w-full bg-transparent border-0 p-0 font-body text-body-lg text-on-surface placeholder:text-on-surface-variant focus:ring-0 focus:outline-none"
+              onFocus={() => setFocusedState(true)}
+              onBlur={() => {
+                // Delay slightly so pointer clicks inside the suggestion list fire first.
+                window.setTimeout(() => {
+                  const active = document.activeElement;
+                  if (containerRef.current && active && containerRef.current.contains(active)) {
+                    return;
+                  }
+                  setFocusedState(false);
+                }, 0);
+              }}
+              onChange={(e) => handleQueryInputChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              className="w-full min-w-0 bg-transparent border-0 p-0 font-editorial text-[22px] sm:text-[24px] leading-[1.3] tracking-[-0.015em] text-on-surface placeholder:text-on-surface-variant/75 caret-primary focus:ring-0 focus:outline-none"
             />
-            {hasQuery && (
-              <button
-                type="button"
-                onClick={() => {
-                  onQueryChange("");
-                  inputRef.current?.focus();
-                }}
-                aria-label="Clear search"
-                className="w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors shrink-0"
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
-              </button>
-            )}
-          </div>
 
-          {/* Bottom toolbar row */}
-          <div className="flex items-center justify-between gap-gutter-md pt-gutter-sm border-t border-outline-subtle/50">
-            <div className="flex items-center gap-gutter-sm flex-wrap">
-              {/* Segmented mode switcher */}
-              <div
-                role="tablist"
-                aria-label="Composer mode"
-                className="inline-flex items-center p-0.5 rounded-lg bg-surface-container/80 border border-outline-subtle/70"
-              >
+            <div className="flex items-center gap-2 shrink-0">
+              {hasQuery && (
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={mode === "search"}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
-                    setMode("search");
+                    handleQueryInputChange("");
                     inputRef.current?.focus();
                   }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-label text-label-sm transition-colors duration-150 ${
-                    mode === "search"
-                      ? "bg-surface-container-high text-on-surface shadow-sm"
-                      : "text-on-surface-variant hover:text-on-surface"
-                  }`}
+                  aria-label="Clear search"
+                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors duration-150 shrink-0"
                 >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">travel_explore</span>
-                  Search
+                  <ChromeIcon name="close" size={14} />
                 </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "ai"}
-                  onClick={() => {
-                    setMode("ai");
-                    inputRef.current?.focus();
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-label text-label-sm transition-colors duration-150 ${
-                    mode === "ai"
-                      ? "bg-primary/20 text-primary border border-primary/30"
-                      : "text-on-surface-variant hover:text-on-surface border border-transparent"
-                  }`}
-                >
-                  <AxiomAiIcon size={14} className="shrink-0" />
-                  Ask AI
-                </button>
-              </div>
-            </div>
+              )}
 
-            <div className="flex items-center gap-gutter-sm">
               <button
                 type="submit"
-                aria-label={mode === "ai" ? "Ask Axiom AI" : "Submit search"}
+                aria-label={
+                  resolvedIntent === "ask"
+                    ? "Ask Axiom"
+                    : resolvedIntent === "url"
+                      ? "Open URL"
+                      : `Search ${activeEngine.name}`
+                }
                 disabled={!hasQuery}
-                className={`inline-flex items-center justify-center w-9 h-9 rounded-full shrink-0 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-label text-label-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
                   hasQuery
-                    ? "bg-primary text-on-primary hover:bg-primary/90 hover:scale-105 active:scale-95 shadow-[0_0_20px_-4px_rgb(var(--c-primary)/0.65)]"
-                    : "bg-surface-container-high text-on-surface-variant/60 cursor-default"
+                    ? resolvedIntent === "ask"
+                      ? "bg-primary/15 text-primary hover:bg-primary/20 cursor-pointer"
+                      : "bg-surface-container-high/80 text-on-surface hover:bg-surface-container-high cursor-pointer"
+                    : "text-on-surface-variant/75 cursor-default"
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_upward</span>
+                <span>{intentChipLabel}</span>
               </button>
             </div>
           </div>
+
+          {/* Attached dynamic suggestion list (Variation B) */}
+          {showSuggestions && (
+            <div
+              role="listbox"
+              aria-label="Search suggestions"
+              className="flex flex-col border-t border-outline-subtle/70"
+            >
+              {suggestions.map((row, idx) => {
+                const isActive = highlightedIndex === idx;
+                const isAskRow = row.kind === "ask";
+                return (
+                  <button
+                    key={row.key}
+                    type="button"
+                    role="option"
+                    aria-selected={isActive}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      row.onSelect();
+                    }}
+                    className={`relative w-full flex items-center gap-3 px-5 py-2.5 text-left transition-colors duration-150 ${
+                      isAskRow ? "border-t border-outline-subtle/70" : ""
+                    } ${
+                      isActive
+                        ? "bg-surface-container-high/70"
+                        : "hover:bg-surface-container-high/45"
+                    }`}
+                  >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-0 bottom-0 w-[2px] bg-primary"
+                      />
+                    )}
+
+                    <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                      {row.kind === "ask" ? (
+                        <AxiomAiIcon size={16} className="text-primary shrink-0" />
+                      ) : row.kind === "tab" && row.url ? (
+                        <SiteFavicon
+                          url={row.url}
+                          favicon={row.favicon}
+                          className="w-4 h-4 rounded-sm object-contain"
+                          iconClassName="text-[15px] text-on-surface-variant"
+                        />
+                      ) : (
+                        <ChromeIcon
+                          name={row.icon ?? "grid_view"}
+                          size={15}
+                          className="text-on-surface-variant shrink-0"
+                        />
+                      )}
+                    </span>
+
+                    <span className="min-w-0 flex-1 flex items-center gap-2">
+                      <span
+                        className={`font-body text-body-sm truncate ${
+                          isAskRow ? "text-on-surface font-medium" : "text-on-surface"
+                        }`}
+                      >
+                        {row.title}
+                      </span>
+                      {row.subtitle && (
+                        <span className="font-body text-body-sm text-on-surface-variant truncate">
+                          {row.subtitle}
+                        </span>
+                      )}
+                      {row.badge && (
+                        <span className="px-1.5 py-0.5 rounded text-[11px] leading-none font-label text-on-surface-variant bg-surface-container-high border border-outline-subtle/70 shrink-0">
+                          {row.badge}
+                        </span>
+                      )}
+                    </span>
+
+                    <span className="font-label text-[11px] text-on-surface-variant/80 shrink-0 tabular-nums">
+                      {row.rightLabel}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </form>
       </div>
     </section>

@@ -42,6 +42,10 @@
   --c-glass-border: rgba(26, 24, 22, 0.10);
   --c-chrome-hairline: rgba(26, 24, 22, 0.08);
   --c-bookmark-gold: #B47B00;
+
+  /* Editorial Search Bar Calm Ambient Glow (Light: soft warm shadow, no orange glow) */
+  --c-search-glow-idle: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 0 0 1px rgba(26, 24, 22, 0.08), 0 6px 20px -12px rgba(80, 50, 30, 0.12);
+  --c-search-glow-focus: 0 1px 0 rgba(255, 255, 255, 0.85) inset, 0 0 0 1px rgba(26, 24, 22, 0.12), 0 12px 32px -14px rgba(80, 50, 30, 0.20);
 }
 
 html.theme-dark {
@@ -67,6 +71,10 @@ html.theme-dark {
   --c-glass-border: rgba(255, 250, 245, 0.085);
   --c-chrome-hairline: rgba(255, 250, 245, 0.065);
   --c-bookmark-gold: #E5B95C;
+
+  /* Editorial Search Bar Calm Ambient Glow (Dark: subtle Terracotta halo on focus, neutral hairline) */
+  --c-search-glow-idle: 0 1px 0 rgba(255, 250, 245, 0.04) inset, 0 0 0 1px rgba(255, 250, 245, 0.08), 0 8px 32px -12px rgba(194, 86, 47, 0.06);
+  --c-search-glow-focus: 0 1px 0 rgba(255, 250, 245, 0.06) inset, 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 40px -6px rgba(194, 86, 47, 0.12), 0 12px 40px -16px rgba(0, 0, 0, 0.5);
 }
 
 /* Fonts are loaded via index.html. */
@@ -838,35 +846,24 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   animation: none;
 }
 
-/* Home Search Composer: crisp hairline border, tight radius */
+/* Home Search Composer: Editorial frame with calm ambient glow */
 .composer-frame {
   position: relative;
   border-radius: 10px;
-  padding: 1px;
-  background: rgb(var(--c-outline-subtle));
-  box-shadow: 0 4px 16px -10px rgba(0, 0, 0, 0.32);
-  transition: background var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
+  background: rgb(var(--c-surface-container));
+  box-shadow: var(--c-search-glow-idle);
+  transition: box-shadow 150ms var(--motion-ease), transform 150ms var(--motion-ease);
 }
 
 .composer-frame:focus-within {
-  background: rgb(var(--c-primary) / 0.65);
-  box-shadow: 0 6px 20px -10px rgba(0, 0, 0, 0.38);
+  box-shadow: var(--c-search-glow-focus);
+  transform: translateY(-2px);
 }
 
-.composer-shell {
-  border-radius: 9px;
-  background: rgb(var(--c-surface-container));
-  transition: background var(--motion-base) var(--motion-ease);
-}
-
-.composer-frame:focus-within .composer-shell {
-  background: rgb(var(--c-surface-container));
-}
-
+.composer-shell,
 .composer-shell-light {
-  border-radius: 9px;
-  background: rgb(var(--c-surface-container));
-  box-shadow: 0 1px 2px rgba(26, 24, 22, 0.04);
+  border-radius: 10px;
+  background: transparent;
 }
 
 /* Find in Page bar entrance */
@@ -1003,6 +1000,8 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 
 @media (prefers-reduced-motion: reduce) {
   .ambient-spotlight { animation: none; }
+  .composer-frame { transition: none; }
+  .composer-frame:focus-within { transform: none; }
   .axiom-mascot-thinking .axiom-mascot-core { animation: none; opacity: 1; }
   .tab-enter, .tab-exit, .find-bar-enter, .toast-enter { animation: none; }
   .ws-card-enter, .ws-view-fade { animation: none; }
@@ -1073,12 +1072,11 @@ html:not(.theme-dark) .ambient-spotlight {
   background: transparent;
 }
 html:not(.theme-dark) .composer-frame {
-  background: rgb(var(--c-outline-subtle));
-  box-shadow: 0 8px 24px -12px rgba(26, 24, 22, 0.10);
+  background: rgb(var(--c-surface-container));
+  box-shadow: var(--c-search-glow-idle);
 }
 html:not(.theme-dark) .composer-frame:focus-within {
-  background: rgb(var(--c-primary) / 0.65);
-  box-shadow: 0 12px 28px -14px rgba(26, 24, 22, 0.14);
+  box-shadow: var(--c-search-glow-focus);
 }
 html:not(.theme-dark) .settings-card-row:hover {
   background-color: rgba(26, 24, 22, 0.03);

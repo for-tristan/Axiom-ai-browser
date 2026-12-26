@@ -2293,6 +2293,37 @@ function App() {
     );
   }
 
+  function handleHomeCommand(id: string) {
+    switch (id) {
+      case "split-view":
+        handleToggleSplitView();
+        break;
+      case "settings":
+        openInternalPage("settings");
+        break;
+      case "bookmarks":
+        openInternalPage("bookmarks");
+        break;
+      case "history":
+        openInternalPage("history");
+        break;
+      case "downloads":
+        openInternalPage("downloads");
+        break;
+      case "workspaces":
+        openInternalPage("workspaces");
+        break;
+      case "theme":
+        setThemeMode(isDark ? "light" : "dark");
+        break;
+      case "palette":
+        setCommandPaletteOpen(true);
+        break;
+      default:
+        break;
+    }
+  }
+
   function renderNewTabContent() {
     const dest = newTabDest;
     if (dest === "workspace-hub") return renderWorkspaceHub();
@@ -2356,6 +2387,25 @@ function App() {
         }}
         bookmarks={bookmarks}
         recentHistory={recentHistory}
+        openTabs={workspaceTabs.map((t) => ({
+          id: t.id,
+          title: t.title,
+          url: t.url || t.initialUrl,
+          favicon: t.favicon,
+        }))}
+        activeTabId={activeTabId}
+        onSelectTab={handleSelectTabFromPalette}
+        commands={[
+          { id: "split-view", label: "Toggle Split View", icon: "dock_to_right" },
+          { id: "settings", label: "Open Settings", icon: "settings" },
+          { id: "bookmarks", label: "Open Bookmarks", icon: "bookmarks" },
+          { id: "history", label: "Open History", icon: "history" },
+          { id: "downloads", label: "Open Downloads", icon: "download" },
+          { id: "workspaces", label: "Open Workspaces", icon: "grid_view" },
+          { id: "theme", label: isDark ? "Switch to Light Mode" : "Switch to Dark Mode", icon: "bedtime" },
+          { id: "palette", label: "Open Command Palette", icon: "terminal" },
+        ]}
+        onRunCommand={handleHomeCommand}
         hasWallpaper={Boolean(
           bgImage && !activeTab?.initialUrl && !activeTab?.internalPage,
         )}
