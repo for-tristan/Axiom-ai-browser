@@ -153,6 +153,8 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   onOpenCommandPalette,
   isSplitView = false,
   onToggleSplitView,
+  isWorkspacesPage = false,
+  onOpenWorkspaces,
   isReadingMode = false,
   canReadingMode = false,
   onToggleReadingMode,
@@ -760,6 +762,27 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             onClick={onToggleSplitView}
           >
             <SplitViewIcon active={isSplitView} size={18} />
+          </button>
+        )}
+        {onOpenWorkspaces && !unifiedTopBar && (
+          <button
+            type="button"
+            title={workspaceName ? `Workspaces — ${workspaceName}` : "Workspaces"}
+            aria-label="Open Workspaces"
+            aria-pressed={isWorkspacesPage}
+            onClick={onOpenWorkspaces}
+            className={`nav-btn h-8 px-2.5 rounded-[7px] inline-flex items-center gap-1.5 border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+              isWorkspacesPage
+                ? "bg-primary/12 border-primary/40 text-on-surface"
+                : "bg-transparent border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container hover:border-outline-subtle/70"
+            }`}
+          >
+            <ChromeIcon name="grid_view" size={15} className="text-primary shrink-0" />
+            {workspaceName && (
+              <span className="font-label text-label-sm max-w-[96px] truncate">
+                {workspaceName}
+              </span>
+            )}
           </button>
         )}
         {!unifiedTopBar && (

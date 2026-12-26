@@ -109,8 +109,8 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         }
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
 
   useEffect(() => {
@@ -149,7 +149,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       if (mod && (key === "=" || key === "+")) { event.preventDefault(); s.handleZoomIn(); return; }
       if (mod && (key === "-" || key === "_")) { event.preventDefault(); s.handleZoomOut(); return; }
       if (mod && key === "0") { event.preventDefault(); s.handleZoomReset(); return; }
-      if (mod && !event.shiftKey && key === "k") {
+      if (mod && !event.shiftKey && (key === "k" || event.code === "KeyK")) {
         event.preventDefault();
         s.toggleCommandPalette();
         return;
@@ -212,7 +212,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       }
     };
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
 }
