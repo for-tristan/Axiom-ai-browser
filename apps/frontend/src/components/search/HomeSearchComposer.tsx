@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, RefObject } from "react";
 import { SEARCH_ENGINES, type SearchEngineId } from "../../hooks/useSearchEngine";
 import { AxiomAiIcon } from "../common/AxiomAiIcon";
@@ -43,7 +43,7 @@ export interface SearchComposerCommandItem {
 
 interface SuggestionRow {
   key: string;
-  kind: "tab" | "history" | "bookmark" | "command" | "ask";
+  kind: "tab" | "history" | "bookmark" | "command" | "search" | "ask";
   title: string;
   subtitle?: string;
   badge?: string;
@@ -94,6 +94,7 @@ export function HomeSearchComposer({
   const [isFocused, setIsFocused] = useState(false);
   const [intentOverride, setIntentOverride] = useState<"search" | "ask" | null>(null);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [webSuggestions, setWebSuggestions] = useState<Array<{ text: string; url?: string }>>([]);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const trimmed = query.trim();
@@ -107,6 +108,44 @@ export function HomeSearchComposer({
       : (intentOverride ?? detectedIntent);
 
   const navigateTarget = onNavigate ?? onSearch;
+  const shouldFetchWeb = isFocused && hasQuery && resolvedIntent !== "url";
+
+  useEffect(() => {
+    if (!shouldFetchWeb) return;
+    const api = window.electronAPI?.getSearchSuggestions;
+    if (!api) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void api(trimmed)
+        .then((items) => {
+          if (cancelled || !Array.isArray(items)) return;
+          const seen = new Set<string>();
+          const next: Array<{ text: string; url?: string }> = [];
+          for (const item of items) {
+            const text = typeof item?.text === "string" ? item.text.trim() : "";
+            if (!text) continue;
+            const norm = text.toLowerCase();
+            if (seen.has(norm)) continue;
+            seen.add(norm);
+            next.push({ text, url: item.url });
+            if (next.length >= 4) break;
+          }
+          setWebSuggestions(next);
+        })
+        .catch(() => {
+          if (!cancelled) setWebSuggestions([]);
+        });
+    }, 130);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [shouldFetchWeb, trimmed]);
+
+  const effectiveWebSuggestions = useMemo(
+    () => (shouldFetchWeb ? webSuggestions : []),
+    [shouldFetchWeb, webSuggestions],
+  );
 
   const suggestions = useMemo<SuggestionRow[]>(() => {
     if (!hasQuery) return [];
@@ -203,6 +242,30 @@ export function HomeSearchComposer({
       });
     }
 
+    // Live web search suggestions (up to 4)
+    const existingTitles = new Set(rows.map((r) => r.title.toLowerCase()));
+    for (const item of effectiveWebSuggestions) {
+      const norm = item.text.toLowerCase();
+      if (existingTitles.has(norm)) continue;
+      existingTitles.add(norm);
+      rows.push({
+        key: `web-${norm}`,
+        kind: "search",
+        title: item.text,
+        rightLabel: activeEngine.name,
+        icon: "search",
+        url: item.url,
+        onSelect: () => {
+          onQueryChange("");
+          if (item.url) {
+            navigateTarget(item.url);
+          } else {
+            onSearch(item.text);
+          }
+        },
+      });
+    }
+
     // Always pin Ask Axiom as the last row
     rows.push({
       key: "ask-axiom",
@@ -217,14 +280,17 @@ export function HomeSearchComposer({
 
     return rows;
   }, [
+    activeEngine.name,
     activeTabId,
     bookmarks,
     commands,
+    effectiveWebSuggestions,
     hasQuery,
     navigateTarget,
     onAskAI,
     onQueryChange,
     onRunCommand,
+    onSearch,
     onSelectTab,
     openTabs,
     recentHistory,
