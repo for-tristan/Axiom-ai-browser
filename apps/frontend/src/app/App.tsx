@@ -2042,7 +2042,7 @@ function App() {
         const created = createWorkspace(
           wsName,
           parsed.workspace?.icon || "work",
-          parsed.workspace?.color || "#8b7cff",
+          parsed.workspace?.color || "#C2562F",
           Boolean(parsed.workspace?.isolatedSession),
         );
         const folderIdByName = new Map<string, string>();

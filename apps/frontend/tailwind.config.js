@@ -1,5 +1,4 @@
-/** Tailwind config — mirrors the design's inline tailwind.config (Stitch export).
- *  Dark Material-3 palette: #111216 surface, #8B7CFF primary. Shared by all 6 designs. */
+/** Tailwind config — Terracotta palette (warm graphite dark / warm stone light, #C2562F accent). */
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: ["class", ".theme-dark"],
@@ -12,7 +11,6 @@ export default {
         "accent-purple": "rgb(var(--c-primary) / <alpha-value>)",
         "on-accent-purple": "rgb(var(--c-on-primary) / <alpha-value>)",
         "accent-purple-soft": "rgb(var(--c-accent-purple-soft) / <alpha-value>)",
-        "on-accent-purple-soft": "#F4DDD4",
         surface: "rgb(var(--c-surface) / <alpha-value>)",
         "on-surface": "rgb(var(--c-on-surface) / <alpha-value>)",
         "surface-container-low": "rgb(var(--c-surface-container-low) / <alpha-value>)",

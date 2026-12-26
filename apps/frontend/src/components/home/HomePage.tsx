@@ -47,12 +47,12 @@ interface ContinueItem {
 }
 
 const DOMAIN_TINT_PALETTE = [
-  "#C2562F",
-  "#3B82F6",
-  "#10B981",
-  "#F59E0B",
-  "#EC4899",
-  "#06B6D4",
+  "#C2562F", // Terracotta
+  "#8C8275", // Warm Stone
+  "#6E7B58", // Olive
+  "#B8863B", // Ochre
+  "#5C7080", // Slate
+  "#5A5550", // Ink
 ];
 
 const DAILY_QUOTES = [

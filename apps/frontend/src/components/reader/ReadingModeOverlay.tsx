@@ -378,8 +378,8 @@ export function ReadingModeOverlay({
           className={`tactile-press flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer shrink-0 ${styles.pillIdle}`}
         >
           <ChromeIcon name="arrow_back" size={14} />
-          <span className="hidden @[480px]:inline">Exit Reading Mode</span>
-          <span className="@[480px]:hidden">Exit</span>
+          <span className="hidden sm:inline">Exit Reading Mode</span>
+          <span className="sm:hidden">Exit</span>
         </button>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -439,7 +439,7 @@ export function ReadingModeOverlay({
           <div
             role="group"
             aria-label="Content width"
-            className={`hidden @[560px]:flex items-center gap-0.5 p-0.5 rounded-md border ${styles.border} ${styles.groupBg}`}
+            className={`flex items-center gap-0.5 p-0.5 rounded-md border ${styles.border} ${styles.groupBg}`}
           >
             {WIDTH_OPTIONS.map((opt) => (
               <button
@@ -495,7 +495,7 @@ export function ReadingModeOverlay({
             className="tactile-press flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-primary/12 text-primary border border-primary/25 hover:bg-primary/20 transition-colors duration-150 cursor-pointer shrink-0"
           >
             <AxiomAiIcon size={14} className="shrink-0" />
-            <span className="hidden @[640px]:inline">Summarize</span>
+            <span className="hidden md:inline">Summarize</span>
           </button>
         </div>
       </header>

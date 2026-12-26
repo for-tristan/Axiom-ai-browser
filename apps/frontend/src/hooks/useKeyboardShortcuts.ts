@@ -82,6 +82,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
   // Uses event.code for Digit1..Digit9 so shortcuts work in Arabic & English layouts.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (localStorage.getItem("axiom-shortcuts-enabled") === "0") return;
       const {
         workspaces: wsList,
         activeWorkspaceId: currentId,
