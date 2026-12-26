@@ -1617,3 +1617,38 @@ button:hover:not(:disabled) .ax-shield-core {
 html:not(.theme-dark) .active-tab-perimeter {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
+
+/* Workspace Editorial Dashboard — native CSS @container grid (Tailwind 3.4 has no container-queries plugin) */
+.ws-hub-container {
+  container-type: inline-size;
+  container-name: ws-hub;
+}
+.ws-hub-header {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.ws-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+.ws-hub-col-8 { grid-column: span 8 / span 8; }
+.ws-hub-col-4 { grid-column: span 4 / span 4; }
+.ws-hub-col-6 { grid-column: span 6 / span 6; }
+.ws-hub-tabs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+@container ws-hub (max-width: 780px) {
+  .ws-hub-grid { grid-template-columns: minmax(0, 1fr); }
+  .ws-hub-col-8, .ws-hub-col-4, .ws-hub-col-6 { grid-column: span 1 / span 1; }
+}
+@container ws-hub (max-width: 520px) {
+  .ws-hub-header { flex-direction: column; }
+  .ws-hub-tabs-grid { grid-template-columns: minmax(0, 1fr); }
+}

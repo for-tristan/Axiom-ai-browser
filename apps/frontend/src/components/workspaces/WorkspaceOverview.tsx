@@ -1179,10 +1179,10 @@ export function WorkspaceOverview({
       {embeddedSidebar}
       <main className="flex-1 min-w-0 flex flex-col min-h-0 bg-surface overflow-hidden">
       {/* Scrollable Editorial Dashboard Canvas */}
-      <div className="ws-view-fade flex-1 overflow-y-auto overflow-x-hidden [container-type:inline-size] px-6 sm:px-8 py-7 sm:py-8">
+      <div className="ws-view-fade ws-hub-container flex-1 overflow-y-auto overflow-x-hidden px-6 sm:px-8 py-7 sm:py-8">
         <div className="mx-auto w-full max-w-5xl flex flex-col gap-6">
           {/* Header */}
-          <header className="flex flex-col @[640px]:flex-row @[640px]:items-start @[640px]:justify-between gap-4">
+          <header className="ws-hub-header">
             <div className="flex flex-col gap-1 min-w-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <h1 className="font-editorial text-[28px] sm:text-[32px] leading-[1.15] font-medium tracking-[-0.02em] text-on-surface truncate">
@@ -1553,11 +1553,11 @@ export function WorkspaceOverview({
           </section>
 
           {/* Balanced 12-Column Editorial Dashboard Grid */}
-          <div className="grid grid-cols-1 @[780px]:grid-cols-12 gap-5 items-start">
+          <div className="ws-hub-grid">
             {/* Open Tabs (8 cols) */}
             <section
               aria-labelledby="open-tabs-heading"
-              className="@[780px]:col-span-8 flex flex-col gap-3 min-w-0"
+              className="ws-hub-col-8 flex flex-col gap-3 min-w-0"
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2">
@@ -1660,7 +1660,7 @@ export function WorkspaceOverview({
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 @[520px]:grid-cols-2 gap-3">
+                <div className="ws-hub-tabs-grid">
                   {filteredTabs.map((tab, idx) => {
                     const tabTitle = getTabTitle(tab);
                     const tabUrl = getTabUrl(tab);
@@ -1767,7 +1767,7 @@ export function WorkspaceOverview({
             {/* Notes & Clips (4 cols) */}
             <section
               aria-labelledby="saved-clips-heading"
-              className="@[780px]:col-span-4 flex flex-col gap-3 min-w-0"
+              className="ws-hub-col-4 flex flex-col gap-3 min-w-0"
             >
               <div className="flex items-center justify-between gap-2">
                 <h2
@@ -1918,7 +1918,7 @@ export function WorkspaceOverview({
             {/* Research Reports (6 cols) */}
             <section
               aria-labelledby="research-reports-heading"
-              className="@[780px]:col-span-6 flex flex-col gap-3 min-w-0"
+              className="ws-hub-col-6 flex flex-col gap-3 min-w-0"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -2037,7 +2037,7 @@ export function WorkspaceOverview({
                 setIsFilesDragOver(false);
                 void addWorkspaceFiles(dropped);
               }}
-              className="@[780px]:col-span-6 flex flex-col gap-3 min-w-0"
+              className="ws-hub-col-6 flex flex-col gap-3 min-w-0"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
