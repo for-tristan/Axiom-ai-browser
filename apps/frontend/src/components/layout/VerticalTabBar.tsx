@@ -854,34 +854,41 @@ export function VerticalTabBar({
       {/* Option B: Sidebar-Only Top Window Controls + Navigation + URL Pill */}
       {sidebarOnlyChrome && (
         collapsed ? (
-          <div className="chrome-drag px-1 pt-2 pb-1 flex flex-col items-center gap-1">
-            <div className="chrome-no-drag flex items-center justify-center gap-0.5 w-full" aria-label="Window controls">
+          <div className="chrome-drag px-0.5 pt-1 pb-1 flex flex-col items-center gap-1">
+            <div
+              className="chrome-drag h-4 w-full flex items-center justify-center cursor-grab active:cursor-grabbing"
+              aria-hidden="true"
+              title="Drag window"
+            >
+              <span className="w-5 h-1 rounded-full bg-outline-subtle/70" />
+            </div>
+            <div className="chrome-no-drag flex items-center justify-center gap-1 w-full" aria-label="Window controls">
               <button
                 type="button"
                 aria-label="Close window"
                 title="Close"
                 onClick={() => window.electronAPI?.close?.()}
-                className="w-3.5 h-3.5 rounded inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-red-500/85 hover:text-white transition-colors"
+                className="w-4 h-4 rounded-md inline-flex items-center justify-center text-on-surface-variant/85 hover:bg-red-500/85 hover:text-white transition-colors"
               >
-                <span className="material-symbols-outlined text-[10px]" aria-hidden="true">close</span>
+                <span className="material-symbols-outlined text-[11px]" aria-hidden="true">close</span>
               </button>
               <button
                 type="button"
                 aria-label="Minimize window"
                 title="Minimize"
                 onClick={() => window.electronAPI?.minimize?.()}
-                className="w-3.5 h-3.5 rounded inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-surface-container hover:text-on-surface transition-colors"
+                className="w-4 h-4 rounded-md inline-flex items-center justify-center text-on-surface-variant/85 hover:bg-surface-container hover:text-on-surface transition-colors"
               >
-                <span className="material-symbols-outlined text-[10px]" aria-hidden="true">remove</span>
+                <span className="material-symbols-outlined text-[11px]" aria-hidden="true">remove</span>
               </button>
               <button
                 type="button"
                 aria-label={isMaximized ? "Restore window" : "Maximize window"}
                 title={isMaximized ? "Restore" : "Maximize"}
                 onClick={() => window.electronAPI?.maximize?.()}
-                className="w-3.5 h-3.5 rounded inline-flex items-center justify-center text-on-surface-variant/80 hover:bg-surface-container hover:text-on-surface transition-colors"
+                className="w-4 h-4 rounded-md inline-flex items-center justify-center text-on-surface-variant/85 hover:bg-surface-container hover:text-on-surface transition-colors"
               >
-                <span className="material-symbols-outlined text-[9px]" aria-hidden="true">
+                <span className="material-symbols-outlined text-[10px]" aria-hidden="true">
                   {isMaximized ? "filter_none" : "crop_square"}
                 </span>
               </button>

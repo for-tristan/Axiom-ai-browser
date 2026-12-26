@@ -542,6 +542,7 @@ export function SettingsPage({
                             onClick={() => {
                               setNewTabDest(opt.value);
                               persistString("axiom-new-tab-dest", opt.value);
+                              window.dispatchEvent(new Event("axiom-new-tab-dest-changed"));
                             }}
                             className={`text-left rounded-xl border px-3.5 py-3 flex items-start gap-gutter-md transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
                               selected

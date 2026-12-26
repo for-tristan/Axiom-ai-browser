@@ -702,7 +702,13 @@ function App() {
 
   function handleCloseTab(tabId: number) {
     const target = tabs.find((t) => t.id === tabId);
-    const canUndo = Boolean(target && (target.initialUrl || target.internalPage || target.pdfPath));
+    if (!target || target.closing) return;
+    const wsId = target.workspaceId ?? activeWorkspaceId;
+    const wsOpenCount = tabs.filter(
+      (t) => (t.workspaceId ?? activeWorkspaceId) === wsId && !t.closing,
+    ).length;
+    if (wsOpenCount <= 1) return;
+    const canUndo = Boolean(target.initialUrl || target.internalPage || target.pdfPath);
     closeTab(tabId);
     if (canUndo) {
       showToast("Tab closed", "close", {
@@ -1383,14 +1389,18 @@ function App() {
     };
   }
 
+  // Remember if an internal page was opened from Workspaces Hub so Back returns there.
+  const returnToWorkspacesTabIdRef = useRef<number | null>(null);
+
   // Open an internal axiom:// page (Settings / History / Bookmarks / Downloads)
   // as the active tab's content. If the current tab is blank or already shows
-  // an internal page, reuse it; otherwise open a new tab. This keeps the tab
-  // strip tidy instead of stacking a new tab every time the user opens Settings.
+  // an internal page (other than the Workspaces Hub singleton), reuse it;
+  // otherwise open a new tab.
   function openInternalPage(page: InternalPageId) {
     const meta = INTERNAL_PAGE_META[page];
     // Keep Workspaces Hub as a singleton special tab per workspace
     if (page === "workspaces") {
+      returnToWorkspacesTabIdRef.current = null;
       const existing = tabs.find(
         (t) =>
           (t.workspaceId ?? activeWorkspaceId) === activeWorkspaceId &&
@@ -1408,6 +1418,12 @@ function App() {
     }
     if (!activeTab) {
       addTab(meta.url, meta.title);
+      setAddressQuery(meta.url);
+      return;
+    }
+    if (activeTab.internalPage === "workspaces") {
+      const newId = addTab(meta.url, meta.title);
+      returnToWorkspacesTabIdRef.current = newId;
       setAddressQuery(meta.url);
       return;
     }
@@ -1559,6 +1575,15 @@ function App() {
 
   function handleGoBack() {
     if (!activeTab) return;
+    if (
+      activeTab.id === returnToWorkspacesTabIdRef.current &&
+      activeTab.internalPage &&
+      activeTab.internalPage !== "workspaces"
+    ) {
+      returnToWorkspacesTabIdRef.current = null;
+      openInternalPage("workspaces");
+      return;
+    }
     if (!activeTab.initialUrl && !activeTab.internalPage) return;
     const wv = webviewRefs.current.get(activeTab.id);
     if (activeTab.initialUrl && !activeTab.internalPage && safeCanGoBack(wv)) {
@@ -1779,6 +1804,7 @@ function App() {
   } = useSplitView({
     tabs,
     activeTabId,
+    activeWorkspaceId,
     selectTab,
     closeTab,
     addTab,
@@ -2236,7 +2262,7 @@ function App() {
   }
 
   function renderNewTabContent() {
-    const dest = localStorage.getItem("axiom-new-tab-dest");
+    const dest = newTabDest;
     if (dest === "workspace-hub") return renderWorkspaceHub();
     if (dest === "blank") return <div className="flex-1 min-h-0 h-full bg-surface" />;
     if (dest === "command-bar") {
@@ -2457,6 +2483,47 @@ function App() {
 
   async function extractSingleTabContent(tab: Tab | undefined): Promise<string> {
     if (!tab) return "";
+    if (tab.internalPage === "settings") {
+      return [
+        "Axiom Internal Page: Settings",
+        `Theme: ${themeMode} (${isDark ? "dark" : "light"})`,
+        `Vertical tabs: ${verticalTabs ? "on" : "off"}`,
+        `Sidebar-only chrome: ${sidebarOnlyChrome ? "on" : "off"}`,
+        `Floating frame mode: ${frameMode ? "on" : "off"}`,
+        `Workspace frame tint: ${workspaceFrameTint ? "on" : "off"}`,
+        `New tab destination: ${newTabDest}`,
+        `Search engine: ${searchEngineId}`,
+        `Auto-archive hours: ${autoArchiveHours}`,
+      ].join("\n");
+    }
+    if (tab.internalPage === "bookmarks") {
+      const sample = bookmarks.slice(0, 40).map((b) => `- ${b.title || b.url}: ${b.url}`);
+      return [
+        `Axiom Internal Page: Bookmarks (${bookmarks.length} total, ${bookmarkFolders.length} folders)`,
+        sample.length > 0 ? sample.join("\n") : "(No bookmarks saved yet.)",
+      ].join("\n");
+    }
+    if (tab.internalPage === "history") {
+      const sample = historyEntries.slice(0, 30).map((h) => `- ${h.title || h.url}: ${h.url}`);
+      return [
+        `Axiom Internal Page: History (${historyEntries.length} entries)`,
+        sample.length > 0 ? sample.join("\n") : "(History is empty.)",
+      ].join("\n");
+    }
+    if (tab.internalPage === "downloads") {
+      const sample = downloads.slice(0, 25).map((d) => `- ${d.fileName} (${d.state})`);
+      return [
+        `Axiom Internal Page: Downloads (${downloads.length} items, ${downloadsActiveCount} active)`,
+        sample.length > 0 ? sample.join("\n") : "(No downloads yet.)",
+      ].join("\n");
+    }
+    if (tab.internalPage === "workspaces") {
+      const wsList = workspaces.map((w) => `- ${w.name}${w.id === activeWorkspaceId ? " (active)" : ""}`);
+      return [
+        `Axiom Internal Page: Workspaces (${workspaces.length} total)`,
+        wsList.join("\n"),
+      ].join("\n");
+    }
     if (tab.internalPage === "pdf" && tab.pdfPath) {
       try {
         const bytes = await window.electronAPI.readPdfBytes(tab.pdfPath);
@@ -2516,13 +2583,30 @@ function App() {
     }
   }
 
-  const newTabDest = (() => {
+  const [newTabDest, setNewTabDest] = useState<string>(() => {
     try {
-      return localStorage.getItem("axiom-new-tab-dest");
+      return localStorage.getItem("axiom-new-tab-dest") ?? "dashboard";
     } catch {
-      return null;
+      return "dashboard";
     }
-  })();
+  });
+
+  useEffect(() => {
+    const syncNewTabDest = () => {
+      try {
+        setNewTabDest(localStorage.getItem("axiom-new-tab-dest") ?? "dashboard");
+      } catch {
+        setNewTabDest("dashboard");
+      }
+    };
+    window.addEventListener("axiom-new-tab-dest-changed", syncNewTabDest);
+    window.addEventListener("storage", syncNewTabDest);
+    return () => {
+      window.removeEventListener("axiom-new-tab-dest-changed", syncNewTabDest);
+      window.removeEventListener("storage", syncNewTabDest);
+    };
+  }, []);
+
   const showHomeWallpaper = Boolean(
     bgImage &&
       !activeTab?.initialUrl &&
@@ -2605,15 +2689,23 @@ function App() {
           const raw = e.dataTransfer.getData("application/x-axiom-tab-id") || e.dataTransfer.getData("text/plain");
           const sourceId = Number(raw);
           if (sourceId && sourceId !== targetId) {
+            const srcTab = tabs.find((t) => t.id === sourceId);
+            const dstTab = tabs.find((t) => t.id === targetId);
+            const pinChanged = srcTab && dstTab && Boolean(srcTab.pinned) !== Boolean(dstTab.pinned);
+            const nextPinned = Boolean(dstTab?.pinned);
             setTabs(prev => {
               const sourceIndex = prev.findIndex(t => t.id === sourceId);
               const targetIndex = prev.findIndex(t => t.id === targetId);
               if (sourceIndex < 0 || targetIndex < 0) return prev;
               const newTabs = [...prev];
               const [moved] = newTabs.splice(sourceIndex, 1);
-              newTabs.splice(targetIndex, 0, moved);
+              const updated = pinChanged ? { ...moved, pinned: nextPinned } : moved;
+              newTabs.splice(targetIndex, 0, updated);
               return newTabs;
             });
+            if (pinChanged) {
+              showToast(nextPinned ? "Pinned tab" : "Unpinned tab", "push_pin");
+            }
           }
           setDragSplitSide(null);
           setDraggedTabId(null); setDragOverTabId(null);
@@ -2871,15 +2963,23 @@ function App() {
               const raw = e.dataTransfer.getData("application/x-axiom-tab-id") || e.dataTransfer.getData("text/plain");
               const sourceId = Number(raw);
               if (sourceId && sourceId !== targetId) {
+                const srcTab = tabs.find((t) => t.id === sourceId);
+                const dstTab = tabs.find((t) => t.id === targetId);
+                const pinChanged = srcTab && dstTab && Boolean(srcTab.pinned) !== Boolean(dstTab.pinned);
+                const nextPinned = Boolean(dstTab?.pinned);
                 setTabs((prev) => {
                   const sourceIndex = prev.findIndex((t) => t.id === sourceId);
                   const targetIndex = prev.findIndex((t) => t.id === targetId);
                   if (sourceIndex < 0 || targetIndex < 0) return prev;
                   const newTabs = [...prev];
                   const [moved] = newTabs.splice(sourceIndex, 1);
-                  newTabs.splice(targetIndex, 0, moved);
+                  const updated = pinChanged ? { ...moved, pinned: nextPinned } : moved;
+                  newTabs.splice(targetIndex, 0, updated);
                   return newTabs;
                 });
+                if (pinChanged) {
+                  showToast(nextPinned ? "Pinned tab" : "Unpinned tab", "push_pin");
+                }
               }
               setDragSplitSide(null);
               setDraggedTabId(null);
@@ -3044,7 +3144,9 @@ function App() {
               >
                 {tabs.filter((t) => !t.sleeping && Boolean(t.mountedWebviewUrl || t.initialUrl) && (!t.internalPage || Boolean(t.homeForwardState?.initialUrl))).map((tab) => {
                   const seedUrl = tab.mountedWebviewUrl || tab.initialUrl!;
-                  const tabShowsWebview = Boolean(tab.initialUrl && !tab.internalPage && !tab.error);
+                  const tabShowsWebview = Boolean(
+                    tab.initialUrl && !tab.internalPage && !tab.error && !readingArticleByTab[tab.id],
+                  );
                   let isVisible = false;
                   let style: React.CSSProperties | undefined;
 
@@ -3127,9 +3229,44 @@ function App() {
                     onClose={() => handleCloseSplitPane("left")}
                   />
                 </div>
-                {(!leftTab.initialUrl || leftTab.internalPage || leftTab.error) && (
+                {(!leftTab.initialUrl || leftTab.internalPage || leftTab.error) && !readingArticleByTab[leftTab.id] && (
                   <div className="flex-1 flex flex-col min-h-0 pointer-events-auto overflow-hidden">
                     {renderNonWebviewContent(leftTab)}
+                  </div>
+                )}
+                {readingArticleByTab[leftTab.id] && (
+                  <div className="relative flex-1 flex flex-col min-h-0 pointer-events-auto overflow-hidden bg-surface">
+                    <Suspense fallback={<LazyFallback />}>
+                    <LazyReadingModeOverlay
+                      article={readingArticleByTab[leftTab.id] ?? null}
+                      onClose={() => clearReadingMode(leftTab.id)}
+                      onSummarize={() => {
+                        const art = readingArticleByTab[leftTab.id];
+                        if (!art) return;
+                        setAiOpen(true);
+                        setPendingAiRequest({
+                          id: nextEventId(),
+                          prompt: `Summarize the article "${art.title}" clearly with key takeaways.`,
+                        });
+                      }}
+                      onSaveClip={(quote, title, url) => {
+                        addClip({
+                          workspaceId: activeWorkspaceId,
+                          quote,
+                          sourceTitle: title,
+                          sourceUrl: url,
+                        });
+                        showToast("Saved clip to workspace", "bookmark_added");
+                      }}
+                      onAskSelection={(text) => {
+                        setAiOpen(true);
+                        setPendingAiRequest({
+                          id: nextEventId(),
+                          prompt: `Explain this excerpt clearly:\n\n"${text}"`,
+                        });
+                      }}
+                    />
+                    </Suspense>
                   </div>
                 )}
               </div>
@@ -3194,6 +3331,40 @@ function App() {
                     onPickTab={handlePickSplitTab}
                     onPickUrl={handlePickSplitUrl}
                   />
+                ) : readingArticleByTab[rightTab.id] ? (
+                  <div className="relative flex-1 flex flex-col min-h-0 pointer-events-auto overflow-hidden bg-surface">
+                    <Suspense fallback={<LazyFallback />}>
+                    <LazyReadingModeOverlay
+                      article={readingArticleByTab[rightTab.id] ?? null}
+                      onClose={() => clearReadingMode(rightTab.id)}
+                      onSummarize={() => {
+                        const art = readingArticleByTab[rightTab.id];
+                        if (!art) return;
+                        setAiOpen(true);
+                        setPendingAiRequest({
+                          id: nextEventId(),
+                          prompt: `Summarize the article "${art.title}" clearly with key takeaways.`,
+                        });
+                      }}
+                      onSaveClip={(quote, title, url) => {
+                        addClip({
+                          workspaceId: activeWorkspaceId,
+                          quote,
+                          sourceTitle: title,
+                          sourceUrl: url,
+                        });
+                        showToast("Saved clip to workspace", "bookmark_added");
+                      }}
+                      onAskSelection={(text) => {
+                        setAiOpen(true);
+                        setPendingAiRequest({
+                          id: nextEventId(),
+                          prompt: `Explain this excerpt clearly:\n\n"${text}"`,
+                        });
+                      }}
+                    />
+                    </Suspense>
+                  </div>
                 ) : (!rightTab.initialUrl || rightTab.internalPage || rightTab.error) ? (
                   <div className="flex-1 flex flex-col min-h-0 pointer-events-auto overflow-hidden">
                     {renderNonWebviewContent(rightTab)}
@@ -3353,9 +3524,10 @@ function App() {
         </div>
 
         {/* Floating Robot Mascot & AI Chat */}
+        <div className={htmlFullscreen ? "hidden" : "contents"}>
         <Suspense fallback={null}>
         <LazyAIChat
-          isOpen={aiOpen}
+          isOpen={aiOpen && !htmlFullscreen}
           onClose={() => setAiOpen(false)}
           onOpen={() => setAiOpen(true)}
           activeUrl={activeTab?.url}
@@ -3430,6 +3602,7 @@ function App() {
           }}
         />
         </Suspense>
+        </div>
       </div>
       {commandPaletteOpen && (
         <Suspense fallback={null}>
@@ -3657,7 +3830,7 @@ function App() {
           onMuteAll={handleMuteAllAudio}
         />
       )}
-      <ZenExitPill zenMode={zenMode && !htmlFullscreen && !zenTopReveal} onExitZen={handleToggleZenMode} />
+      <ZenExitPill zenMode={zenMode && !htmlFullscreen && !zenTopReveal && !zenSidebarReveal} onExitZen={handleToggleZenMode} />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
