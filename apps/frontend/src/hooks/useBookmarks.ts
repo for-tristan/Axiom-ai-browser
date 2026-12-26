@@ -76,13 +76,62 @@ function readJSON<T>(key: string, fallback: T): T {
   return fallback;
 }
 
+function normalizeFolderName(value: unknown): string | null {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed || null;
+  }
+  if (value && typeof value === "object" && "name" in value) {
+    const name = (value as { name?: unknown }).name;
+    if (typeof name === "string") {
+      const trimmed = name.trim();
+      return trimmed || null;
+    }
+  }
+  return null;
+}
+
+function loadFolders(): string[] {
+  const raw = readJSON<unknown>(FOLDERS_KEY, DEFAULT_FOLDERS);
+  if (!Array.isArray(raw)) return DEFAULT_FOLDERS;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const name = normalizeFolderName(item);
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      out.push(name);
+    }
+  }
+  return out;
+}
+
+function loadBookmarks(): BookmarkEntry[] {
+  const raw = readJSON<unknown>(BOOKMARKS_KEY, DEFAULT_BOOKMARKS);
+  if (!Array.isArray(raw)) return DEFAULT_BOOKMARKS;
+  const out: BookmarkEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const bm = item as Partial<BookmarkEntry> & { folder?: unknown };
+    if (typeof bm.id !== "string" || typeof bm.title !== "string" || typeof bm.url !== "string") {
+      continue;
+    }
+    const folder = normalizeFolderName(bm.folder) ?? undefined;
+    out.push({
+      id: bm.id,
+      title: bm.title,
+      url: bm.url,
+      ...(typeof bm.favicon === "string" ? { favicon: bm.favicon } : {}),
+      createdAt: typeof bm.createdAt === "number" ? bm.createdAt : Date.now(),
+      ...(folder ? { folder } : {}),
+    });
+  }
+  return out;
+}
+
 export function useBookmarks() {
-  const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>(() =>
-    readJSON<BookmarkEntry[]>(BOOKMARKS_KEY, DEFAULT_BOOKMARKS),
-  );
-  const [folders, setFolders] = useState<string[]>(() =>
-    readJSON<string[]>(FOLDERS_KEY, DEFAULT_FOLDERS),
-  );
+  const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>(loadBookmarks);
+  const [folders, setFolders] = useState<string[]>(loadFolders);
 
   useEffect(() => {
     try {
