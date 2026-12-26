@@ -84,6 +84,7 @@ interface AIChatProps {
   workspaceTabs?: WorkspaceTabRef[];
   onExtractTabContent?: (tabId: string) => Promise<string>;
   onSaveResearchReport?: (report: ResearchReportPayload) => void;
+  onSaveWorkspaceNote?: (quote: string, sourceTitle: string, sourceUrl: string) => void;
   onOpenUrl?: (url: string, background?: boolean) => void;
   initialPdfPath?: string | null;
   onInitialPdfConsumed?: () => void;
@@ -320,6 +321,139 @@ function extractSummary(markdown: string): string {
   return cleaned.length > 220 ? `${cleaned.slice(0, 217)}…` : cleaned;
 }
 
+const GENERIC_REPORT_PROMPT_RE =
+  /^(?:summarize|summary|key takeaways|give me|explain this|what is this page|list the main|tl;?dr|deep research|analyze this)\b/i;
+
+const GENERIC_SECTION_HEADING_RE =
+  /^(?:summary|overview|abstract|introduction|key takeaways|conclusion|follow-up(?:\s+\d+)?|further analysis|additional findings|section\s+\d+|part\s+\d+|details|notes|references|sources)$/i;
+
+const INTERNAL_PAGE_TITLE_RE =
+  /^(?:workspaces|new tab|axiom|settings|bookmarks|history|downloads)$/i;
+
+function isGenericReportPrompt(text: string): boolean {
+  const trimmed = text.replace(/\s+/g, " ").trim();
+  if (!trimmed) return true;
+  const lower = trimmed.toLowerCase();
+  if (lower === "new chat") return true;
+  if (GENERIC_REPORT_PROMPT_RE.test(trimmed)) return true;
+  return false;
+}
+
+function cleanSourceTitleForHeadline(raw: string): string {
+  return raw
+    .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(
+      /\s*(?:[-–—|]\s*(?:Google\s+Search|بحث\s+Google|Google\s+بحث|بحث\s+جوجل|Google|Bing|DuckDuckGo|Wikipedia|ويكيبيديا|YouTube|Reddit))\s*$/i,
+      "",
+    )
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+    .trim();
+}
+
+function truncateHeadline(text: string, maxLen = 78): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen);
+  const lastSpace = sliced.lastIndexOf(" ");
+  if (lastSpace > Math.floor(maxLen * 0.5)) {
+    return sliced.slice(0, lastSpace).replace(/[,:;.\-–—\s]+$/, "");
+  }
+  return sliced.replace(/[,:;.\-–—\s]+$/, "");
+}
+
+function deriveReportTitle(opts: {
+  markdown: string;
+  userPrompt?: string;
+  threadTitle?: string;
+  sources?: Array<{ title?: string; url: string }>;
+  pageTitle?: string;
+}): string {
+  // 1. First meaningful # / ## heading in the markdown
+  for (const rawLine of opts.markdown.split(/\r?\n/)) {
+    const match = rawLine.trim().match(/^#{1,2}\s+(.+)$/);
+    if (!match) continue;
+    const heading = match[1]
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\*([^*]+)\*/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/^\d+(?:\.\d+)*[.)]?\s+/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (
+      heading &&
+      !GENERIC_SECTION_HEADING_RE.test(heading) &&
+      !isGenericReportPrompt(heading)
+    ) {
+      return truncateHeadline(heading);
+    }
+  }
+
+  // 2. Non-generic user prompt
+  if (opts.userPrompt && !isGenericReportPrompt(opts.userPrompt)) {
+    return truncateHeadline(opts.userPrompt);
+  }
+
+  // 3. Non-generic, non-truncated thread title
+  if (
+    opts.threadTitle &&
+    !isGenericReportPrompt(opts.threadTitle) &&
+    !/(?:\.{3}|…)\s*$/.test(opts.threadTitle.trim())
+  ) {
+    return truncateHeadline(opts.threadTitle);
+  }
+
+  // 4. Clean source title or active page title
+  const candidateTitles = [
+    ...(opts.sources ?? []).map((s) => s.title || ""),
+    opts.pageTitle || "",
+  ];
+  for (const raw of candidateTitles) {
+    if (!raw || /^https?:\/\//i.test(raw.trim())) continue;
+    const cleaned = cleanSourceTitleForHeadline(raw);
+    if (
+      cleaned &&
+      !isGenericReportPrompt(cleaned) &&
+      !INTERNAL_PAGE_TITLE_RE.test(cleaned)
+    ) {
+      return truncateHeadline(cleaned);
+    }
+  }
+
+  // 5. Topic extracted from the first sentence of markdown
+  const firstPara = opts.markdown
+    .split(/\n{2,}/)
+    .map((b) => b.replace(/^#{1,6}\s+.*$/gm, "").trim())
+    .find((b) => b.length > 0);
+  if (firstPara) {
+    const cleanedPara = firstPara
+      .replace(/\[\d+\]/g, "")
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\*([^*]+)\*/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(
+        /^(?:this page is a google search results page for|this page summarizes(?: information about)?|this article (?:is about|discusses|explains|covers)?)\s+/i,
+        "",
+      )
+      .replace(/^["'“”‘’]+/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const firstClause = cleanedPara
+      .split(/(?<=[.!?])\s+|[,;]\s+(?=(?:a|an|the|which|is|was|are)\b)/i)[0]
+      ?.replace(/["'“”‘’.!?]+$/, "")
+      .trim();
+    if (firstClause && firstClause.length > 2) {
+      return truncateHeadline(firstClause, 68);
+    }
+  }
+
+  // 6. Final fallback
+  return "Research Report";
+}
+
 const REPORT_ERROR_TEXT_RE =
   /^(?:AI Assistant couldn['’]?t reach the backend server\.|Unable to reach the AI backend\.|Request failed:\s)/i;
 
@@ -350,6 +484,7 @@ export function AIChat({
   workspaceTabs = [],
   onExtractTabContent,
   onSaveResearchReport,
+  onSaveWorkspaceNote,
   onOpenUrl,
   initialPdfPath,
   onInitialPdfConsumed,
@@ -563,33 +698,59 @@ export function AIChat({
   const handleExportThreadAsReport = () => {
     const validAssistant = messages.filter((m) => m.role === "assistant" && !isErrorOrEmptyReportMessage(m));
     if (validAssistant.length === 0) return;
-    const rawTitle = activeThread?.title && activeThread.title !== "New chat"
-      ? activeThread.title
-      : "Research Paper";
-    const title = rawTitle.replace(/\s+/g, " ").trim();
 
     let markdown: string;
     if (validAssistant.length === 1 && /^##\s+/m.test(validAssistant[0].text)) {
       markdown = validAssistant[0].text.trim();
     } else {
       const blocks: string[] = [];
+      const usedHeadings = new Set<string>();
+      let sectionIndex = 0;
       let pendingHeading = "";
       for (const m of messages) {
         if (m.role === "user") {
           const clean = m.text.replace(/\s+/g, " ").trim();
-          pendingHeading = clean.length > 72 ? `${clean.slice(0, 69).trimEnd()}…` : clean;
+          pendingHeading = truncateHeadline(clean, 72);
         } else if (!isErrorOrEmptyReportMessage(m)) {
-          if (pendingHeading && validAssistant.length > 1) {
-            blocks.push(`## ${pendingHeading}\n\n${m.text.trim()}`);
+          const body = m.text.trim();
+          if (/^##\s+/m.test(body)) {
+            blocks.push(body);
+          } else if (validAssistant.length > 1) {
+            const normalized = pendingHeading.toLowerCase();
+            let heading = pendingHeading;
+            if (!heading || isGenericReportPrompt(heading) || usedHeadings.has(normalized)) {
+              const rawSourceTitle = m.citations?.[0]?.title || "";
+              const cleanSource = /^https?:\/\//i.test(rawSourceTitle.trim())
+                ? ""
+                : cleanSourceTitleForHeadline(rawSourceTitle);
+              if (
+                cleanSource &&
+                !INTERNAL_PAGE_TITLE_RE.test(cleanSource) &&
+                !usedHeadings.has(cleanSource.toLowerCase())
+              ) {
+                heading = truncateHeadline(cleanSource, 72);
+              } else {
+                heading =
+                  sectionIndex === 0
+                    ? "Overview"
+                    : sectionIndex === 1
+                      ? "Further Analysis"
+                      : `Section ${sectionIndex + 1}`;
+              }
+            }
+            usedHeadings.add(heading.toLowerCase());
+            blocks.push(`## ${heading}\n\n${body}`);
           } else {
-            blocks.push(m.text.trim());
+            blocks.push(body);
           }
+          sectionIndex += 1;
           pendingHeading = "";
         }
       }
       markdown = blocks.join("\n\n");
     }
 
+    const rawAssistantMarkdown = validAssistant.map((m) => m.text.trim()).join("\n\n");
     const summary = extractSummary(validAssistant[0].text);
     const uniqueSources = new Map<string, { title: string; url: string }>();
     for (const m of validAssistant) {
@@ -599,12 +760,19 @@ export function AIChat({
         }
       }
     }
+    const sources = Array.from(uniqueSources.values());
+    const title = deriveReportTitle({
+      markdown: rawAssistantMarkdown,
+      threadTitle: activeThread?.title,
+      sources,
+      pageTitle: activeTitle,
+    });
     if (onSaveResearchReport) {
       onSaveResearchReport({
         title,
         summary,
         markdown,
-        sources: Array.from(uniqueSources.values()),
+        sources,
       });
     } else {
       const blob = new Blob([`# ${title}\n\n${markdown}\n`], { type: "text/markdown;charset=utf-8" });
@@ -1395,13 +1563,15 @@ export function AIChat({
   const handleSaveReport = useCallback(
     (msg: ChatMessage, userPrompt: string, isPdf: boolean) => {
       if (!onSaveResearchReport || isErrorOrEmptyReportMessage(msg)) return;
-      const title =
-        userPrompt.trim().length > 0
-          ? userPrompt.trim().slice(0, 72)
-          : "Deep Research Report";
       const sources = (msg.citations ?? [])
         .filter((c) => Boolean(c.url))
         .map((c) => ({ title: c.title || c.url, url: c.url }));
+      const title = deriveReportTitle({
+        markdown: msg.text,
+        userPrompt,
+        sources,
+        pageTitle: activeTitle,
+      });
 
       onSaveResearchReport({
         title,
@@ -1418,7 +1588,7 @@ export function AIChat({
         setMessagesForWorkspace(workspaceId, markSaved);
       }
     },
-    [onSaveResearchReport, setMessagesForWorkspace, workspaceId],
+    [activeTitle, onSaveResearchReport, setMessagesForWorkspace, workspaceId],
   );
 
   const handleSendMessage = async (
@@ -1601,6 +1771,10 @@ export function AIChat({
       const timeoutId = setTimeout(() => controller.abort(), 120000);
       requestTimeoutRef.current = timeoutId;
 
+      const questionForBackend = isDeepResearch && !isPdfMode
+        ? `${text}\n\nFormat as a concise, well-structured research report in Markdown: start with a clear "# <Topic Title>" headline (no generic titles like "Summary"), followed by brief "##" sections with key findings and bullet points. Avoid filler or meta-commentary about search result pages.`
+        : text;
+
       const response = isPdfMode
         ? await fetch(`${apiUrl}/pdf/${pdfDocId}/ask`, {
             method: "POST",
@@ -1612,7 +1786,7 @@ export function AIChat({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              question: text,
+              question: questionForBackend,
               page_url: explicitWebMode || useWorkspaceContext ? null : activeUrl || null,
               page_title: useWorkspaceContext
                 ? `${workspaceName || "Active"} Workspace (${workspaceWebTabCount} tabs)`
@@ -1720,7 +1894,12 @@ export function AIChat({
               .filter((c) => Boolean(c.url))
               .map((c) => ({ title: c.title || c.url, url: c.url }));
             onSaveResearchReport({
-              title: text.slice(0, 72) || "Deep Research Report",
+              title: deriveReportTitle({
+                markdown: fullText,
+                userPrompt: text,
+                sources,
+                pageTitle: activeTitle,
+              }),
               summary: extractSummary(fullText),
               markdown: fullText,
               sources,
@@ -1855,9 +2034,30 @@ export function AIChat({
   const handleSaveMessageAsNote = async (msg: ChatMessage, precedingPrompt: string) => {
     if (savingNoteMessageId === msg.id || savedNoteMessageIds[msg.id]) return;
     setSavingNoteMessageId(msg.id);
-    const title = precedingPrompt
-      ? precedingPrompt.slice(0, 64)
-      : activeTitle || "Saved AI Note";
+    const citations = (msg.citations ?? []).map((c) => ({
+      title: c.title,
+      url: c.url,
+    }));
+    const title = deriveReportTitle({
+      markdown: msg.text,
+      userPrompt: precedingPrompt,
+      sources: citations,
+      pageTitle: activeTitle,
+    });
+    const primarySourceTitle = cleanSourceTitleForHeadline(
+      msg.citations?.[0]?.title || "",
+    );
+    const noteSourceTitle =
+      primarySourceTitle && !INTERNAL_PAGE_TITLE_RE.test(primarySourceTitle)
+        ? primarySourceTitle
+        : title;
+    const noteSourceUrl =
+      msg.citations?.[0]?.url ||
+      (activeUrl && !activeUrl.startsWith("axiom://") ? activeUrl : "");
+
+    if (onSaveWorkspaceNote && msg.text.trim()) {
+      onSaveWorkspaceNote(msg.text.trim(), noteSourceTitle, noteSourceUrl);
+    }
 
     try {
       const res = await fetch(`${apiUrl}/notes`, {

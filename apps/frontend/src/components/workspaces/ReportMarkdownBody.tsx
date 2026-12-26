@@ -9,6 +9,7 @@ import {
 function renderInlineMarkdown(
   text: string,
   onOpenLink?: (url: string) => void,
+  paperMode = true,
 ): ReactNode[] {
   const parts = text.split(/(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g);
   return parts.map((part, index) => {
@@ -25,7 +26,11 @@ function renderInlineMarkdown(
               onOpenLink(href);
             }
           }}
-          className="text-primary underline decoration-primary/40 hover:decoration-primary underline-offset-2"
+          className={
+            paperMode
+              ? "text-[#B44A26] underline decoration-[#B44A26]/40 hover:decoration-[#B44A26] underline-offset-2"
+              : "text-[#E07A56] underline decoration-[#E07A56]/40 hover:decoration-[#E07A56] underline-offset-2"
+          }
         >
           {label}
         </a>
@@ -35,7 +40,11 @@ function renderInlineMarkdown(
       return (
         <code
           key={index}
-          className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-subtle/70 font-mono text-[12px] text-on-surface"
+          className={
+            paperMode
+              ? "px-1.5 py-0.5 rounded bg-[#F5F4F0] border border-[#D6D3D1] font-mono text-[12px] text-[#1C1917]"
+              : "px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/15 font-mono text-[12px] text-[#ECEBE8]"
+          }
         >
           {part.slice(1, -1)}
         </code>
@@ -43,14 +52,20 @@ function renderInlineMarkdown(
     }
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
-        <strong key={index} className="font-semibold text-on-surface">
+        <strong
+          key={index}
+          className={paperMode ? "font-semibold text-[#0C0A09]" : "font-semibold text-[#F5F5F4]"}
+        >
           {part.slice(2, -2)}
         </strong>
       );
     }
     if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
       return (
-        <em key={index} className="italic text-on-surface/95">
+        <em
+          key={index}
+          className={paperMode ? "italic text-[#1C1917]" : "italic text-[#ECEBE8]"}
+        >
           {part.slice(1, -1)}
         </em>
       );
@@ -222,7 +237,7 @@ export function ReportMarkdownBody({
               key={idx}
               className={`text-center text-[19px] font-bold tracking-[-0.01em] pt-3 pb-1 ${ink}`}
             >
-              {renderInlineMarkdown(block.text, onOpenLink)}
+              {renderInlineMarkdown(block.text, onOpenLink, paperMode)}
             </h2>
           );
         }
@@ -238,7 +253,7 @@ export function ReportMarkdownBody({
               id={block.id}
               className={`scroll-mt-6 text-[13.5px] font-bold uppercase tracking-[0.06em] pt-5 pb-1.5 border-b ${ruleSubtle} ${ink}`}
             >
-              {renderInlineMarkdown(numbered, onOpenLink)}
+              {renderInlineMarkdown(numbered, onOpenLink, paperMode)}
             </h3>
           );
         }
@@ -254,7 +269,7 @@ export function ReportMarkdownBody({
               id={block.id}
               className={`scroll-mt-6 text-[14.5px] font-bold italic pt-2.5 ${ink}`}
             >
-              {renderInlineMarkdown(numbered, onOpenLink)}
+              {renderInlineMarkdown(numbered, onOpenLink, paperMode)}
             </h4>
           );
         }
@@ -265,7 +280,7 @@ export function ReportMarkdownBody({
               className={`pl-4 pr-2 py-0.5 border-l-2 ${ruleSubtle} italic ${inkMuted} my-1`}
             >
               {block.lines.map((qLine, qIdx) => (
-                <p key={qIdx}>{renderInlineMarkdown(qLine, onOpenLink)}</p>
+                <p key={qIdx}>{renderInlineMarkdown(qLine, onOpenLink, paperMode)}</p>
               ))}
             </blockquote>
           );
@@ -288,7 +303,7 @@ export function ReportMarkdownBody({
                   <tr>
                     {block.headers.map((h, hIdx) => (
                       <th key={hIdx} className={`px-3 py-2 font-bold ${ink}`}>
-                        {renderInlineMarkdown(h, onOpenLink)}
+                        {renderInlineMarkdown(h, onOpenLink, paperMode)}
                       </th>
                     ))}
                   </tr>
@@ -298,7 +313,7 @@ export function ReportMarkdownBody({
                     <tr key={rIdx} className={rIdx > 0 ? `border-t ${ruleSubtle}` : ""}>
                       {row.map((cell, cIdx) => (
                         <td key={cIdx} className={`px-3 py-2 align-top ${ink}`}>
-                          {renderInlineMarkdown(cell, onOpenLink)}
+                          {renderInlineMarkdown(cell, onOpenLink, paperMode)}
                         </td>
                       ))}
                     </tr>
@@ -312,7 +327,7 @@ export function ReportMarkdownBody({
           return (
             <ul key={idx} className="list-disc pl-7 space-y-1.5">
               {block.items.map((item, iIdx) => (
-                <li key={iIdx}>{renderInlineMarkdown(item, onOpenLink)}</li>
+                <li key={iIdx}>{renderInlineMarkdown(item, onOpenLink, paperMode)}</li>
               ))}
             </ul>
           );
@@ -321,14 +336,14 @@ export function ReportMarkdownBody({
           return (
             <ol key={idx} className="list-decimal pl-7 space-y-1.5">
               {block.items.map((item, iIdx) => (
-                <li key={iIdx}>{renderInlineMarkdown(item, onOpenLink)}</li>
+                <li key={iIdx}>{renderInlineMarkdown(item, onOpenLink, paperMode)}</li>
               ))}
             </ol>
           );
         }
         return (
           <p key={idx} className={`text-justify [hyphens:auto] ${ink}`}>
-            {renderInlineMarkdown(block.text, onOpenLink)}
+            {renderInlineMarkdown(block.text, onOpenLink, paperMode)}
           </p>
         );
       })}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ResearchReport, SavedClip } from "../types/workspace";
+import { isSummaryRedundantWithBody } from "../components/workspaces/workspaceReportUtils";
 
 const STORAGE_KEY = "axiom-workspace-research-v1";
 
@@ -55,7 +56,10 @@ export function exportResearchReportMarkdown(report: ResearchReport): void {
     "",
   ];
 
-  if (report.summary.trim()) {
+  if (
+    report.summary.trim() &&
+    !isSummaryRedundantWithBody(report.summary, report.markdown || "")
+  ) {
     lines.push("## Executive Summary", "", report.summary.trim(), "");
   }
 
@@ -141,6 +145,19 @@ export function useWorkspaceResearch() {
     }));
   }, []);
 
+  const renameReport = useCallback((reportId: string, newTitle: string): void => {
+    const trimmed = newTitle.trim();
+    if (!trimmed) return;
+    setState((prev) => ({
+      ...prev,
+      reports: prev.reports.map((report) =>
+        report.id === reportId
+          ? { ...report, title: trimmed, updatedAt: Date.now() }
+          : report,
+      ),
+    }));
+  }, []);
+
   const exportReportMarkdown = useCallback((report: ResearchReport): void => {
     exportResearchReportMarkdown(report);
   }, []);
@@ -186,6 +203,7 @@ export function useWorkspaceResearch() {
     getWorkspaceReports,
     getWorkspaceClips,
     addReport,
+    renameReport,
     deleteReport,
     exportReportMarkdown,
     addClip,

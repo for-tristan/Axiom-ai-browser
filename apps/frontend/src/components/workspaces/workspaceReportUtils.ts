@@ -62,7 +62,16 @@ export function extractDocSections(markdown: string): Array<{ id: string; title:
 }
 
 export function toAcademicTitle(text: string): string {
-  const trimmed = text.trim();
+  const trimmed = text
+    .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(
+      /\s*(?:[-–—|]\s*(?:Google\s+Search|بحث\s+Google|Google\s+بحث|بحث\s+جوجل|Google|Bing|DuckDuckGo|Wikipedia|ويكيبيديا|YouTube|Reddit))\s*$/i,
+      "",
+    )
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+    .trim();
   if (!trimmed) return "Untitled Research Paper";
   if (trimmed === trimmed.toLowerCase()) {
     const minor = new Set(["a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "with"]);
@@ -86,6 +95,35 @@ export function countWords(text: string): number {
 
 export function hasLeadingNumber(text: string): boolean {
   return /^(\d+(\.\d+)*[.)]?|[IVXLCDM]+\.)\s+/.test(text.trim());
+}
+
+export function isSummaryRedundantWithBody(
+  summary: string,
+  markdown: string,
+): boolean {
+  const cleanSummary = stripMarkdownForPreview(summary)
+    .replace(/(?:\.{3}|…)\s*$/, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  if (!cleanSummary) return true;
+
+  const bodyWithoutHeadings = markdown
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*#{1,3}\s+/.test(line))
+    .join(" ");
+  const cleanBody = stripMarkdownForPreview(bodyWithoutHeadings)
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  if (!cleanBody) return true;
+
+  const prefixLen = Math.min(cleanSummary.length, 60);
+  if (cleanBody.startsWith(cleanSummary.slice(0, prefixLen))) return true;
+  if (cleanBody.includes(cleanSummary.slice(0, Math.min(cleanSummary.length, 80)))) {
+    return true;
+  }
+  return false;
 }
 
 export function escapeHtml(text: string): string {
@@ -225,8 +263,8 @@ export function printStructuredReport(report: ResearchReport, workspaceName: str
 </style></head><body>
 <div class="running-head"><span>${escapeHtml(workspaceName)} · Research Paper</span><span>${escapeHtml(dateStr)}${words > 0 ? ` · ${words} words` : ""}</span></div>
 <h1>${escapeHtml(paperTitle)}</h1>
-<div class="author">${escapeHtml(workspaceName)} Workspace Research Archive · ${report.sources.length > 0 ? `${report.sources.length} ${report.sources.length === 1 ? "Reference" : "References"}` : "No external citations"}</div>
-${report.summary ? `<div class="abstract"><div class="abstract-label">Abstract</div><p>${formatInline(stripMarkdownForPreview(report.summary))}</p></div>` : ""}
+<div class="author">${escapeHtml(workspaceName)} Workspace${report.sources.length > 0 ? ` · ${report.sources.length} ${report.sources.length === 1 ? "Reference" : "References"}` : ""}</div>
+${report.summary && !isSummaryRedundantWithBody(report.summary, report.markdown || "") ? `<div class="abstract"><div class="abstract-label">Abstract</div><p>${formatInline(stripMarkdownForPreview(report.summary))}</p></div>` : ""}
 ${htmlParts.join("\n")}
 ${sourcesHtml}
 <div class="running-foot"><span>${escapeHtml(workspaceName)} Workspace</span><span>End of Document</span></div>

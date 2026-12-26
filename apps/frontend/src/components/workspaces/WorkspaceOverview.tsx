@@ -57,6 +57,7 @@ export interface WorkspaceOverviewProps {
   reports?: ResearchReport[];
   clips?: SavedClip[];
   onRunDeepResearch?: (query: string) => void;
+  onRenameReport?: (reportId: string, newTitle: string) => void;
   onDeleteReport?: (reportId: string) => void;
   onExportReport?: (report: ResearchReport) => void;
   onAddClip?: (quote: string, sourceTitle: string, sourceUrl: string) => void;
@@ -149,6 +150,7 @@ import {
   toAcademicTitle,
   countWords,
   hasLeadingNumber,
+  isSummaryRedundantWithBody,
   printStructuredReport,
 } from "./workspaceReportUtils";
 import { ReportMarkdownBody } from "./ReportMarkdownBody";
@@ -202,6 +204,7 @@ export function WorkspaceOverview({
   reports,
   clips,
   onRunDeepResearch,
+  onRenameReport,
   onDeleteReport,
   onExportReport,
   onAddClip,
@@ -212,6 +215,8 @@ export function WorkspaceOverview({
   const [activeFilter, setActiveFilter] = useState<string>("all");
   const [searchMode, setSearchMode] = useState<OmniSearchMode>("tabs");
   const [activeReport, setActiveReport] = useState<ResearchReport | null>(null);
+  const [editingReportTitle, setEditingReportTitle] = useState(false);
+  const [reportTitleDraft, setReportTitleDraft] = useState("");
   const [reportPaperTheme, setReportPaperTheme] = useState<"paper" | "dark">("paper");
   const [copiedReportId, setCopiedReportId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{
@@ -1657,7 +1662,10 @@ export function WorkspaceOverview({
         return (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-[3px]"
-          onClick={() => setActiveReport(null)}
+          onClick={() => {
+            setEditingReportTitle(false);
+            setActiveReport(null);
+          }}
         >
           <div
             role="dialog"
@@ -1753,7 +1761,10 @@ export function WorkspaceOverview({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveReport(null)}
+                  onClick={() => {
+                    setEditingReportTitle(false);
+                    setActiveReport(null);
+                  }}
                   aria-label="Close report reader"
                   className="tactile-press w-8 h-8 rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
                 >
@@ -1779,22 +1790,71 @@ export function WorkspaceOverview({
 
                 {/* Centered Academic Title Block */}
                 <div className="flex flex-col items-center text-center gap-2 pt-2 pb-1">
-                  <h2
-                    id="report-reader-title"
-                    className="text-[26px] sm:text-[30px] leading-[1.2] font-bold tracking-[-0.015em]"
-                  >
-                    {paperTitle}
-                  </h2>
+                  {editingReportTitle && onRenameReport ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      value={reportTitleDraft}
+                      onChange={(e) => setReportTitleDraft(e.target.value)}
+                      aria-label="Edit report title"
+                      onBlur={() => {
+                        const trimmed = reportTitleDraft.trim();
+                        if (trimmed && trimmed !== currentActiveReport.title) {
+                          onRenameReport(currentActiveReport.id, trimmed);
+                          setActiveReport((prev) =>
+                            prev && prev.id === currentActiveReport.id
+                              ? { ...prev, title: trimmed }
+                              : prev,
+                          );
+                        }
+                        setEditingReportTitle(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.currentTarget.blur();
+                        } else if (e.key === "Escape") {
+                          setEditingReportTitle(false);
+                        }
+                      }}
+                      className={`w-full max-w-[600px] bg-transparent border-b ${ruleColor} outline-none text-center text-[24px] sm:text-[28px] leading-[1.2] font-bold tracking-[-0.015em] pb-1`}
+                    />
+                  ) : (
+                    <h2
+                      id="report-reader-title"
+                      onClick={() => {
+                        if (!onRenameReport) return;
+                        setReportTitleDraft(paperTitle);
+                        setEditingReportTitle(true);
+                      }}
+                      title={onRenameReport ? "Click to rename report" : undefined}
+                      className={`group inline-flex items-center justify-center gap-2 text-[26px] sm:text-[30px] leading-[1.2] font-bold tracking-[-0.015em] ${
+                        onRenameReport ? "cursor-text hover:opacity-80 transition-opacity" : ""
+                      }`}
+                    >
+                      <span>{paperTitle}</span>
+                      {onRenameReport && (
+                        <ChromeIcon
+                          name="edit"
+                          size={15}
+                          className={`opacity-0 group-hover:opacity-60 transition-opacity shrink-0 ${mutedInk}`}
+                        />
+                      )}
+                    </h2>
+                  )}
                   <p className={`text-[13px] ${mutedInk}`}>
-                    {activeWorkspace.name} Workspace Research Archive ·{" "}
+                    {activeWorkspace.name} Workspace
                     {currentActiveReport.sources.length > 0
-                      ? `${currentActiveReport.sources.length} ${currentActiveReport.sources.length === 1 ? "Reference" : "References"}`
-                      : "No external citations"}
+                      ? ` · ${currentActiveReport.sources.length} ${currentActiveReport.sources.length === 1 ? "Reference" : "References"}`
+                      : ""}
                   </p>
                 </div>
 
                 {/* Abstract (classic IEEE/Nature bounded by thin horizontal rules) */}
-                {currentActiveReport.summary && (
+                {currentActiveReport.summary &&
+                  !isSummaryRedundantWithBody(
+                    currentActiveReport.summary,
+                    currentActiveReport.markdown || "",
+                  ) && (
                   <section
                     aria-label="Abstract"
                     className={`max-w-[600px] w-full mx-auto py-3.5 px-2 border-t border-b ${abstractRule}`}

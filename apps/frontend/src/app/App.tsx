@@ -406,6 +406,7 @@ function App() {
     getWorkspaceReports,
     getWorkspaceClips,
     addReport,
+    renameReport,
     deleteReport,
     exportReportMarkdown,
     addClip,
@@ -2284,6 +2285,7 @@ function App() {
               isDeepResearch: true,
             });
           }}
+          onRenameReport={renameReport}
           onDeleteReport={deleteReport}
           onExportReport={exportReportMarkdown}
           onAddClip={handleAddWorkspaceClip}
@@ -3649,6 +3651,7 @@ function App() {
               addTab(url);
             }
           }}
+          onSaveWorkspaceNote={handleAddWorkspaceClip}
           onSaveResearchReport={(report) => {
             if (
               !report.markdown?.trim() ||
