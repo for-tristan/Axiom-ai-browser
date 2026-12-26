@@ -61,6 +61,7 @@ export interface CommandPaletteProps {
   bookmarksBarOpen?: boolean;
   onSleepBackgroundTabs?: () => void;
   sleepableTabCount?: number;
+  onAutoGroupTabs?: () => void;
 }
 
 type PaletteItem =
@@ -162,6 +163,7 @@ function CommandPaletteContent({
   bookmarksBarOpen,
   onSleepBackgroundTabs,
   sleepableTabCount,
+  onAutoGroupTabs,
 }: Omit<CommandPaletteProps, "isOpen">) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -299,6 +301,18 @@ function CommandPaletteContent({
                     : `Free memory from ${sleepableTabCount} background tabs`
                   : "Free memory from inactive background tabs",
               icon: "bedtime",
+            },
+          ]
+        : []),
+      ...(onAutoGroupTabs
+        ? [
+            {
+              kind: "action" as const,
+              id: "act-auto-group-tabs",
+              onExecute: onAutoGroupTabs,
+              title: "Auto-Group Tabs by Topic",
+              subtitle: "Organize loose workspace tabs into topic folders",
+              icon: "folder",
             },
           ]
         : []),
@@ -548,6 +562,7 @@ function CommandPaletteContent({
     bookmarksBarOpen,
     onSleepBackgroundTabs,
     sleepableTabCount,
+    onAutoGroupTabs,
   ]);
 
   const items = useMemo<PaletteItem[]>(

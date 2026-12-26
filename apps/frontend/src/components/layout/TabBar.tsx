@@ -749,7 +749,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                 </span>
                 <span>
                   {hoveredTab.tab.sleeping
-                    ? "Sleeping"
+                    ? "Sleeping · Memory freed"
                     : hoveredTab.tab.muted
                       ? "Muted"
                       : "Playing"}

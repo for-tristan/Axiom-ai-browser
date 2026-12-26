@@ -91,6 +91,8 @@ export interface IElectronAPI {
   /** Save drag-and-dropped PDF bytes to a temp file; returns its absolute
    *  path so the renderer can open it in an in-app tab. */
   saveDroppedPdf: (name: string, bytes: ArrayBuffer | Uint8Array) => Promise<string>;
+  /** Safely open a mailto: or tel: link in the OS default handler. */
+  openExternalUrl?: (url: string) => Promise<boolean>;
 }
 
 declare global {

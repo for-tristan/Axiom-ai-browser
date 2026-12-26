@@ -1027,9 +1027,9 @@ function App() {
   }, []);
 
   // Auto-archive inactive tabs when configured in Settings.
-  const archiveActionsRef = useRef({ archiveTabs, closeTab, activeWorkspaceId });
+  const archiveActionsRef = useRef({ archiveTabs, closeTab, activeWorkspaceId, showToast });
   useEffect(() => {
-    archiveActionsRef.current = { archiveTabs, closeTab, activeWorkspaceId };
+    archiveActionsRef.current = { archiveTabs, closeTab, activeWorkspaceId, showToast };
   });
   useEffect(() => {
     if (autoArchiveHours <= 0) return;
@@ -1040,6 +1040,7 @@ function App() {
         archiveTabs: runArchive,
         closeTab: runCloseTab,
         activeWorkspaceId: currentWsId,
+        showToast: runShowToast,
       } = archiveActionsRef.current;
       const currentTabs = tabsRef.current;
       const remainingByWs = new Map<string, number>();
@@ -1091,10 +1092,35 @@ function App() {
         for (const id of tabIdsToClose) {
           runCloseTab(id);
         }
+        runShowToast(
+          `Archived ${itemsToArchive.length} inactive ${itemsToArchive.length === 1 ? "tab" : "tabs"}`,
+          "inventory_2",
+        );
       }
     }, 5 * 60_000);
     return () => window.clearInterval(interval);
   }, [autoArchiveHours]);
+
+  // Auto Picture-in-Picture when switching away from a playing video tab.
+  const prevActiveTabIdForPipRef = useRef<number | null>(null);
+  useEffect(() => {
+    const prevId = prevActiveTabIdForPipRef.current;
+    prevActiveTabIdForPipRef.current = activeTabId;
+    if (prevId == null || prevId === activeTabId) return;
+    if (localStorage.getItem("axiom-auto-pip") === "0") return;
+    const prevTab = tabsRef.current.find((t) => t.id === prevId);
+    if (!prevTab || !prevTab.audible || prevTab.internalPage || prevTab.sleeping) return;
+    const wv = webviewRefs.current[prevId];
+    if (!wv) return;
+    wv.executeJavaScript(
+      `(() => {
+        const v = Array.from(document.querySelectorAll('video')).find(el => !el.paused && !el.ended && el.readyState >= 2);
+        if (v && !document.pictureInPictureElement && document.pictureInPictureEnabled && !v.disablePictureInPicture) {
+          v.requestPictureInPicture().catch(() => {});
+        }
+      })()`,
+    ).catch(() => {});
+  }, [activeTabId]);
 
   const isActiveTabOnHome = !activeTab || (!activeTab.initialUrl && !activeTab.internalPage);
   const effectiveCanGoBack = !isActiveTabOnHome;
@@ -1273,7 +1299,13 @@ function App() {
       });
       
       const allowWebNavigation = (event: Event) => {
-        if (!/^https?:\/\//i.test((event as NavigationEvent).url)) event.preventDefault();
+        const navUrl = (event as NavigationEvent).url;
+        if (/^(mailto|tel):/i.test(navUrl)) {
+          event.preventDefault();
+          void window.electronAPI?.openExternalUrl?.(navUrl);
+          return;
+        }
+        if (!/^https?:\/\//i.test(navUrl)) event.preventDefault();
       };
       element.addEventListener("will-navigate", allowWebNavigation);
       element.addEventListener("will-redirect", allowWebNavigation);
@@ -3630,6 +3662,7 @@ function App() {
           setAiOpen(true);
           setPendingAiRequest({ id: nextEventId(), prompt });
         }}
+        onAutoGroupTabs={handleTidyWorkspaceTabs}
         onAction={(actionId: CommandActionId) => {
           switch (actionId) {
             case "workspaces": openInternalPage("workspaces"); break;

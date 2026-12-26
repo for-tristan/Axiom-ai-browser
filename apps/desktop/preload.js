@@ -79,6 +79,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // return its absolute path, so the renderer can open the dropped PDF in an
   // in-app tab (file:// webview) the same way it opens a downloaded PDF.
   saveDroppedPdf: (name, bytes) => ipcRenderer.invoke('pdf:save-dropped', name, bytes),
+  // Open mailto: / tel: links via OS handler (UX review #13).
+  openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url),
 });
 
 // Keyboard shortcut for DevTools — listen at the window level so it

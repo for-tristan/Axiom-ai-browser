@@ -942,6 +942,14 @@ ipcMain.handle('downloads:show-in-folder', (_e, filePath) => {
   if (typeof filePath === 'string' && filePath) shell.showItemInFolder(filePath)
 })
 
+// Safely route mailto: / tel: links to the OS default handler (UX review #13).
+ipcMain.handle('open-external-url', (_e, url) => {
+  if (typeof url === 'string' && /^(mailto|tel):/i.test(url)) {
+    return shell.openExternal(url).then(() => true).catch(() => false)
+  }
+  return false
+})
+
 // Read a local PDF file's bytes for in-app viewing + AI text extraction.
 // The renderer opens a PDF in an in-app tab (file:// webview) and needs the
 // raw bytes to send to the backend /pdf/text endpoint so the AI can read the
