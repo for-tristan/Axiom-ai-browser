@@ -5,6 +5,7 @@ import type {
   MouseEvent,
 } from "react";
 import type { Tab, TabFolder, Workspace } from "../../types/browser";
+import type { ArchivedTab } from "../../hooks/useArchivedTabs";
 import { SiteFavicon } from "../common/SiteFavicon";
 import { AxiomAiIcon } from "../common/AxiomAiIcon";
 import {
@@ -63,6 +64,32 @@ interface VerticalTabBarProps {
   audibleTabs?: Tab[];
   onMuteAllAudio?: () => void;
   onTidyTabs?: () => void;
+  archivedTabs?: ArchivedTab[];
+  onRestoreArchivedTab?: (item: ArchivedTab) => void;
+  onClearWorkspaceArchive?: () => void;
+}
+
+function getArchiveHostname(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./, "") || rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
+function formatArchiveRelativeTime(timestamp: number): string {
+  const diffMs = Math.max(0, Date.now() - timestamp);
+  const diffMin = Math.floor(diffMs / 60000);
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return new Date(timestamp).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
 }
 
 interface ContextMenuState {
@@ -170,6 +197,9 @@ export function VerticalTabBar({
   audibleTabs,
   onMuteAllAudio,
   onTidyTabs,
+  archivedTabs,
+  onRestoreArchivedTab,
+  onClearWorkspaceArchive,
 }: VerticalTabBarProps) {
   const [dragOverWsId, setDragOverWsId] = useState<string | null>(null);
   const [dragOverPinned, setDragOverPinned] = useState(false);
@@ -192,6 +222,9 @@ export function VerticalTabBar({
   const hoverHideTimerRef = useRef<number | null>(null);
   const [tabFilterQuery, setTabFilterQuery] = useState("");
   const filterInputRef = useRef<HTMLInputElement>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const archiveDrawerRef = useRef<HTMLDivElement>(null);
+  const archiveButtonRef = useRef<HTMLButtonElement>(null);
 
   function cancelHoverPreview() {
     if (hoverTimerRef.current != null) {
@@ -239,6 +272,7 @@ export function VerticalTabBar({
   const workspaceFolders = folders.filter((f) => f.workspaceId === activeWorkspace.id);
   const workspaceFolderIds = new Set(workspaceFolders.map((f) => f.id));
   const displayTabs = tabs.filter((t) => t.internalPage !== "workspaces");
+  const workspacesTab = tabs.find((t) => t.internalPage === "workspaces");
   const normalizedFilter = tabFilterQuery.trim().toLowerCase();
   const visibleDisplayTabs = normalizedFilter
     ? displayTabs.filter(
@@ -255,6 +289,35 @@ export function VerticalTabBar({
     (t) => !t.closing && Boolean(t.initialUrl || t.internalPage),
   ).length;
   const otherWorkspaces = workspaces.filter((ws) => ws.id !== activeWorkspace.id);
+  const workspaceArchivedTabs = (archivedTabs ?? []).filter(
+    (item) => item.workspaceId === activeWorkspace.id,
+  );
+
+  useEffect(() => {
+    if (!archiveOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (
+        archiveDrawerRef.current?.contains(target) ||
+        archiveButtonRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setArchiveOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setArchiveOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [archiveOpen]);
 
   useEffect(() => {
     if (creatingFolder) {
@@ -715,36 +778,66 @@ export function VerticalTabBar({
       {/* Special Pinned Workspaces Hub Tab (always on top, distinct from regular tabs) */}
       {onOpenWorkspaces && (
         <div className={collapsed ? "px-2 pb-1.5" : "px-2.5 pb-1.5"}>
-          <button
-            type="button"
-            onClick={onOpenWorkspaces}
-            aria-current={isWorkspacesActive ? "page" : undefined}
-            title={collapsed ? "Workspaces Hub" : "Open Workspaces Hub"}
-            className={`tactile-press w-full flex items-center ${
-              collapsed ? "justify-center h-9 px-0" : "gap-2 px-2.5 py-2"
-            } rounded-xl border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
-              isWorkspacesActive
-                ? "bg-primary/15 border-primary/45 text-on-surface shadow-[0_0_0_1px_rgb(var(--c-primary)/0.2)]"
-                : "bg-surface-container/60 border-outline-subtle/80 text-on-surface-variant hover:text-on-surface hover:bg-surface-container hover:border-primary/35"
-            }`}
-          >
-            <span
-              className="material-symbols-outlined text-[16px] text-primary shrink-0"
-              aria-hidden="true"
+          <div className="group relative flex items-center">
+            <button
+              type="button"
+              onClick={onOpenWorkspaces}
+              aria-current={isWorkspacesActive ? "page" : undefined}
+              title={collapsed ? "Workspaces Hub" : "Open Workspaces Hub"}
+              className={`tactile-press w-full flex items-center ${
+                collapsed ? "justify-center h-9 px-0" : "gap-2 px-2.5 py-2"
+              } rounded-xl border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                isWorkspacesActive
+                  ? "bg-primary/15 border-primary/45 text-on-surface shadow-[0_0_0_1px_rgb(var(--c-primary)/0.2)]"
+                  : "bg-surface-container/60 border-outline-subtle/80 text-on-surface-variant hover:text-on-surface hover:bg-surface-container hover:border-primary/35"
+              }`}
             >
-              grid_view
-            </span>
-            {!collapsed && (
-              <>
-                <span className="font-label text-[12.5px] font-medium truncate flex-1 text-left">
-                  Workspaces
+              <span
+                className="material-symbols-outlined text-[16px] text-primary shrink-0"
+                aria-hidden="true"
+              >
+                grid_view
+              </span>
+              {!collapsed && (
+                <>
+                  <span className="font-label text-[12.5px] font-medium truncate flex-1 text-left">
+                    Workspaces
+                  </span>
+                  <span
+                    className={`min-w-[20px] h-[18px] px-1.5 rounded-full bg-surface-container-high border border-outline-subtle/70 font-label text-[10.5px] tabular-nums text-on-surface-variant inline-flex items-center justify-center shrink-0 transition-opacity ${
+                      workspacesTab && !singleTab
+                        ? isWorkspacesActive
+                          ? "opacity-0"
+                          : "group-hover:opacity-0"
+                        : ""
+                    }`}
+                  >
+                    {openContentCount}
+                  </span>
+                </>
+              )}
+            </button>
+            {!collapsed && workspacesTab && !singleTab && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCloseTab(e, workspacesTab.id);
+                }}
+                aria-label="Close Workspaces"
+                title="Close Workspaces"
+                className={`absolute right-2.5 w-5 h-5 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-opacity duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                  isWorkspacesActive
+                    ? "opacity-100"
+                    : "opacity-0 group-hover:opacity-100"
+                }`}
+              >
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                  close
                 </span>
-                <span className="min-w-[20px] h-[18px] px-1.5 rounded-full bg-surface-container-high border border-outline-subtle/70 font-label text-[10.5px] tabular-nums text-on-surface-variant inline-flex items-center justify-center shrink-0">
-                  {openContentCount}
-                </span>
-              </>
+              </button>
             )}
-          </button>
+          </div>
         </div>
       )}
 
@@ -1367,98 +1460,234 @@ export function VerticalTabBar({
       )}
 
       {/* Utility Rail */}
-      <div
-        role="toolbar"
-        aria-label="Browser utilities"
-        className={
-          collapsed
-            ? "border-t border-outline-subtle/70 px-2 py-1.5 flex flex-col items-center gap-1"
-            : "border-t border-outline-subtle/70 px-2 py-1.5 flex items-center justify-between gap-1"
-        }
-      >
-        <button
-          type="button"
-          onClick={onOpenBookmarks}
-          disabled={!onOpenBookmarks}
-          title="Bookmarks"
-          aria-label="Bookmarks"
-          className={`nav-btn-bookmark tactile-press ${
-            collapsed ? "w-full h-8" : "flex-1 h-8"
-          } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
-        >
-          <BookmarkRibbonIcon bookmarked={false} size={15} />
-        </button>
+      <div className="relative">
+        {archiveOpen && (
+          <div
+            ref={archiveDrawerRef}
+            role="dialog"
+            aria-label={`Archived tabs for ${activeWorkspace.name}`}
+            className={`aether-menu-panel absolute z-40 rounded-xl flex flex-col overflow-hidden ${
+              collapsed
+                ? "!w-[264px] left-full bottom-1 ml-2"
+                : "!w-auto bottom-full left-2 right-2 mb-1.5"
+            }`}
+          >
+            <div className="px-3 py-2 border-b border-outline-subtle/70 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0"
+                  aria-hidden="true"
+                >
+                  inventory_2
+                </span>
+                <span className="font-label text-[11.5px] font-semibold text-on-surface truncate">
+                  Archive
+                </span>
+                {workspaceArchivedTabs.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-surface-container-high border border-outline-subtle/60 font-label text-[10px] tabular-nums text-on-surface-variant leading-none shrink-0">
+                    {workspaceArchivedTabs.length}
+                  </span>
+                )}
+              </div>
+              {workspaceArchivedTabs.length > 0 && onClearWorkspaceArchive && (
+                <button
+                  type="button"
+                  onClick={() => onClearWorkspaceArchive()}
+                  className="px-1.5 py-0.5 rounded-md font-label text-[11px] text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors shrink-0"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
 
-        <button
-          type="button"
-          onClick={onOpenHistory}
-          disabled={!onOpenHistory}
-          title="History"
-          aria-label="History"
-          className={`nav-btn-history tactile-press ${
-            collapsed ? "w-full h-8" : "flex-1 h-8"
-          } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
-        >
-          <HistoryClockIcon size={16} />
-        </button>
+            <div className="max-h-[260px] overflow-y-auto p-1.5 flex flex-col gap-0.5">
+              {workspaceArchivedTabs.length === 0 ? (
+                <div className="px-3 py-6 text-center flex flex-col items-center gap-1.5">
+                  <span
+                    className="material-symbols-outlined text-[20px] text-on-surface-variant/60"
+                    aria-hidden="true"
+                  >
+                    inventory_2
+                  </span>
+                  <span className="font-label text-[11.5px] text-on-surface-variant">
+                    No archived tabs yet.
+                  </span>
+                </div>
+              ) : (
+                workspaceArchivedTabs.map((item) => {
+                  const hostname = getArchiveHostname(item.url);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onRestoreArchivedTab?.(item)}
+                      title={`Restore ${item.title || item.url}`}
+                      className="group w-full px-2 py-1.5 rounded-lg flex items-center gap-2 text-left hover:bg-surface-container-high/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                    >
+                      <span className="w-5 h-5 rounded-md bg-surface-container-low border border-outline-subtle/70 flex items-center justify-center shrink-0">
+                        <SiteFavicon
+                          url={item.url}
+                          favicon={item.favicon}
+                          className="w-3.5 h-3.5 rounded-sm object-contain"
+                          iconClassName="text-[13px] text-on-surface-variant"
+                        />
+                      </span>
+                      <span className="min-w-0 flex-1 flex flex-col">
+                        <span className="font-label text-[12px] text-on-surface truncate leading-tight">
+                          {item.title || hostname || item.url}
+                        </span>
+                        <span className="font-body text-[10.5px] text-on-surface-variant truncate leading-tight mt-0.5">
+                          {hostname} · {formatArchiveRelativeTime(item.archivedAt)}
+                        </span>
+                      </span>
+                      <span
+                        className="material-symbols-outlined text-[14px] text-on-surface-variant opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 group-hover:text-primary transition-opacity shrink-0"
+                        aria-hidden="true"
+                      >
+                        restore
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
 
-        <button
-          type="button"
-          onClick={onOpenDownloads}
-          disabled={!onOpenDownloads}
-          title={
-            activeDownloadCount > 0
-              ? `Downloads (${activeDownloadCount} active)`
-              : "Downloads"
+        <div
+          role="toolbar"
+          aria-label="Browser utilities"
+          className={
+            collapsed
+              ? "border-t border-outline-subtle/70 px-2 py-1.5 flex flex-col items-center gap-1"
+              : "border-t border-outline-subtle/70 px-2 py-1.5 flex items-center justify-between gap-1"
           }
-          aria-label={
-            activeDownloadCount > 0
-              ? `Downloads (${activeDownloadCount} active)`
-              : "Downloads"
-          }
-          className={`nav-btn-downloads tactile-press relative ${
-            collapsed ? "w-full h-8" : "flex-1 h-8"
-          } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
         >
-          <DownloadsCircleIcon active={activeDownloadCount > 0} size={16} />
-          {activeDownloadCount > 0 && (
-            <span
-              className="absolute top-1 right-1.5 w-1.5 h-1.5 rounded-full bg-primary ring-2 ring-surface-container-low"
-              aria-hidden="true"
-            />
-          )}
-        </button>
+          <button
+            type="button"
+            onClick={onOpenBookmarks}
+            disabled={!onOpenBookmarks}
+            title="Bookmarks"
+            aria-label="Bookmarks"
+            className={`nav-btn-bookmark tactile-press ${
+              collapsed ? "w-full h-8" : "flex-1 h-8"
+            } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
+          >
+            <BookmarkRibbonIcon bookmarked={false} size={15} />
+          </button>
 
-        <button
-          type="button"
-          onClick={onSleepBackgroundTabs}
-          disabled={sleepableTabCount <= 0 || !onSleepBackgroundTabs}
-          title={
-            sleepableTabCount > 0
-              ? `Sleep ${sleepableTabCount} background ${sleepableTabCount === 1 ? "tab" : "tabs"}`
-              : "No background tabs to sleep"
-          }
-          aria-label={
-            sleepableTabCount > 0
-              ? `Sleep ${sleepableTabCount} background ${sleepableTabCount === 1 ? "tab" : "tabs"}`
-              : "Sleep background tabs"
-          }
-          className={`tactile-press relative ${
-            collapsed ? "w-full h-8" : "flex-1 h-8"
-          } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
-        >
-          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-            bedtime
-          </span>
-          {sleepableTabCount > 0 && (
-            <span
-              className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-surface-container-high border border-outline-subtle/70 text-[9px] font-label font-medium text-on-surface leading-none inline-flex items-center justify-center tabular-nums"
-              aria-hidden="true"
-            >
-              {sleepableTabCount}
+          <button
+            type="button"
+            onClick={onOpenHistory}
+            disabled={!onOpenHistory}
+            title="History"
+            aria-label="History"
+            className={`nav-btn-history tactile-press ${
+              collapsed ? "w-full h-8" : "flex-1 h-8"
+            } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
+          >
+            <HistoryClockIcon size={16} />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenDownloads}
+            disabled={!onOpenDownloads}
+            title={
+              activeDownloadCount > 0
+                ? `Downloads (${activeDownloadCount} active)`
+                : "Downloads"
+            }
+            aria-label={
+              activeDownloadCount > 0
+                ? `Downloads (${activeDownloadCount} active)`
+                : "Downloads"
+            }
+            className={`nav-btn-downloads tactile-press relative ${
+              collapsed ? "w-full h-8" : "flex-1 h-8"
+            } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
+          >
+            <DownloadsCircleIcon active={activeDownloadCount > 0} size={16} />
+            {activeDownloadCount > 0 && (
+              <span
+                className="absolute top-1 right-1.5 w-1.5 h-1.5 rounded-full bg-primary ring-2 ring-surface-container-low"
+                aria-hidden="true"
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onSleepBackgroundTabs}
+            disabled={sleepableTabCount <= 0 || !onSleepBackgroundTabs}
+            title={
+              sleepableTabCount > 0
+                ? `Sleep ${sleepableTabCount} background ${sleepableTabCount === 1 ? "tab" : "tabs"}`
+                : "No background tabs to sleep"
+            }
+            aria-label={
+              sleepableTabCount > 0
+                ? `Sleep ${sleepableTabCount} background ${sleepableTabCount === 1 ? "tab" : "tabs"}`
+                : "Sleep background tabs"
+            }
+            className={`tactile-press relative ${
+              collapsed ? "w-full h-8" : "flex-1 h-8"
+            } rounded-lg inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-40 disabled:pointer-events-none transition-colors`}
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              bedtime
             </span>
-          )}
-        </button>
+            {sleepableTabCount > 0 && (
+              <span
+                className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-surface-container-high border border-outline-subtle/70 text-[9px] font-label font-medium text-on-surface leading-none inline-flex items-center justify-center tabular-nums"
+                aria-hidden="true"
+              >
+                {sleepableTabCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            ref={archiveButtonRef}
+            type="button"
+            onClick={() => {
+              cancelHoverPreview();
+              closeMenu();
+              setArchiveOpen((prev) => !prev);
+            }}
+            aria-expanded={archiveOpen}
+            aria-haspopup="dialog"
+            title={
+              workspaceArchivedTabs.length > 0
+                ? `Archived tabs (${workspaceArchivedTabs.length})`
+                : "Archived tabs"
+            }
+            aria-label={
+              workspaceArchivedTabs.length > 0
+                ? `Archived tabs (${workspaceArchivedTabs.length})`
+                : "Archived tabs"
+            }
+            className={`tactile-press relative ${
+              collapsed ? "w-full h-8" : "flex-1 h-8"
+            } rounded-lg inline-flex items-center justify-center transition-colors ${
+              archiveOpen
+                ? "bg-surface-container text-primary"
+                : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              inventory_2
+            </span>
+            {workspaceArchivedTabs.length > 0 && (
+              <span
+                className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-surface-container-high border border-outline-subtle/70 text-[9px] font-label font-medium text-on-surface leading-none inline-flex items-center justify-center tabular-nums"
+                aria-hidden="true"
+              >
+                {workspaceArchivedTabs.length}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Bottom Workspace Dock */}
@@ -1776,7 +2005,7 @@ export function VerticalTabBar({
                   closeMenu();
                   item.action(event);
                 }}
-                className={`aether-menu-item mx-1 px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left font-label text-label-sm transition-colors disabled:opacity-40 disabled:pointer-events-none ${
+                className={`aether-menu-item mx-1 px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left font-label text-label-sm outline-none focus:outline-none focus-visible:outline-none transition-colors disabled:opacity-40 disabled:pointer-events-none ${
                   item.destructive
                     ? "!text-red-600 dark:!text-red-400 hover:!text-red-600 dark:hover:!text-red-400"
                     : "text-on-surface"

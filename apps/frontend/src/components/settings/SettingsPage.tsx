@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
+import type { AutoArchiveHours } from "../../hooks/useArchivedTabs";
 import {
   BRAND_ACCENTS,
   UI_FONTS,
@@ -46,6 +47,11 @@ interface SettingsPageProps {
   /** Appearance → interface density (comfortable / compact). */
   uiDensity?: UiDensity;
   onUiDensityChange?: (density: UiDensity) => void;
+  /** General → auto-archive inactive tabs after N hours (0 = Off). */
+  autoArchiveHours?: AutoArchiveHours;
+  onAutoArchiveHoursChange?: (hours: AutoArchiveHours) => void;
+  /** General → reopen the 3-step OnboardingModal. */
+  onLaunchOnboarding?: () => void;
 }
 
 type SettingsSectionTab =
@@ -173,7 +179,11 @@ export function SettingsPage({
   onUiFontChange,
   uiDensity = "comfortable",
   onUiDensityChange,
+  autoArchiveHours = 12,
+  onAutoArchiveHoursChange,
+  onLaunchOnboarding,
 }: SettingsPageProps) {
+  const bgFileInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTabState] = useState<SettingsSectionTab>(() => {
     try {
       const saved = sessionStorage.getItem(SETTINGS_SECTION_KEY);
@@ -213,10 +223,26 @@ export function SettingsPage({
   });
   const [startupUrl, setStartupUrl] = useState(() => localStorage.getItem("axiom-startup-url") ?? "");
   const [homepageUrl, setHomepageUrl] = useState(() => localStorage.getItem("axiom-homepage-url") ?? "axiom://home");
-  const [newTabDest, setNewTabDest] = useState<"browser-home" | "workspace-hub" | "blank">(() => {
+  type NewTabDestination = "browser-home" | "workspace-hub" | "command-bar" | "blank";
+  const [newTabDest, setNewTabDest] = useState<NewTabDestination>(() => {
     const saved = localStorage.getItem("axiom-new-tab-dest");
-    return saved === "blank" || saved === "workspace-hub" ? saved : "browser-home";
+    return saved === "blank" || saved === "workspace-hub" || saved === "command-bar"
+      ? saved
+      : "browser-home";
   });
+
+  useEffect(() => {
+    const syncNewTabDest = () => {
+      const saved = localStorage.getItem("axiom-new-tab-dest");
+      setNewTabDest(
+        saved === "blank" || saved === "workspace-hub" || saved === "command-bar"
+          ? saved
+          : "browser-home",
+      );
+    };
+    window.addEventListener("axiom-new-tab-dest-changed", syncNewTabDest);
+    return () => window.removeEventListener("axiom-new-tab-dest-changed", syncNewTabDest);
+  }, []);
   const [confirmQuit, setConfirmQuit] = useState(() => localStorage.getItem("axiom-confirm-quit") === "1");
   const [openExternalBg, setOpenExternalBg] = useState(() => localStorage.getItem("axiom-open-external-bg") === "1");
   const [tabSleep, setTabSleep] = useState(() => localStorage.getItem("axiom-tab-sleep") !== "0");
@@ -452,31 +478,84 @@ export function SettingsPage({
                   New Tab Behavior
                 </h3>
                 <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
-                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                  <div className="settings-card-row p-gutter-lg flex flex-col gap-gutter-md">
                     <div className="flex flex-col gap-gutter-xs">
-                      <label htmlFor="new-tab-select" className="font-title text-title-md text-on-surface">
+                      <span id="new-tab-dest-label" className="font-title text-title-md text-on-surface">
                         New tab destination
-                      </label>
+                      </span>
                       <span className="font-body text-body-sm text-on-surface-variant">
                         Choose what appears when opening a new tab.
                       </span>
                     </div>
-                    <select
-                      id="new-tab-select"
-                      value={newTabDest}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        const val =
-                          raw === "blank" || raw === "workspace-hub" ? raw : "browser-home";
-                        setNewTabDest(val);
-                        persistString("axiom-new-tab-dest", val);
-                      }}
-                      className="w-60 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle hover:border-primary/40 font-body text-body-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
+                    <div
+                      role="radiogroup"
+                      aria-labelledby="new-tab-dest-label"
+                      className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
                     >
-                      <option value="browser-home">Open Axiom Home</option>
-                      <option value="workspace-hub">Open Workspace Hub</option>
-                      <option value="blank">Open blank page</option>
-                    </select>
+                      {(
+                        [
+                          {
+                            value: "browser-home",
+                            label: "Home",
+                            description: "Search, pinned shortcuts, and recent sites",
+                          },
+                          {
+                            value: "command-bar",
+                            label: "Command Bar",
+                            description: "Centered search & quick switcher",
+                          },
+                          {
+                            value: "workspace-hub",
+                            label: "Workspace Hub",
+                            description: "Active space overview and quick links",
+                          },
+                          {
+                            value: "blank",
+                            label: "Blank",
+                            description: "Clean empty page on new tab",
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const selected = newTabDest === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            onClick={() => {
+                              setNewTabDest(opt.value);
+                              persistString("axiom-new-tab-dest", opt.value);
+                            }}
+                            className={`text-left rounded-xl border px-3.5 py-3 flex items-start gap-gutter-md transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus ${
+                              selected
+                                ? "bg-surface-container border-primary text-on-surface shadow-sm"
+                                : "bg-surface/60 border-outline-subtle text-on-surface-variant hover:text-on-surface hover:bg-surface-container hover:border-primary/40"
+                            }`}
+                          >
+                            <span
+                              className={`radio-dot mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                selected ? "border-primary" : "border-on-surface-variant"
+                              }`}
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-full bg-primary transition-opacity duration-hover-shift ${
+                                  selected ? "opacity-100" : "opacity-0"
+                                }`}
+                              />
+                            </span>
+                            <span className="flex flex-col gap-0.5 min-w-0">
+                              <span className="font-title text-title-sm text-on-surface">
+                                {opt.label}
+                              </span>
+                              <span className="font-body text-body-sm text-on-surface-variant">
+                                {opt.description}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               </section>
@@ -537,6 +616,32 @@ export function SettingsPage({
                       label="Sleep inactive tabs"
                     />
                   </div>
+                  <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <label htmlFor="auto-archive-select" className="font-title text-title-md text-on-surface">
+                        Auto-archive inactive tabs
+                      </label>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        Move tabs inactive for the selected duration into the archive to keep workspaces tidy.
+                      </span>
+                    </div>
+                    <select
+                      id="auto-archive-select"
+                      value={autoArchiveHours}
+                      onChange={(e) => {
+                        const parsed = Number(e.target.value);
+                        if (parsed === 0 || parsed === 6 || parsed === 12 || parsed === 24) {
+                          onAutoArchiveHoursChange?.(parsed);
+                        }
+                      }}
+                      className="w-40 px-gutter-md py-gutter-sm rounded-md bg-surface border border-outline-subtle hover:border-primary/40 font-body text-body-sm text-on-surface focus:border-outline-focus focus:ring-1 focus:ring-outline-focus/40 focus:outline-none transition-colors duration-focus-glow"
+                    >
+                      <option value={0}>Off</option>
+                      <option value={6}>6 hours</option>
+                      <option value={12}>12 hours</option>
+                      <option value={24}>24 hours</option>
+                    </select>
+                  </div>
                   {onToggleZenMode && (
                     <div className="settings-card-row p-gutter-lg flex items-center justify-between gap-gutter-xl">
                       <div className="flex flex-col gap-gutter-xs">
@@ -577,6 +682,34 @@ export function SettingsPage({
                       }}
                       label="Spell check"
                     />
+                  </div>
+                </div>
+              </section>
+
+              <section aria-labelledby="welcome-setup-heading" className="flex flex-col gap-gutter-md">
+                <h3 id="welcome-setup-heading" className="font-label text-label-md text-neutral-90">
+                  Onboarding
+                </h3>
+                <div className="flex flex-col divide-y divide-outline-subtle/70 rounded-lg bg-surface-container-low/70 border border-outline-subtle overflow-hidden">
+                  <div className="settings-card-row p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-lg">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-on-surface">
+                        Welcome Setup
+                      </span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        Reopen the 3-step walkthrough to configure theme, typography, and your New Tab style.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onLaunchOnboarding?.()}
+                      className="whitespace-nowrap shrink-0 px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
+                        rocket_launch
+                      </span>
+                      <span className="font-label text-label-sm">Launch Setup</span>
+                    </button>
                   </div>
                 </div>
               </section>
@@ -854,13 +987,26 @@ export function SettingsPage({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-gutter-sm">
-                      <label className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus cursor-pointer">
+                      <button
+                        type="button"
+                        onClick={() => bgFileInputRef.current?.click()}
+                        className="px-gutter-md py-gutter-sm rounded-md bg-surface-container border border-outline-subtle hover:border-primary/40 text-on-surface inline-flex items-center gap-gutter-xs transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+                      >
                         <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
                           image
                         </span>
                         <span className="font-label text-label-sm">Choose Image</span>
-                        <input type="file" accept="image/*" onChange={onBgChange} className="sr-only" />
-                      </label>
+                      </button>
+                      <input
+                        ref={bgFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          onBgChange(e);
+                          e.target.value = "";
+                        }}
+                        className="hidden"
+                      />
                       {bgImage && (
                         <button
                           type="button"

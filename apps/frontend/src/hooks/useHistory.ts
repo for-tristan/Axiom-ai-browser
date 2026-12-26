@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 export interface HistoryEntry {
   id: string;
@@ -6,10 +6,64 @@ export interface HistoryEntry {
   url: string;
   visitedAt: number;
   favicon?: string;
+  thumbnail?: string;
+}
+
+export interface HistoryThumbnailEntry {
+  url: string;
+  dataUrl: string;
+  updatedAt: number;
 }
 
 const HISTORY_KEY = "axiom-history";
+const HISTORY_THUMBS_KEY = "axiom-history-thumbs";
 const MAX_HISTORY = 1000;
+const MAX_HISTORY_THUMBS = 12;
+
+function normalizeThumbUrl(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    const origin = parsed.origin.toLowerCase();
+    const path = parsed.pathname === "/" ? "" : parsed.pathname;
+    return `${origin}${path}${parsed.search}`;
+  } catch {
+    return trimmed.replace(/\/$/, "").toLowerCase();
+  }
+}
+
+function readThumbnailCache(): HistoryThumbnailEntry[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_THUMBS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed
+        .filter(
+          (item): item is HistoryThumbnailEntry =>
+            Boolean(item) &&
+            typeof item === "object" &&
+            typeof (item as HistoryThumbnailEntry).url === "string" &&
+            typeof (item as HistoryThumbnailEntry).dataUrl === "string"
+        )
+        .slice(0, MAX_HISTORY_THUMBS);
+    }
+    if (parsed && typeof parsed === "object") {
+      return Object.entries(parsed as Record<string, unknown>)
+        .filter(([, value]) => typeof value === "string")
+        .slice(0, MAX_HISTORY_THUMBS)
+        .map(([url, dataUrl]) => ({
+          url,
+          dataUrl: dataUrl as string,
+          updatedAt: Date.now(),
+        }));
+    }
+  } catch (e) {
+    console.error("Failed to parse history thumbnails from storage", e);
+  }
+  return [];
+}
 
 export function useHistory() {
   const [entries, setEntries] = useState<HistoryEntry[]>(() => {
@@ -44,6 +98,8 @@ export function useHistory() {
     ];
   });
 
+  const [thumbEntries, setThumbEntries] = useState<HistoryThumbnailEntry[]>(readThumbnailCache);
+
   useEffect(() => {
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(entries));
@@ -52,7 +108,19 @@ export function useHistory() {
     }
   }, [entries]);
 
-  const addEntry = (title: string, url: string, favicon?: string) => {
+  useEffect(() => {
+    try {
+      localStorage.setItem(HISTORY_THUMBS_KEY, JSON.stringify(thumbEntries));
+    } catch (e) {
+      try {
+        localStorage.setItem(HISTORY_THUMBS_KEY, JSON.stringify(thumbEntries.slice(0, 4)));
+      } catch {
+        console.error("Failed to save history thumbnails", e);
+      }
+    }
+  }, [thumbEntries]);
+
+  const addEntry = useCallback((title: string, url: string, favicon?: string) => {
     if (!url || url === "about:blank" || url.startsWith("data:")) return;
 
     setEntries((prev) => {
@@ -85,17 +153,91 @@ export function useHistory() {
         MAX_HISTORY
       );
     });
-  };
+  }, []);
 
-  const removeEntries = (ids: string[]) => {
+  const removeEntries = useCallback((ids: string[]) => {
     if (!ids.length) return;
     const idSet = new Set(ids);
     setEntries((prev) => prev.filter((e) => !idSet.has(e.id)));
-  };
+  }, []);
 
-  const clearHistory = () => {
+  const clearHistory = useCallback(() => {
     setEntries([]);
-  };
+    setThumbEntries([]);
+  }, []);
 
-  return { entries, addEntry, removeEntries, clearHistory };
+  const setHistoryThumbnail = useCallback((url: string, dataUrl: string) => {
+    const key = normalizeThumbUrl(url);
+    if (!key || !dataUrl || url === "about:blank") return;
+
+    setThumbEntries((prev) => {
+      const existing = prev.find((item) => normalizeThumbUrl(item.url) === key);
+      if (existing && existing.dataUrl === dataUrl) {
+        return prev;
+      }
+      const nextItem: HistoryThumbnailEntry = {
+        url,
+        dataUrl,
+        updatedAt: Date.now(),
+      };
+      return [
+        nextItem,
+        ...prev.filter((item) => normalizeThumbUrl(item.url) !== key),
+      ].slice(0, MAX_HISTORY_THUMBS);
+    });
+  }, []);
+
+  const thumbnailByUrl = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const item of thumbEntries) {
+      map[item.url] = item.dataUrl;
+      const normalized = normalizeThumbUrl(item.url);
+      if (normalized && !(normalized in map)) {
+        map[normalized] = item.dataUrl;
+      }
+    }
+    return map;
+  }, [thumbEntries]);
+
+  const getHistoryThumbnail = useCallback(
+    (url: string): string | undefined => {
+      if (!url) return undefined;
+      return thumbnailByUrl[url] ?? thumbnailByUrl[normalizeThumbUrl(url)];
+    },
+    [thumbnailByUrl]
+  );
+
+  const entriesWithThumbnails = useMemo(
+    () =>
+      entries.map((entry) => {
+        const thumbnail = getHistoryThumbnail(entry.url);
+        return thumbnail ? { ...entry, thumbnail } : entry;
+      }),
+    [entries, getHistoryThumbnail]
+  );
+
+  const recentHistory = useMemo(() => {
+    const seen = new Set<string>();
+    const out: HistoryEntry[] = [];
+    for (const entry of entriesWithThumbnails) {
+      if (!entry.url || !/^https?:\/\//i.test(entry.url)) continue;
+      const key = entry.url.replace(/\/$/, "").toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(entry);
+      if (out.length >= 6) break;
+    }
+    return out;
+  }, [entriesWithThumbnails]);
+
+  return {
+    entries: entriesWithThumbnails,
+    recentHistory,
+    thumbnailByUrl,
+    addEntry,
+    removeEntries,
+    clearHistory,
+    setHistoryThumbnail,
+    getHistoryThumbnail,
+  };
 }

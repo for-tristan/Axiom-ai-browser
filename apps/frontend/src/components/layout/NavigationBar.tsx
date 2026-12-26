@@ -100,6 +100,7 @@ interface NavigationBarProps {
   isIsolatedWorkspace?: boolean;
   onClearWorkspaceSession?: () => void;
   isMaximized?: boolean;
+  onAskCurrentPage?: (prompt: string) => void;
 }
 
 export const NavigationBar: React.FC<NavigationBarProps> = ({
@@ -165,6 +166,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   isIsolatedWorkspace = false,
   onClearWorkspaceSession,
   isMaximized = false,
+  onAskCurrentPage,
 }) => {
   const formRef = useRef<HTMLFormElement>(null);
   const [addressFocused, setAddressFocused] = useState(false);
@@ -172,8 +174,31 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   const [siteInfoOpen, setSiteInfoOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [webSuggestions, setWebSuggestions] = useState<SearchSuggestion[]>([]);
+  const [askPageMode, setAskPageMode] = useState(false);
+  const [askPageQuery, setAskPageQuery] = useState("");
+  const [prevAskTabContext, setPrevAskTabContext] = useState(() => ({
+    id: activeTab?.id,
+    url: activeTab?.url,
+  }));
 
-  const urlParts = !addressFocused ? splitUrlForDisplay(addressQuery) : null;
+  if (
+    prevAskTabContext.id !== activeTab?.id ||
+    prevAskTabContext.url !== activeTab?.url
+  ) {
+    setPrevAskTabContext({ id: activeTab?.id, url: activeTab?.url });
+    if (askPageMode) setAskPageMode(false);
+    if (askPageQuery) setAskPageQuery("");
+  }
+
+  const canAskCurrentPage = Boolean(
+    onAskCurrentPage &&
+      !isOnHome &&
+      (!activeTab?.internalPage || activeTab.internalPage === 'pdf') &&
+      (activeTab?.url || activeTab?.internalPage === 'pdf'),
+  );
+  const isAskPageActive = askPageMode && canAskCurrentPage;
+
+  const urlParts = !addressFocused && !isAskPageActive ? splitUrlForDisplay(addressQuery) : null;
 
   // 3-dot "more" dropdown menu state.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -287,7 +312,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
     [addressQuery, history, bookmarks, shortcuts, searchEngineId, webSuggestions, isIncognito, openTabs],
   );
 
-  const showSuggestions = suggestionsOpen && suggestions.length > 0;
+  const showSuggestions = !isAskPageActive && suggestionsOpen && suggestions.length > 0;
 
   // Close the list when the user clicks anywhere outside the address bar
   // or focuses a webview (which triggers window blur / focusin).
@@ -331,8 +356,14 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
   }
 
   function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Backspace' && isAskPageActive && askPageQuery.length === 0) {
+      event.preventDefault();
+      setAskPageMode(false);
+      return;
+    }
+
     if (event.key === 'ArrowDown') {
-      if (!suggestions.length) return;
+      if (isAskPageActive || !suggestions.length) return;
       event.preventDefault();
       setSuggestionsOpen(true);
       setHighlightedIndex((index) =>
@@ -342,7 +373,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
     }
 
     if (event.key === 'ArrowUp') {
-      if (!suggestions.length) return;
+      if (isAskPageActive || !suggestions.length) return;
       event.preventDefault();
       setSuggestionsOpen(true);
       setHighlightedIndex((index) =>
@@ -352,7 +383,7 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
     }
 
     if (event.key === 'Enter') {
-      if (showSuggestions && highlightedIndex >= 0) {
+      if (!isAskPageActive && showSuggestions && highlightedIndex >= 0) {
         event.preventDefault();
         chooseSuggestion(suggestions[highlightedIndex]);
       }
@@ -361,6 +392,12 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
 
     if (event.key === 'Escape') {
       event.stopPropagation();
+      if (isAskPageActive) {
+        setAskPageMode(false);
+        setAskPageQuery('');
+        event.currentTarget.blur();
+        return;
+      }
       if (showSuggestions) {
         closeSuggestions();
         return;
@@ -462,67 +499,106 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         role="search"
         className={`relative flex-1 ${
           unifiedTopBar ? "max-w-xl min-w-[240px]" : "max-w-2xl"
-        } mx-auto flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-surface border border-outline-subtle hover:border-neutral-30 focus-within:border-outline-focus focus-within:ring-2 focus-within:ring-outline-focus/25 transition-colors duration-focus-glow`}
+        } mx-auto flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-surface border ${
+          isAskPageActive
+            ? "border-primary/60 ring-2 ring-primary/15 focus-within:border-primary/60 focus-within:ring-outline-focus/25"
+            : "border-outline-subtle hover:border-neutral-30 focus-within:border-outline-focus focus-within:ring-2 focus-within:ring-outline-focus/25"
+        } transition-colors duration-focus-glow`}
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
+          if (isAskPageActive) {
+            const trimmed = askPageQuery.trim();
+            if (!trimmed || !onAskCurrentPage) return;
+            onAskCurrentPage(trimmed);
+            setAskPageQuery("");
+            setAskPageMode(false);
+            addressInputRef.current?.blur();
+            return;
+          }
           if (showSuggestions && highlightedIndex >= 0) {
             chooseSuggestion(suggestions[highlightedIndex]);
+            return;
+          }
+          if (canAskCurrentPage && onAskCurrentPage && addressQuery.startsWith("? ")) {
+            const question = addressQuery.slice(2).trim();
+            closeSuggestions();
+            if (question) {
+              onAskCurrentPage(question);
+            }
+            setAddressQuery(activeTab?.url ?? "");
+            addressInputRef.current?.blur();
             return;
           }
           closeSuggestions();
           onAddressSearch();
         }}
       >
-        <div className="relative shrink-0">
+        {isAskPageActive ? (
           <button
             type="button"
-            title={isIsolatedWorkspace ? `Site security & permissions (Isolated: ${workspaceName || 'Workspace'})` : "Site security & permissions"}
-            aria-label="Site information"
-            aria-expanded={siteInfoOpen}
             onClick={() => {
-              closeSuggestions();
-              setMenuOpen(false);
-              setDownloadsOpen(false);
-              setSiteInfoOpen((v) => !v);
+              setAskPageMode(false);
+              setAskPageQuery("");
             }}
-            className={`w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift shrink-0 ${
-              isIsolatedWorkspace ? "text-primary" : "text-on-surface-variant"
-            }`}
+            title="Exit Ask Page mode"
+            aria-label="Exit Ask Page mode"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 border border-primary/30 text-primary hover:bg-primary/25 font-label text-label-sm shrink-0 transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
           >
-            {!isIsolatedWorkspace &&
-            !activeTab?.url?.startsWith("https://") &&
-            activeTab?.url?.startsWith("axiom://") ? (
-              <AxiomAiIcon size={15} className="shrink-0" />
-            ) : isIsolatedWorkspace ? (
-              <ShieldPrivacyIcon size={15} className="text-primary shrink-0" />
-            ) : (
-              <span
-                className={`material-symbols-outlined text-[15px] ${
-                  activeTab?.url?.startsWith("https://") ? "text-emerald-600 dark:text-emerald-400" : ""
-                }`}
-                aria-hidden="true"
-              >
-                {activeTab?.url?.startsWith("https://")
-                  ? "lock"
-                  : !activeTab?.url
-                    ? "search"
-                    : "public"}
-              </span>
-            )}
+            <AxiomAiIcon size={13} className="shrink-0" />
+            <span>Ask Page</span>
           </button>
-          <SiteInfoPopover
-            isOpen={siteInfoOpen}
-            url={activeTab?.url ?? ""}
-            isIncognito={isIncognito}
-            isIsolatedWorkspace={isIsolatedWorkspace}
-            workspaceName={workspaceName}
-            zoomLevel={zoomLevel}
-            onResetZoom={onZoomReset}
-            onClearWorkspaceSession={onClearWorkspaceSession}
-            onOpenSettings={onOpenSettings}
-            onClose={() => setSiteInfoOpen(false)}
-          />
-        </div>
+        ) : (
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              title={isIsolatedWorkspace ? `Site security & permissions (Isolated: ${workspaceName || 'Workspace'})` : "Site security & permissions"}
+              aria-label="Site information"
+              aria-expanded={siteInfoOpen}
+              onClick={() => {
+                closeSuggestions();
+                setMenuOpen(false);
+                setDownloadsOpen(false);
+                setSiteInfoOpen((v) => !v);
+              }}
+              className={`w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-surface-container hover:text-on-surface transition-colors duration-hover-shift shrink-0 ${
+                isIsolatedWorkspace ? "text-primary" : "text-on-surface-variant"
+              }`}
+            >
+              {!isIsolatedWorkspace &&
+              !activeTab?.url?.startsWith("https://") &&
+              activeTab?.url?.startsWith("axiom://") ? (
+                <AxiomAiIcon size={15} className="shrink-0" />
+              ) : isIsolatedWorkspace ? (
+                <ShieldPrivacyIcon size={15} className="text-primary shrink-0" />
+              ) : (
+                <span
+                  className={`material-symbols-outlined text-[15px] ${
+                    activeTab?.url?.startsWith("https://") ? "text-emerald-600 dark:text-emerald-400" : ""
+                  }`}
+                  aria-hidden="true"
+                >
+                  {activeTab?.url?.startsWith("https://")
+                    ? "lock"
+                    : !activeTab?.url
+                      ? "search"
+                      : "public"}
+                </span>
+              )}
+            </button>
+            <SiteInfoPopover
+              isOpen={siteInfoOpen}
+              url={activeTab?.url ?? ""}
+              isIncognito={isIncognito}
+              isIsolatedWorkspace={isIsolatedWorkspace}
+              workspaceName={workspaceName}
+              zoomLevel={zoomLevel}
+              onResetZoom={onZoomReset}
+              onClearWorkspaceSession={onClearWorkspaceSession}
+              onOpenSettings={onOpenSettings}
+              onClose={() => setSiteInfoOpen(false)}
+            />
+          </div>
+        )}
         <div className="relative flex-1 min-w-0 flex items-center">
           {urlParts && (
             <div
@@ -538,13 +614,17 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           <input
             ref={addressInputRef}
             type="text"
-            aria-label="Address and search bar"
-            value={addressQuery}
+            aria-label={isAskPageActive ? "Ask AI about this page" : "Address and search bar"}
+            value={isAskPageActive ? askPageQuery : addressQuery}
             role="combobox"
             aria-autocomplete="list"
             aria-expanded={showSuggestions}
             aria-controls={showSuggestions ? "address-suggestions" : undefined}
             onChange={(e) => {
+              if (isAskPageActive) {
+                setAskPageQuery(e.target.value);
+                return;
+              }
               setAddressQuery(e.target.value);
               setWebSuggestions([]);
               setSuggestionsOpen(true);
@@ -552,17 +632,41 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
             }}
             onFocus={(e) => {
               setAddressFocused(true);
-              setSuggestionsOpen(true);
-              e.currentTarget.select();
+              if (!isAskPageActive) {
+                setSuggestionsOpen(true);
+                e.currentTarget.select();
+              }
             }}
             onBlur={() => setAddressFocused(false)}
             onKeyDown={handleInputKeyDown}
-            placeholder="Search or enter website name"
+            placeholder={isAskPageActive ? "Ask AI about this page..." : "Search or enter website name"}
             className={`w-full bg-transparent border-0 p-0 font-body text-body-sm placeholder:text-on-surface-variant focus:ring-0 focus:outline-none ${
               urlParts ? "text-transparent caret-transparent selection:bg-transparent" : "text-on-surface"
             }`}
           />
         </div>
+        {canAskCurrentPage && !isAskPageActive && (
+          <button
+            type="button"
+            title="Ask AI about this page"
+            aria-label="Ask AI about this page"
+            onClick={() => {
+              closeSuggestions();
+              setSiteInfoOpen(false);
+              setMenuOpen(false);
+              setDownloadsOpen(false);
+              setAskPageQuery("");
+              setAskPageMode(true);
+              window.setTimeout(() => {
+                addressInputRef.current?.focus();
+              }, 0);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container hover:bg-accent-purple-soft/60 border border-outline-subtle hover:border-primary/40 text-on-surface font-label text-label-sm shrink-0 transition-colors duration-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+          >
+            <AxiomAiIcon size={13} className="text-primary shrink-0" />
+            <span>Ask</span>
+          </button>
+        )}
         {zoomLevel !== 100 && onZoomReset && (
           <button
             type="button"

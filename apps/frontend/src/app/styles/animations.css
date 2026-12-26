@@ -11,6 +11,14 @@
    - ax-sparkle: subtle pulse for the greeting sparkle
 */
 
+:root {
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 260ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @keyframes ax-pop-in {
   0% {
     opacity: 0;

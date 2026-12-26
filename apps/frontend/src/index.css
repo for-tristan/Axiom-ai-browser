@@ -10,6 +10,13 @@
 
 /* Precision Light / Precision Dark semantic RGB tokens */
 :root {
+  /* Unified motion tokens */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 260ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
   /* Typography system — swapped live by useTheme() */
   --font-ui: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
   --font-editorial: "Newsreader", Georgia, Cambria, "Times New Roman", serif;
@@ -115,7 +122,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 
 /* Component hooks used by the ported designs (the elements are styled by
    utilities; these just add the smooth state transitions). */
-.radio-dot { transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1); }
+.radio-dot { transition: border-color var(--motion-fast) var(--motion-ease); }
 
 /* =========================================================================
    Design-system effect layer (hand-written component classes from the
@@ -141,10 +148,10 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 .nav-btn {
   position: relative;
   transition:
-    background-color 150ms cubic-bezier(0.2, 0, 0, 1),
-    color 150ms cubic-bezier(0.2, 0, 0, 1),
-    transform 140ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 150ms cubic-bezier(0.2, 0, 0, 1);
+    background-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease);
 }
 
 .nav-btn:hover:not(:disabled) {
@@ -169,7 +176,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 }
 
 .nav-btn .material-symbols-outlined {
-  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--motion-base) var(--motion-ease);
 }
 
 @keyframes spinOnce {
@@ -188,15 +195,15 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 }
 
 .is-popped .material-symbols-outlined {
-  animation: bookmarkPop 260ms cubic-bezier(0.2, 0, 0, 1);
+  animation: bookmarkPop var(--motion-slow) var(--motion-ease);
 }
 
 .nav-ai-btn {
   transition:
-    background-color 180ms cubic-bezier(0.2, 0, 0, 1),
-    border-color 180ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1),
-    transform 140ms cubic-bezier(0.2, 0, 0, 1);
+    background-color var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
 }
 
 .nav-ai-btn:hover {
@@ -214,7 +221,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 }
 
 .nav-ai-btn .material-symbols-outlined {
-  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--motion-base) var(--motion-ease);
 }
 
 /* Subtle central atmospheric lighting fading cleanly into #111216 */
@@ -229,7 +236,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   background:
     radial-gradient(54% 58% at 50% 50%, rgb(var(--c-primary) / 0.24) 0%, rgb(var(--c-primary) / 0.08) 44%, rgba(17, 18, 22, 0) 76%),
     radial-gradient(82% 72% at 50% 48%, rgb(var(--c-primary) / 0.12) 0%, rgb(var(--c-primary) / 0.03) 54%, rgba(17, 18, 22, 0) 84%);
-  transition: opacity 220ms cubic-bezier(0.2, 0, 0, 1), transform 220ms cubic-bezier(0.2, 0, 0, 1);
+  transition: opacity var(--motion-base) var(--motion-ease), transform var(--motion-base) var(--motion-ease);
 }
 
 .search-group:focus-within .ambient-spotlight {
@@ -253,8 +260,8 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
     0 18px 46px -12px rgba(0, 0, 0, 0.72),
     0 0 54px -6px rgb(var(--c-primary) / 0.24);
   transition:
-    background 220ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 220ms cubic-bezier(0.2, 0, 0, 1);
+    background var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease);
 }
 
 .search-border-wrap:hover {
@@ -285,7 +292,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 .search-shell {
   background: linear-gradient(180deg, rgba(28, 29, 37, 0.96) 0%, rgba(22, 23, 30, 0.96) 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  transition: background 220ms cubic-bezier(0.2, 0, 0, 1);
+  transition: background var(--motion-base) var(--motion-ease);
 }
 
 .search-border-wrap:focus-within .search-shell {
@@ -298,10 +305,10 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   border: 1px solid rgba(255, 255, 255, 0.065);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
   transition:
-    background 150ms cubic-bezier(0.2, 0, 0, 1),
-    border-color 150ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 150ms cubic-bezier(0.2, 0, 0, 1),
-    transform 150ms cubic-bezier(0.2, 0, 0, 1);
+    background var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease),
+    transform var(--motion-base) var(--motion-ease);
 }
 
 .glass-tile:hover {
@@ -318,10 +325,10 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   background: rgba(25, 26, 32, 0.42);
   border: 1px dashed rgba(255, 255, 255, 0.11);
   transition:
-    background-color 150ms cubic-bezier(0.2, 0, 0, 1),
-    border-color 150ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 150ms cubic-bezier(0.2, 0, 0, 1),
-    transform 150ms cubic-bezier(0.2, 0, 0, 1);
+    background-color var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease),
+    transform var(--motion-base) var(--motion-ease);
 }
 
 .glass-tile-add:hover {
@@ -365,9 +372,9 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 /* Reusable Browser Shell: Tab & Navigation Micro-interactions */
 .browser-tab {
   transition:
-    background-color 150ms cubic-bezier(0.2, 0, 0, 1),
-    color 150ms cubic-bezier(0.2, 0, 0, 1),
-    border-color 150ms cubic-bezier(0.2, 0, 0, 1);
+    background-color var(--motion-base) var(--motion-ease),
+    color var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) var(--motion-ease);
 }
 
 .nav-btn-active {
@@ -390,8 +397,8 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 
 .aether-menu-item {
   transition:
-    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
-    color 140ms cubic-bezier(0.2, 0, 0, 1);
+    background-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
 }
 
 .aether-menu-item:hover:not([class*="text-red-"]):not(.is-destructive),
@@ -434,10 +441,10 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   border: 1px solid rgba(255, 255, 255, 0.065);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
   transition:
-    background 150ms cubic-bezier(0.2, 0, 0, 1),
-    border-color 150ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 150ms cubic-bezier(0.2, 0, 0, 1),
-    transform 150ms cubic-bezier(0.2, 0, 0, 1);
+    background var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease),
+    transform var(--motion-base) var(--motion-ease);
 }
 
 .bookmark-card:hover {
@@ -463,9 +470,9 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 
 .folder-nav-btn {
   transition:
-    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
-    color 140ms cubic-bezier(0.2, 0, 0, 1),
-    border-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    background-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease);
 }
 
 .folder-nav-btn.is-active {
@@ -512,9 +519,9 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 
 .history-nav-btn {
   transition:
-    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
-    color 140ms cubic-bezier(0.2, 0, 0, 1),
-    border-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    background-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease);
 }
 
 .history-nav-btn.is-active {
@@ -531,8 +538,8 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 
 .history-row {
   transition:
-    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
-    border-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    background-color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease);
 }
 
 .history-row:hover {
@@ -551,9 +558,9 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   border: 1px solid rgba(255, 255, 255, 0.065);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
   transition:
-    background 150ms cubic-bezier(0.2, 0, 0, 1),
-    border-color 150ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 150ms cubic-bezier(0.2, 0, 0, 1);
+    background var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease);
 }
 
 .download-card:hover {
@@ -573,7 +580,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   height: 100%;
   background: linear-gradient(90deg, rgb(var(--c-primary) / 0.8) 0%, rgb(var(--c-primary)) 65%, rgb(var(--c-primary) / 0.9) 100%);
   box-shadow: 0 0 14px rgb(var(--c-primary) / 0.45);
-  transition: width 220ms cubic-bezier(0.2, 0, 0, 1);
+  transition: width var(--motion-slow) var(--motion-ease);
 }
 
 .progress-fill-paused {
@@ -583,9 +590,9 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 
 .filter-pill {
   transition:
-    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
-    color 140ms cubic-bezier(0.2, 0, 0, 1),
-    border-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    background-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease);
 }
 
 .filter-pill.is-active {
@@ -600,13 +607,13 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 .toggle-track {
   width: 40px;
   height: 22px;
-  transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1), border-color 180ms cubic-bezier(0.2, 0, 0, 1);
+  transition: background-color var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease);
 }
 
 .toggle-thumb {
   width: 16px;
   height: 16px;
-  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--motion-base) var(--motion-ease), background-color var(--motion-base) var(--motion-ease);
 }
 
 .toggle-btn[aria-checked="true"] .toggle-thumb {
@@ -618,7 +625,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 }
 
 .settings-card-row {
-  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 
 .settings-card-row:hover {
@@ -681,7 +688,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   0%   { opacity: 0; transform: translateY(-4px) scale(0.96); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
-.tab-enter { animation: ax-tab-enter 180ms cubic-bezier(0.2, 0, 0, 1); }
+.tab-enter { animation: ax-tab-enter var(--motion-base) var(--motion-ease); }
 
 /* Tab exit: fade + scale-down + collapse width before unmounting. */
 @keyframes ax-tab-exit {
@@ -689,7 +696,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   100% { opacity: 0; transform: scale(0.92); max-width: 0; padding-left: 0; padding-right: 0; margin-left: 0; margin-right: 0; border-width: 0; }
 }
 .tab-exit {
-  animation: ax-tab-exit 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: ax-tab-exit var(--motion-base) cubic-bezier(0.4, 0, 1, 1) forwards;
   pointer-events: none;
   overflow: hidden;
 }
@@ -722,7 +729,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   box-shadow:
     0 18px 46px -14px rgba(0, 0, 0, 0.72),
     0 0 36px -16px rgb(var(--c-primary) / 0.18);
-  transition: box-shadow 220ms cubic-bezier(0.2, 0, 0, 1);
+  transition: box-shadow var(--motion-base) var(--motion-ease);
 }
 
 .composer-frame:focus-within {
@@ -735,7 +742,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   border-radius: 18.5px;
   background: linear-gradient(180deg, rgba(28, 29, 38, 0.96) 0%, rgba(20, 21, 28, 0.98) 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: background 220ms cubic-bezier(0.2, 0, 0, 1);
+  transition: background var(--motion-base) var(--motion-ease);
 }
 
 .composer-frame:focus-within .composer-shell {
@@ -756,7 +763,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 .find-bar-enter {
-  animation: ax-find-bar-enter 140ms cubic-bezier(0.2, 0, 0, 1);
+  animation: ax-find-bar-enter var(--motion-fast) var(--motion-ease);
 }
 
 /* Animated loading progress sweep */
@@ -782,7 +789,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 .toast-enter {
-  animation: ax-toast-enter 150ms cubic-bezier(0.2, 0, 0, 1);
+  animation: ax-toast-enter var(--motion-fast) var(--motion-ease);
 }
 
 /* Workspace micro-animations package */
@@ -791,7 +798,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 .ws-card-enter {
-  animation: wsCardEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: wsCardEnter var(--motion-slow) var(--motion-ease-spring) backwards;
 }
 
 @keyframes wsViewFade {
@@ -799,13 +806,13 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   100% { opacity: 1; transform: translateY(0); }
 }
 .ws-view-fade {
-  animation: wsViewFade 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: wsViewFade var(--motion-base) var(--motion-ease-spring);
 }
 
 .ws-folder-accordion {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: grid-template-rows var(--motion-base) var(--motion-ease-spring);
 }
 .ws-folder-accordion > * {
   overflow: hidden;
@@ -816,7 +823,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
 }
 
 .tactile-press {
-  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--motion-fast) var(--motion-ease);
 }
 .tactile-press:active:not(:disabled) {
   transform: scale(0.975);
@@ -873,7 +880,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   transform: translateX(-50%) translateY(-130%);
   opacity: 0;
   pointer-events: none;
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  transition: transform var(--motion-base) var(--motion-ease-spring), opacity var(--motion-base) var(--motion-ease);
   z-index: 60;
 }
 .zen-exit-pill.is-visible {
@@ -890,7 +897,7 @@ html[data-density="compact"] nav[aria-label="Browser navigation"] {
   .tactile-press:active:not(:disabled) { transform: none; }
   .loading-sweep-bar { animation: none; width: 60%; transform: none; }
   .tab-loading-ring, .audio-wave-bar { animation: none; }
-  .zen-exit-pill { transition: none; }
+  .zen-exit-pill, .active-tab-perimeter { transition: none; }
 }
 
 /* =========================================================================
@@ -1060,10 +1067,10 @@ html:not(.theme-dark) .empty-glow {
   position: relative;
   overflow: visible;
   transition:
-    background-color 180ms cubic-bezier(0.2, 0, 0, 1),
-    color 180ms cubic-bezier(0.2, 0, 0, 1),
-    transform 150ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 200ms cubic-bezier(0.2, 0, 0, 1);
+    background-color var(--motion-base) var(--motion-ease),
+    color var(--motion-base) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease);
 }
 
 .ws-bento-btn:hover:not(:disabled),
@@ -1257,7 +1264,7 @@ html:not(.theme-dark) .empty-glow {
 }
 
 .peek-modal-enter {
-  animation: ax-pop-in 180ms cubic-bezier(0.2, 0, 0, 1);
+  animation: ax-pop-in var(--motion-base) var(--motion-ease);
 }
 
 .ax-bookmark-icon {
@@ -1500,21 +1507,17 @@ button:hover:not(:disabled) .ax-shield-core {
   background-color: rgb(var(--c-on-surface-variant) / 0.45);
 }
 
-/* Active horizontal tab — quiet tonal elevation with subtle accent line (Dia/Arc style) */
+/* Active horizontal tab — crisp primary ring + subtle tonal elevation */
 .active-tab-perimeter {
   background-color: rgb(var(--c-surface-container));
-  border: 1px solid rgb(var(--c-outline-subtle) / 0.9);
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.18),
-    inset 0 -2px 0 rgb(var(--c-primary) / 0.85);
+  border: 1px solid rgb(var(--c-primary) / 0.38);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
   transition:
-    border-color 160ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 160ms cubic-bezier(0.2, 0, 0, 1),
-    background-color 160ms cubic-bezier(0.2, 0, 0, 1);
+    border-color var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease),
+    background-color var(--motion-base) var(--motion-ease);
 }
 
 html:not(.theme-dark) .active-tab-perimeter {
-  box-shadow:
-    0 1px 3px rgba(15, 23, 42, 0.08),
-    inset 0 -2px 0 rgb(var(--c-primary) / 0.85);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }

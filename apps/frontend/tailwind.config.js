@@ -74,9 +74,12 @@ export default {
         "mono-sm": ["12px", { lineHeight: "16px", letterSpacing: "0.2px", fontWeight: "500" }],
       },
       transitionDuration: {
-        "hover-shift": "150ms",
+        "hover-shift": "180ms",
         "focus-glow": "220ms",
         "sparkle-breathe": "3200ms",
+        fast: "120ms",
+        base: "180ms",
+        slow: "260ms",
       },
       transitionDelay: {
         "hover-shift": "0ms",
@@ -87,6 +90,7 @@ export default {
         "hover-shift": "cubic-bezier(0.2, 0, 0, 1)",
         "focus-glow": "cubic-bezier(0.2, 0, 0, 1)",
         "sparkle-breathe": "ease-in-out",
+        axiom: "cubic-bezier(0.2, 0, 0, 1)",
       },
     },
   },

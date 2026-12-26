@@ -86,9 +86,9 @@
   /* Each tab is an interactive no-drag island inside the drag region. */
   -webkit-app-region: no-drag;
   /* Entrance animation: new tabs slide in from the top + fade in. */
-  animation: ax-tab-enter 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: ax-tab-enter var(--motion-base) var(--motion-ease-spring);
   transform-origin: bottom;
-  transition: background 0.18s ease, color 0.18s ease, transform 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+  transition: background var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease), transform var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
 }
 
 @keyframes ax-tab-enter {
@@ -106,7 +106,7 @@
    adds before removing the tab from state. The tab scales down and
    fades out before unmounting. */
 .tab-item.closing {
-  animation: ax-tab-exit 0.18s ease-in forwards;
+  animation: ax-tab-exit var(--motion-base) var(--motion-ease) forwards;
   pointer-events: none;
 }
 
@@ -239,7 +239,7 @@
   color: var(--chrome-muted, var(--text-muted));
   cursor: pointer;
   border-radius: 50%;
-  transition: background 0.15s ease, transform 0.15s ease, color 0.15s ease;
+  transition: background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
 
 .close-tab-btn { width: 16px; height: 16px; font-size: 10px; cursor: default; }
@@ -275,7 +275,7 @@
   border-radius: 12px;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18), 0 3px 10px rgba(0, 0, 0, 0.08);
   -webkit-app-region: no-drag;
-  animation: ax-suggest-in 0.13s ease;
+  animation: ax-suggest-in var(--motion-fast) var(--motion-ease);
 }
 
 .tab-context-menu-separator {

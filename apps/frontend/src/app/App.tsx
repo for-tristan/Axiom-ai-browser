@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { TabBar } from "../components/layout/TabBar";
 import { VerticalTabBar } from "../components/layout/VerticalTabBar";
@@ -15,6 +15,8 @@ import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { LazyFallback } from "../components/common/LazyFallback";
 import { WorkspaceModal } from "../components/workspaces/WorkspaceModal";
 import { HomePage } from "../components/home/HomePage";
+import { NewTabCommandBar } from "../components/home/NewTabCommandBar";
+import { OnboardingModal } from "../components/onboarding/OnboardingModal";
 import { SelectionToolbar, type SelectionToolbarAction } from "../components/webview/SelectionToolbar";
 import { WebviewContextMenu, type WebviewMenuState } from "../components/webview/WebviewContextMenu";
 import { LinkPeekModal } from "../components/webview/LinkPeekModal";
@@ -49,6 +51,7 @@ import { useSplitView } from "../hooks/useSplitView";
 import { useReadingMode } from "../hooks/useReadingMode";
 import { useFindInPage } from "../hooks/useFindInPage";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
+import { useArchivedTabs, type ArchivedTab } from "../hooks/useArchivedTabs";
 import type { InternalPageId, Tab, Workspace } from "../types/browser";
 import "./App.css";
 
@@ -468,9 +471,11 @@ function App() {
 
   const {
     entries: historyEntries,
+    recentHistory,
     addEntry: addHistoryEntry,
     removeEntries: removeHistoryEntries,
     clearHistory,
+    setHistoryThumbnail,
   } = useHistory();
 
   const {
@@ -485,7 +490,17 @@ function App() {
     renameFolder,
     removeFolder,
     reorderFolders,
+    importBookmarksHtml,
   } = useBookmarks();
+
+  const {
+    archivedTabs,
+    autoArchiveHours,
+    setAutoArchiveHours,
+    archiveTabs,
+    restoreArchivedTab,
+    clearWorkspaceArchive,
+  } = useArchivedTabs();
 
   const { engineId: searchEngineId, setEngineId: setSearchEngineId } = useSearchEngine();
   const {
@@ -513,6 +528,7 @@ function App() {
     prompt: string;
     useWorkspaceContext?: boolean;
     isDeepResearch?: boolean;
+    usePageContext?: boolean;
   } | null>(null);
   const [requestedPdfPath, setRequestedPdfPath] = useState<string | null>(null);
   const [clearDataDialogOpen, setClearDataDialogOpen] = useState(false);
@@ -526,6 +542,17 @@ function App() {
       return false;
     }
   });
+  const [onboardingOpen, setOnboardingOpen] = useState(
+    () => localStorage.getItem("axiom-onboarding-completed") !== "1",
+  );
+  function handleCompleteOnboarding() {
+    try {
+      localStorage.setItem("axiom-onboarding-completed", "1");
+    } catch {
+      // ignore storage errors
+    }
+    setOnboardingOpen(false);
+  }
   const [hoverTargetUrl, setHoverTargetUrl] = useState("");
   const [htmlFullscreen, setHtmlFullscreen] = useState(false);
   const [zenMode, setZenMode] = useState(() => localStorage.getItem("axiom-zen-mode") === "1");
@@ -618,20 +645,6 @@ function App() {
       return next;
     });
   }
-
-  const recentHistory = useMemo(() => {
-    const seen = new Set<string>();
-    const out: { title: string; url: string; visitedAt?: number }[] = [];
-    for (const entry of historyEntries) {
-      if (!entry.url || !/^https?:\/\//i.test(entry.url)) continue;
-      const key = entry.url.replace(/\/$/, "").toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({ title: entry.title, url: entry.url, visitedAt: entry.visitedAt });
-      if (out.length >= 6) break;
-    }
-    return out;
-  }, [historyEntries]);
 
   const [toast, setToast] = useState<ToastData | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -797,7 +810,13 @@ function App() {
     const wcId = safeGetWebContentsId(wv);
     if (wcId == null || !window.electronAPI?.captureWebviewThumbnail) return;
     void window.electronAPI.captureWebviewThumbnail(wcId).then((dataUrl) => {
-      if (dataUrl) setTabThumbnail(tabId, dataUrl);
+      if (!dataUrl) return;
+      setTabThumbnail(tabId, dataUrl);
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      const tabUrl = (tab?.url || tab?.initialUrl || "").trim();
+      if (/^https?:\/\//i.test(tabUrl)) {
+        setHistoryThumbnail(tabUrl, dataUrl);
+      }
     });
   }
 
@@ -962,6 +981,87 @@ function App() {
     }, 60_000);
     return () => window.clearInterval(interval);
   }, []);
+
+  const aiRequestIdRef = useRef(1);
+  const handleAskCurrentPage = useCallback((prompt: string) => {
+    setAiOpen(true);
+    aiRequestIdRef.current += 1;
+    setPendingAiRequest({
+      id: aiRequestIdRef.current,
+      prompt,
+      usePageContext: true,
+    });
+  }, []);
+
+  // Auto-archive inactive tabs when configured in Settings.
+  const archiveActionsRef = useRef({ archiveTabs, closeTab, activeWorkspaceId });
+  useEffect(() => {
+    archiveActionsRef.current = { archiveTabs, closeTab, activeWorkspaceId };
+  });
+  useEffect(() => {
+    if (autoArchiveHours <= 0) return;
+    const thresholdMs = autoArchiveHours * 3600_000;
+    const interval = window.setInterval(() => {
+      const now = Date.now();
+      const {
+        archiveTabs: runArchive,
+        closeTab: runCloseTab,
+        activeWorkspaceId: currentWsId,
+      } = archiveActionsRef.current;
+      const currentTabs = tabsRef.current;
+      const remainingByWs = new Map<string, number>();
+      for (const tab of currentTabs) {
+        if (tab.closing) continue;
+        const wsId = tab.workspaceId ?? currentWsId;
+        remainingByWs.set(wsId, (remainingByWs.get(wsId) ?? 0) + 1);
+      }
+
+      const itemsToArchive: Array<{
+        title: string;
+        url: string;
+        favicon?: string;
+        workspaceId: string;
+      }> = [];
+      const tabIdsToClose: number[] = [];
+
+      for (const tab of currentTabs) {
+        if (
+          tab.active ||
+          tab.pinned ||
+          tab.internalPage ||
+          tab.audible ||
+          tab.closing ||
+          splitTabIdsRef.current.has(tab.id)
+        ) {
+          continue;
+        }
+        const tabUrl = (tab.url || tab.initialUrl || "").trim();
+        if (!/^https?:\/\//i.test(tabUrl)) continue;
+        if (now - (tab.lastActiveAt ?? now) <= thresholdMs) continue;
+
+        const wsId = tab.workspaceId ?? currentWsId;
+        const remaining = remainingByWs.get(wsId) ?? 0;
+        if (remaining <= 1) continue;
+
+        remainingByWs.set(wsId, remaining - 1);
+        itemsToArchive.push({
+          title: tab.title || hostnameOf(tabUrl),
+          url: tabUrl,
+          favicon: tab.favicon,
+          workspaceId: wsId,
+        });
+        tabIdsToClose.push(tab.id);
+      }
+
+      if (itemsToArchive.length > 0) {
+        runArchive(itemsToArchive);
+        for (const id of tabIdsToClose) {
+          runCloseTab(id);
+        }
+      }
+    }, 5 * 60_000);
+    return () => window.clearInterval(interval);
+  }, [autoArchiveHours]);
 
   const isActiveTabOnHome = !activeTab || (!activeTab.initialUrl && !activeTab.internalPage);
   const effectiveCanGoBack = !isActiveTabOnHome;
@@ -1955,6 +2055,12 @@ function App() {
     showToast("Saved clip to workspace", "bookmark_added");
   }
 
+  function handleRestoreArchivedTab(item: ArchivedTab) {
+    restoreArchivedTab(item.id);
+    addTab(item.url, item.title, item.workspaceId);
+    setAddressQuery(item.url);
+  }
+
   function renderWorkspaceHub() {
     const embeddedSidebar = !verticalTabs ? (
       <VerticalTabBar
@@ -2032,10 +2138,14 @@ function App() {
         audibleTabs={audibleTabs}
         onMuteAllAudio={handleMuteAllAudio}
         onTidyTabs={handleTidyWorkspaceTabs}
+        archivedTabs={archivedTabs}
+        onRestoreArchivedTab={handleRestoreArchivedTab}
+        onClearWorkspaceArchive={() => clearWorkspaceArchive(activeWorkspaceId)}
       />
     ) : undefined;
 
     return (
+      <div className="flex-1 min-h-0 h-full w-full flex flex-col bg-surface overflow-clip">
       <Suspense fallback={<LazyFallback />}>
         <LazyWorkspaceOverview
           key={activeWorkspaceId}
@@ -2091,13 +2201,46 @@ function App() {
           onOpenWorkspacePdf={handleOpenWorkspacePdf}
         />
       </Suspense>
+      </div>
     );
   }
 
   function renderNewTabContent() {
     const dest = localStorage.getItem("axiom-new-tab-dest");
     if (dest === "workspace-hub") return renderWorkspaceHub();
-    if (dest === "blank") return <div className="flex-1 bg-surface" />;
+    if (dest === "blank") return <div className="flex-1 min-h-0 h-full bg-surface" />;
+    if (dest === "command-bar") {
+      return (
+        <NewTabCommandBar
+          activeWorkspace={activeWorkspace}
+          openTabs={workspaceTabs
+            .filter((t) => !t.closing && (t.url || t.initialUrl))
+            .map((t) => ({
+              id: t.id,
+              title: t.title,
+              url: t.url || t.initialUrl || "",
+              favicon: t.favicon,
+            }))}
+          bookmarks={bookmarks}
+          recentHistory={recentHistory}
+          shortcuts={shortcuts}
+          onNavigate={navigateTo}
+          onSelectTab={(id) => {
+            selectTab(id);
+            setAddressQuery(tabs.find((t) => t.id === id)?.url ?? "");
+          }}
+          onAskAI={(prompt) => {
+            setAiOpen(true);
+            setPendingAiRequest({ id: Date.now(), prompt });
+            setQuery("");
+          }}
+          hasWallpaper={Boolean(
+            bgImage && !activeTab?.initialUrl && !activeTab?.internalPage,
+          )}
+          bgIsDark={bgIsDark}
+        />
+      );
+    }
     return (
       <HomePage
         activeWorkspace={activeWorkspace}
@@ -2125,7 +2268,9 @@ function App() {
         }}
         bookmarks={bookmarks}
         recentHistory={recentHistory}
-        hasWallpaper={Boolean(bgImage)}
+        hasWallpaper={Boolean(
+          bgImage && !activeTab?.initialUrl && !activeTab?.internalPage,
+        )}
         bgIsDark={bgIsDark}
       />
     );
@@ -2156,6 +2301,7 @@ function App() {
 
     if (tab.internalPage === "settings") {
       return (
+        <div className="flex-1 min-h-0 h-full w-full flex flex-col bg-surface overflow-clip">
         <Suspense fallback={<LazyFallback />}>
         <LazySettingsPage
           isDark={isDark}
@@ -2182,13 +2328,18 @@ function App() {
           onUiFontChange={setUiFontId}
           uiDensity={uiDensity}
           onUiDensityChange={setUiDensity}
+          autoArchiveHours={autoArchiveHours}
+          onAutoArchiveHoursChange={setAutoArchiveHours}
+          onLaunchOnboarding={() => setOnboardingOpen(true)}
         />
         </Suspense>
+        </div>
       );
     }
 
     if (tab.internalPage === "bookmarks") {
       return (
+        <div className="flex-1 min-h-0 h-full w-full flex flex-col bg-surface overflow-clip">
         <Suspense fallback={<LazyFallback />}>
         <LazyBookmarksPage
           bookmarks={bookmarks}
@@ -2203,11 +2354,13 @@ function App() {
           onReorderFolders={reorderFolders}
         />
         </Suspense>
+        </div>
       );
     }
 
     if (tab.internalPage === "history") {
       return (
+        <div className="flex-1 min-h-0 h-full w-full flex flex-col bg-surface overflow-clip">
         <Suspense fallback={<LazyFallback />}>
         <LazyHistoryPage
           entries={historyEntries}
@@ -2216,11 +2369,13 @@ function App() {
           onClearAll={clearHistory}
         />
         </Suspense>
+        </div>
       );
     }
 
     if (tab.internalPage === "downloads") {
       return (
+        <div className="flex-1 min-h-0 h-full w-full flex flex-col bg-surface overflow-clip">
         <Suspense fallback={<LazyFallback />}>
         <LazyDownloadsPanel
           downloads={downloads}
@@ -2238,6 +2393,7 @@ function App() {
           onShowInFolder={showDownloadedInFolder}
         />
         </Suspense>
+        </div>
       );
     }
 
@@ -2324,11 +2480,26 @@ function App() {
     }
   }
 
+  const newTabDest = (() => {
+    try {
+      return localStorage.getItem("axiom-new-tab-dest");
+    } catch {
+      return null;
+    }
+  })();
+  const showHomeWallpaper = Boolean(
+    bgImage &&
+      !activeTab?.initialUrl &&
+      !activeTab?.internalPage &&
+      newTabDest !== "blank" &&
+      newTabDest !== "workspace-hub",
+  );
+
   return (
     <div
       className="w-full h-full flex flex-col bg-surface text-on-surface overflow-hidden"
       style={{
-        ...(bgImage && !activeTab?.initialUrl && !activeTab?.internalPage
+        ...(showHomeWallpaper
           ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" }
           : { backgroundImage: "none" }),
       }}
@@ -2507,6 +2678,7 @@ function App() {
             showToast(ok ? "Workspace session cleared" : "Couldn't clear workspace session", ok ? "delete_sweep" : "error");
           });
         }}
+        onAskCurrentPage={handleAskCurrentPage}
       />
       {bookmarksBarOpen && !zenMode && (
         <BookmarksBar
@@ -2639,6 +2811,9 @@ function App() {
             audibleTabs={audibleTabs}
             onMuteAllAudio={handleMuteAllAudio}
             onTidyTabs={handleTidyWorkspaceTabs}
+            archivedTabs={archivedTabs}
+            onRestoreArchivedTab={handleRestoreArchivedTab}
+            onClearWorkspaceArchive={() => clearWorkspaceArchive(activeWorkspaceId)}
           />
           </div>
         )}
@@ -2892,7 +3067,9 @@ function App() {
           ) : (
             <>
               {/* Internal axiom:// pages — normal single-pane mode */}
-          {activeTab?.internalPage === "settings" && (
+          {activeTab?.internalPage && (
+            <div className="flex-1 min-h-0 h-full w-full flex flex-col bg-surface overflow-clip">
+          {activeTab.internalPage === "settings" && (
             <Suspense fallback={<LazyFallback />}>
             <LazySettingsPage
               isDark={isDark}
@@ -2919,11 +3096,14 @@ function App() {
               onUiFontChange={setUiFontId}
               uiDensity={uiDensity}
               onUiDensityChange={setUiDensity}
+              autoArchiveHours={autoArchiveHours}
+              onAutoArchiveHoursChange={setAutoArchiveHours}
+              onLaunchOnboarding={() => setOnboardingOpen(true)}
             />
             </Suspense>
           )}
 
-          {activeTab?.internalPage === "bookmarks" && (
+          {activeTab.internalPage === "bookmarks" && (
             <Suspense fallback={<LazyFallback />}>
             <LazyBookmarksPage
               bookmarks={bookmarks}
@@ -2940,7 +3120,7 @@ function App() {
             </Suspense>
           )}
 
-          {activeTab?.internalPage === "history" && (
+          {activeTab.internalPage === "history" && (
             <Suspense fallback={<LazyFallback />}>
             <LazyHistoryPage
               entries={historyEntries}
@@ -2951,7 +3131,7 @@ function App() {
             </Suspense>
           )}
 
-          {activeTab?.internalPage === "downloads" && (
+          {activeTab.internalPage === "downloads" && (
             <Suspense fallback={<LazyFallback />}>
             <LazyDownloadsPanel
               downloads={downloads}
@@ -2974,9 +3154,9 @@ function App() {
             </Suspense>
           )}
 
-          {activeTab?.internalPage === "workspaces" && renderWorkspaceHub()}
+          {activeTab.internalPage === "workspaces" && renderWorkspaceHub()}
 
-          {activeTab?.internalPage === "pdf" && activeTab?.pdfPath && (
+          {activeTab.internalPage === "pdf" && activeTab.pdfPath && (
             <Suspense fallback={<LazyFallback />}>
               <LazyPdfViewer
                 pdfPath={activeTab.pdfPath}
@@ -2987,6 +3167,8 @@ function App() {
                 }}
               />
             </Suspense>
+          )}
+            </div>
           )}
 
           {!activeTab?.initialUrl && !activeTab?.internalPage && renderNewTabContent()}
@@ -3069,6 +3251,14 @@ function App() {
             }
           }}
           onSaveResearchReport={(report) => {
+            if (
+              !report.markdown?.trim() ||
+              /^(?:AI Assistant couldn['’]?t reach the backend server\.|Unable to reach the AI backend\.)/i.test(
+                report.markdown.trim(),
+              )
+            ) {
+              return;
+            }
             addReport({
               workspaceId: activeWorkspaceId,
               title: report.title,
@@ -3293,6 +3483,20 @@ function App() {
           setClearDataDialogOpen(false);
           void handleClearBrowsingData();
         }}
+      />
+      <OnboardingModal
+        isOpen={onboardingOpen}
+        onComplete={handleCompleteOnboarding}
+        onClose={handleCompleteOnboarding}
+        themeMode={themeMode}
+        onSetThemeMode={setThemeMode}
+        brandAccentId={brandAccentId}
+        onBrandAccentChange={setBrandAccentId}
+        uiFontId={uiFontId}
+        onUiFontChange={setUiFontId}
+        uiDensity={uiDensity}
+        onUiDensityChange={setUiDensity}
+        onImportBookmarksHtml={importBookmarksHtml}
       />
       {!verticalTabs && audibleTabs.length > 0 && (
         <NowPlayingChip

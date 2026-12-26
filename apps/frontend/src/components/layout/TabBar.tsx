@@ -296,7 +296,7 @@ export const TabBar: React.FC<TabBarProps> = ({
         {
           kind: 'item',
           label: 'Close tab',
-          disabled: singleTab || menuTab?.internalPage === 'workspaces',
+          disabled: singleTab,
           action: () => onCloseTabById(menu.id),
         },
         {
@@ -500,7 +500,7 @@ export const TabBar: React.FC<TabBarProps> = ({
           if (event.button === 1) event.preventDefault();
         }}
         onAuxClick={(event) => {
-          if (event.button === 1 && !isSpecialWorkspaces) {
+          if (event.button === 1 && !singleTab) {
             event.preventDefault();
             onCloseTab(event as unknown as MouseEvent, tab.id);
           }
@@ -574,19 +574,17 @@ export const TabBar: React.FC<TabBarProps> = ({
             vertical_split
           </span>
         )}
-        {!isSpecialWorkspaces && (
-          <button
-            type="button"
-            className={`ml-gutter-sm w-4 h-4 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-opacity transition-colors duration-hover-shift shrink-0
-              ${singleTab ? "opacity-0 pointer-events-none" : isActive ? "opacity-100" : "opacity-60 group-hover:opacity-100"}`}
-            onClick={(e) => onCloseTab(e, tab.id)}
-            title="Close tab (Ctrl+W)"
-            aria-label={`Close ${tab.title}`}
-            disabled={singleTab}
-          >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className={`ml-gutter-sm w-4 h-4 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-opacity transition-colors duration-hover-shift shrink-0
+            ${singleTab ? "opacity-0 pointer-events-none" : isActive ? "opacity-100" : "opacity-60 group-hover:opacity-100"}`}
+          onClick={(e) => onCloseTab(e, tab.id)}
+          title="Close tab"
+          aria-label={`Close ${tab.title}`}
+          disabled={singleTab}
+        >
+          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
+        </button>
       </div>
     );
   };
@@ -823,7 +821,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                 key={item.label}
                 type="button"
                 role="menuitem"
-                className={`w-full flex items-center justify-between gap-gutter-md px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-hover-shift ${index === highlighted ? "bg-surface-container-high" : ""}`}
+                className={`w-full flex items-center justify-between gap-gutter-md px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface outline-none focus:outline-none focus-visible:outline-none hover:bg-surface-container-high transition-colors duration-hover-shift ${index === highlighted ? "bg-surface-container-high" : ""}`}
                 aria-disabled={item.disabled}
                 disabled={item.disabled}
                 autoFocus={index === highlighted}

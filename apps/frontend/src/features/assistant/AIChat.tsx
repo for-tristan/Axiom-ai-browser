@@ -46,6 +46,7 @@ export interface PendingAiRequest {
   prompt: string;
   useWorkspaceContext?: boolean;
   isDeepResearch?: boolean;
+  usePageContext?: boolean;
 }
 
 export interface WorkspaceTabRef {
@@ -318,6 +319,16 @@ function extractSummary(markdown: string): string {
   return cleaned.length > 220 ? `${cleaned.slice(0, 217)}…` : cleaned;
 }
 
+const REPORT_ERROR_TEXT_RE =
+  /^(?:AI Assistant couldn['’]?t reach the backend server\.|Unable to reach the AI backend\.|Request failed:\s)/i;
+
+function isErrorOrEmptyReportMessage(msg: ChatMessage): boolean {
+  if (!msg.text || !msg.text.trim()) return true;
+  if (msg.isError) return true;
+  if (msg.text.trim() === OFFLINE_ERROR_MESSAGE) return true;
+  return REPORT_ERROR_TEXT_RE.test(msg.text.trim());
+}
+
 export function AIChat({
   isOpen,
   onClose,
@@ -549,7 +560,7 @@ export function AIChat({
   };
 
   const handleExportThreadAsReport = () => {
-    const validAssistant = messages.filter((m) => m.role === "assistant" && !m.isError && m.text.trim().length > 0);
+    const validAssistant = messages.filter((m) => m.role === "assistant" && !isErrorOrEmptyReportMessage(m));
     if (validAssistant.length === 0) return;
     const rawTitle = activeThread?.title && activeThread.title !== "New chat"
       ? activeThread.title
@@ -566,7 +577,7 @@ export function AIChat({
         if (m.role === "user") {
           const clean = m.text.replace(/\s+/g, " ").trim();
           pendingHeading = clean.length > 72 ? `${clean.slice(0, 69).trimEnd()}…` : clean;
-        } else if (!m.isError && m.text.trim().length > 0) {
+        } else if (!isErrorOrEmptyReportMessage(m)) {
           if (pendingHeading && validAssistant.length > 1) {
             blocks.push(`## ${pendingHeading}\n\n${m.text.trim()}`);
           } else {
@@ -1382,7 +1393,7 @@ export function AIChat({
 
   const handleSaveReport = useCallback(
     (msg: ChatMessage, userPrompt: string, isPdf: boolean) => {
-      if (!onSaveResearchReport || !msg.text.trim()) return;
+      if (!onSaveResearchReport || isErrorOrEmptyReportMessage(msg)) return;
       const title =
         userPrompt.trim().length > 0
           ? userPrompt.trim().slice(0, 72)
@@ -1414,6 +1425,7 @@ export function AIChat({
     options?: {
       useWorkspaceContext?: boolean;
       isDeepResearch?: boolean;
+      usePageContext?: boolean;
       forcePanel?: "chat" | "pdf";
       regenerateTargetId?: string;
       overrideAttachedTabs?: WorkspaceTabRef[];
@@ -1437,9 +1449,12 @@ export function AIChat({
       ? [...options.overrideAttachedTabs]
       : [...attachedTabs];
     const hasAttachedTabs = tabsToExtract.length > 0;
-    const explicitWebMode = chatMode === "web" && !options?.useWorkspaceContext && !isDeepResearch;
+    const forcePageContext = options?.usePageContext === true;
+    const explicitWebMode =
+      chatMode === "web" && !options?.useWorkspaceContext && !forcePageContext && !isDeepResearch;
     const useWorkspaceContext = Boolean(
-      (options?.useWorkspaceContext || (!explicitWebMode && contextScope === "workspace")) &&
+      (options?.useWorkspaceContext ||
+        (!explicitWebMode && !forcePageContext && contextScope === "workspace")) &&
         getWorkspaceContent,
     );
 
@@ -1526,8 +1541,9 @@ export function AIChat({
     // - Web Search mode NEVER forces isPageMode = true even when an active tab is open!
     // - Only include page/workspace context in Page/Workspace mode or when @tab mentions are attached.
     let pageContent: string | null = null;
-    const wantsCurrentPage =
-      !explicitWebMode && !useWorkspaceContext && contextScope === "page" && !!(activeUrl && getPageContent);
+    const wantsCurrentPage = forcePageContext
+      ? Boolean(activeUrl && getPageContent)
+      : !explicitWebMode && !useWorkspaceContext && contextScope === "page" && !!(activeUrl && getPageContent);
     const isPageMode = !explicitWebMode && (useWorkspaceContext || wantsCurrentPage || hasAttachedTabs);
 
     const contextSections: string[] = [];
@@ -1660,6 +1676,17 @@ export function AIChat({
       }
       setIsTyping(false);
 
+      const canAutoSaveReport =
+        isDeepResearch &&
+        Boolean(onSaveResearchReport) &&
+        !isErrorOrEmptyReportMessage({
+          id: botMsgId,
+          role: "assistant",
+          text: fullText,
+          time: botTime,
+          isDeepResearch,
+        });
+
       const charsPerFrame = Math.max(1, Math.ceil(fullText.length / 150));
       let charIndex = 0;
       const typeInterval = setInterval(() => {
@@ -1674,7 +1701,7 @@ export function AIChat({
                   ...m,
                   text: partial,
                   complete: isComplete,
-                  savedAsReport: isComplete && isDeepResearch && !!onSaveResearchReport
+                  savedAsReport: isComplete && canAutoSaveReport
                     ? true
                     : m.savedAsReport,
                 }
@@ -1687,7 +1714,7 @@ export function AIChat({
           if (typeIntervalRef.current === typeInterval) {
             typeIntervalRef.current = null;
           }
-          if (isDeepResearch && onSaveResearchReport) {
+          if (canAutoSaveReport && onSaveResearchReport) {
             const sources = citations
               .filter((c) => Boolean(c.url))
               .map((c) => ({ title: c.title || c.url, url: c.url }));
@@ -1775,12 +1802,13 @@ export function AIChat({
   useEffect(() => {
     if (!pendingAiRequest || pendingAiRequest.id === lastConsumedAiRequestIdRef.current) return;
     lastConsumedAiRequestIdRef.current = pendingAiRequest.id;
-    const { prompt, useWorkspaceContext, isDeepResearch } = pendingAiRequest;
+    const { prompt, useWorkspaceContext, isDeepResearch, usePageContext } = pendingAiRequest;
     queueMicrotask(() => {
       setActivePanel("chat");
       void sendMessageRef.current(prompt, {
         useWorkspaceContext,
         isDeepResearch,
+        usePageContext,
         forcePanel: "chat",
       });
       onPendingPromptConsumed?.();
@@ -2100,7 +2128,11 @@ export function AIChat({
                         </span>
                         <span>{isSavedNote ? "Saved" : isSavingNote ? "Saving…" : "Save as Note"}</span>
                       </button>
-                      {m.isDeepResearch && onSaveResearchReport && !m.savedAsReport && (
+                      {m.isDeepResearch &&
+                        onSaveResearchReport &&
+                        !m.savedAsReport &&
+                        isComplete &&
+                        !isErrorOrEmptyReportMessage(m) && (
                         <button
                           type="button"
                           className="ai-msg-action-btn"

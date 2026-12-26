@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 import type { SearchEngineId } from "../../hooks/useSearchEngine";
 import type { BookmarkEntry } from "../../hooks/useBookmarks";
 import type { Shortcut, Workspace } from "../../types/browser";
@@ -22,9 +22,135 @@ export interface HomePageProps {
   onRemoveShortcut: (id: string) => void;
   onOpenAddShortcut: () => void;
   bookmarks: BookmarkEntry[];
-  recentHistory?: { title: string; url: string; visitedAt?: number }[];
+  recentHistory?: {
+    title: string;
+    url: string;
+    visitedAt?: number;
+    favicon?: string;
+    thumbnail?: string;
+  }[];
   hasWallpaper?: boolean;
   bgIsDark?: boolean;
+}
+
+interface ContinueItem {
+  key: string;
+  title: string;
+  url: string;
+  favicon?: string;
+  thumbnail?: string;
+}
+
+const DOMAIN_TINT_PALETTE = [
+  "#6D5CF6",
+  "#3B82F6",
+  "#10B981",
+  "#F59E0B",
+  "#EC4899",
+  "#06B6D4",
+];
+
+function getDomainTint(host: string): string {
+  let hash = 0;
+  for (let i = 0; i < host.length; i++) {
+    hash = (hash * 31 + host.charCodeAt(i)) | 0;
+  }
+  return DOMAIN_TINT_PALETTE[Math.abs(hash) % DOMAIN_TINT_PALETTE.length];
+}
+
+function ContinueBrowsingCard({
+  item,
+  workspaceColor,
+  onNavigate,
+}: {
+  item: ContinueItem;
+  workspaceColor: string;
+  onNavigate: (url: string) => void;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const host = hostOf(item.url);
+  const domainTint = getDomainTint(host);
+  const showThumbnail = Boolean(item.thumbnail && failedSrc !== item.thumbnail);
+
+  return (
+    <button
+      type="button"
+      onClick={() => onNavigate(item.url)}
+      className="group glass-tile rounded-lg overflow-hidden flex flex-col text-left transition-all duration-hover-shift ease-hover-shift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
+    >
+      {/* Top 16:9-ish preview area */}
+      <div className="relative w-full h-24 overflow-hidden bg-surface-container-low border-b border-outline-subtle/70">
+        {showThumbnail ? (
+          <>
+            <img
+              src={item.thumbnail}
+              alt=""
+              loading="lazy"
+              className="w-full h-full object-cover object-top transition-transform duration-hover-shift ease-hover-shift group-hover:scale-[1.03]"
+              onError={() => setFailedSrc(item.thumbnail ?? null)}
+            />
+            <span
+              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/15"
+              aria-hidden="true"
+            />
+          </>
+        ) : (
+          <div
+            className="relative w-full h-full flex flex-col"
+            style={{
+              backgroundImage: `radial-gradient(110% 85% at 15% 15%, ${domainTint}24, transparent 62%), radial-gradient(95% 80% at 88% 88%, ${workspaceColor}20, transparent 62%)`,
+            }}
+          >
+            {/* Subtle mini browser chrome & content wireframe */}
+            <div
+              className="h-4 px-2.5 flex items-center gap-1.5 border-b border-outline-subtle/40 bg-surface-container/40"
+              aria-hidden="true"
+            >
+              <span className="w-1 h-1 rounded-full bg-on-surface-variant/30" />
+              <span className="w-1 h-1 rounded-full bg-on-surface-variant/25" />
+              <span className="w-1 h-1 rounded-full bg-on-surface-variant/20" />
+              <span className="ml-1 h-1.5 w-16 rounded-full bg-on-surface/10" />
+            </div>
+            <div className="px-3 pt-2.5 flex flex-col gap-1.5 opacity-70" aria-hidden="true">
+              <span className="h-1.5 w-2/5 rounded-full bg-on-surface/10" />
+              <span className="h-1 w-4/5 rounded-full bg-on-surface/[0.07]" />
+              <span className="h-1 w-3/5 rounded-full bg-on-surface/[0.05]" />
+            </div>
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className="w-9 h-9 rounded-md bg-surface-container/90 backdrop-blur-sm border border-outline-subtle/80 shadow-sm flex items-center justify-center transition-transform duration-hover-shift ease-hover-shift group-hover:scale-105">
+                <SiteFavicon
+                  url={item.url}
+                  favicon={item.favicon}
+                  className="w-4 h-4 rounded-sm object-contain"
+                  iconClassName="text-[18px] text-on-surface-variant"
+                />
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom metadata row */}
+      <div className="w-full px-gutter-md py-gutter-sm flex items-center gap-gutter-sm min-w-0">
+        <span className="w-6 h-6 rounded-sm bg-surface-container border border-outline-subtle/80 flex items-center justify-center shrink-0">
+          <SiteFavicon
+            url={item.url}
+            favicon={item.favicon}
+            className="w-3.5 h-3.5 rounded-sm object-contain"
+            iconClassName="text-[14px] text-on-surface-variant"
+          />
+        </span>
+        <span className="min-w-0 flex-1 flex flex-col">
+          <span className="font-label text-label-md text-on-surface truncate">
+            {item.title || host}
+          </span>
+          <span className="font-body text-body-sm text-on-surface-variant truncate">
+            {host}
+          </span>
+        </span>
+      </div>
+    </button>
+  );
 }
 
 function getGreeting(): string {
@@ -62,12 +188,14 @@ export function HomePage({
   hasWallpaper = false,
   bgIsDark = true,
 }: HomePageProps) {
-  const continueItems: { key: string; title: string; url: string; favicon?: string }[] =
+  const continueItems: ContinueItem[] =
     recentHistory && recentHistory.length > 0
       ? recentHistory.slice(0, 3).map((item, idx) => ({
           key: `${item.url}-${item.visitedAt ?? idx}`,
           title: item.title,
           url: item.url,
+          favicon: item.favicon,
+          thumbnail: item.thumbnail,
         }))
       : bookmarks.slice(0, 3).map((bm) => ({
           key: bm.id,
@@ -123,7 +251,7 @@ export function HomePage({
           ? bgIsDark
             ? "linear-gradient(180deg, rgba(8, 10, 16, 0.52) 0%, rgba(8, 10, 16, 0.28) 44%, rgba(8, 10, 16, 0.58) 100%)"
             : "linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.34) 44%, rgba(255, 255, 255, 0.62) 100%)"
-          : `radial-gradient(640px 260px at 50% 0%, ${activeWorkspace.color}14, transparent 70%)`,
+          : `radial-gradient(720px 300px at 50% -4%, ${activeWorkspace.color}22, transparent 68%), radial-gradient(480px 260px at 85% 12%, ${activeWorkspace.color}12, transparent 65%), radial-gradient(420px 240px at 14% 18%, ${activeWorkspace.color}0d, transparent 68%)`,
       }}
     >
       <div className="w-full max-w-3xl flex flex-col items-center gap-section-sm my-auto">
@@ -206,29 +334,12 @@ export function HomePage({
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
               {continueItems.map((item) => (
-                <button
+                <ContinueBrowsingCard
                   key={item.key}
-                  type="button"
-                  onClick={() => onNavigate(item.url)}
-                  className="glass-tile rounded-lg p-gutter-md flex items-center gap-gutter-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-focus"
-                >
-                  <span className="w-9 h-9 rounded-md bg-surface-container border border-outline-subtle flex items-center justify-center shrink-0">
-                    <SiteFavicon
-                      url={item.url}
-                      favicon={item.favicon}
-                      className="w-4 h-4 rounded-sm object-contain"
-                      iconClassName="text-[16px]"
-                    />
-                  </span>
-                  <span className="min-w-0 flex-1 flex flex-col">
-                    <span className="font-label text-label-md text-on-surface truncate">
-                      {item.title || hostOf(item.url)}
-                    </span>
-                    <span className="font-body text-body-sm text-on-surface-variant truncate">
-                      {hostOf(item.url)}
-                    </span>
-                  </span>
-                </button>
+                  item={item}
+                  workspaceColor={activeWorkspace.color}
+                  onNavigate={onNavigate}
+                />
               ))}
             </div>
           </section>

@@ -46,6 +46,26 @@ const DEFAULT_BOOKMARKS: BookmarkEntry[] = [
 
 const DEFAULT_FOLDERS = ["Design Systems", "AI Research", "Reading List"];
 
+function normalizeBookmarkUrl(url: string): string {
+  return url.trim().replace(/\/+$/, "").toLowerCase();
+}
+
+function createBookmarkEntry(
+  title: string,
+  url: string,
+  favicon?: string,
+  folder?: string,
+): BookmarkEntry {
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    title: title.trim() || url,
+    url: url.trim(),
+    favicon,
+    createdAt: Date.now(),
+    folder: folder || undefined,
+  };
+}
+
 function readJSON<T>(key: string, fallback: T): T {
   try {
     const saved = localStorage.getItem(key);
@@ -82,20 +102,13 @@ export function useBookmarks() {
 
   const isBookmarked = (url?: string) => {
     if (!url) return false;
-    const cleanUrl = url.replace(/\/$/, "").toLowerCase();
-    return bookmarks.some((b) => b.url.replace(/\/$/, "").toLowerCase() === cleanUrl);
+    const cleanUrl = normalizeBookmarkUrl(url);
+    return bookmarks.some((b) => normalizeBookmarkUrl(b.url) === cleanUrl);
   };
 
   const addBookmark = (title: string, url: string, favicon?: string, folder?: string) => {
     if (!url || isBookmarked(url)) return;
-    const newBookmark: BookmarkEntry = {
-      id: `${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-      title: title || url,
-      url,
-      favicon,
-      createdAt: Date.now(),
-      folder: folder || undefined,
-    };
+    const newBookmark = createBookmarkEntry(title, url, favicon, folder);
     setBookmarks((prev) => [newBookmark, ...prev]);
   };
 
@@ -104,8 +117,8 @@ export function useBookmarks() {
   };
 
   const removeBookmarkByUrl = (url: string) => {
-    const cleanUrl = url.replace(/\/$/, "").toLowerCase();
-    setBookmarks((prev) => prev.filter((b) => b.url.replace(/\/$/, "").toLowerCase() !== cleanUrl));
+    const cleanUrl = normalizeBookmarkUrl(url);
+    setBookmarks((prev) => prev.filter((b) => normalizeBookmarkUrl(b.url) !== cleanUrl));
   };
 
   const toggleBookmark = (title: string, url: string, favicon?: string): boolean => {
@@ -116,6 +129,40 @@ export function useBookmarks() {
       addBookmark(title, url, favicon);
       return true;
     }
+  };
+
+  /** Import Netscape HTML bookmarks, deduplicating against existing URLs, and return the imported count. */
+  const importBookmarksHtml = (htmlText: string): number => {
+    if (!htmlText || !htmlText.trim()) return 0;
+
+    const doc = new DOMParser().parseFromString(htmlText, "text/html");
+    const anchors = Array.from(doc.querySelectorAll("a[href]"));
+    const seenUrls = new Set(bookmarks.map((b) => normalizeBookmarkUrl(b.url)));
+    const imported: BookmarkEntry[] = [];
+
+    for (const anchor of anchors) {
+      const rawHref = (anchor.getAttribute("href") ?? "").trim();
+      if (!/^https?:\/\//i.test(rawHref)) continue;
+
+      const normalized = normalizeBookmarkUrl(rawHref);
+      if (seenUrls.has(normalized)) continue;
+      seenUrls.add(normalized);
+
+      const rawTitle = (anchor.textContent ?? "").trim();
+      const iconAttr = (anchor.getAttribute("icon") ?? "").trim();
+      const favicon = /^(https?:|data:image\/)/i.test(iconAttr) ? iconAttr : undefined;
+      imported.push(createBookmarkEntry(rawTitle || rawHref, rawHref, favicon));
+    }
+
+    if (imported.length > 0) {
+      setBookmarks((prev) => {
+        const existing = new Set(prev.map((b) => normalizeBookmarkUrl(b.url)));
+        const fresh = imported.filter((entry) => !existing.has(normalizeBookmarkUrl(entry.url)));
+        return fresh.length > 0 ? [...fresh, ...prev] : prev;
+      });
+    }
+
+    return imported.length;
   };
 
   /** Move a bookmark into a folder (pass undefined to unsort). */
@@ -176,6 +223,7 @@ export function useBookmarks() {
     removeBookmark,
     removeBookmarkByUrl,
     toggleBookmark,
+    importBookmarksHtml,
     moveBookmark,
     addFolder,
     renameFolder,
