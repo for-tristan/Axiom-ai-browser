@@ -168,26 +168,30 @@ class _MainMenuSheetState extends State<MainMenuSheet> {
               ]),
               _MenuSection('Library, Security & Data', [
                 _MenuRow(
-                  icon: Icons.folder_outlined,
-                  title: 'Workspace',
+                  icon: Icons.workspaces_outline,
+                  title: 'Workspaces',
+                  badge: const Color(0xFF8B7CFF),
                   trailing: const _Chevron(),
                   onTap: _openWorkspace,
                 ),
                 _MenuRow(
                   icon: Icons.bookmarks,
                   title: 'Bookmarks',
+                  badge: const Color(0xFFFFC266),
                   trailing: const _Chevron(),
                   onTap: () => _run(widget.onBookmarks),
                 ),
                 _MenuRow(
                   icon: Icons.history,
                   title: 'History',
+                  badge: const Color(0xFF66C2FF),
                   trailing: const _Chevron(),
                   onTap: () => _run(widget.onHistory),
                 ),
                 _MenuRow(
                   icon: Icons.download,
                   title: 'Downloads',
+                  badge: const Color(0xFF66E0A3),
                   trailing: const _Chevron(),
                   onTap: () => _run(widget.onDownloads),
                 ),
@@ -216,6 +220,12 @@ class _MainMenuSheetState extends State<MainMenuSheet> {
                 ),
               ]),
               _MenuSection('Page Actions & Tools', [
+                _MenuRow(
+                  icon: Icons.chrome_reader_mode,
+                  title: 'Reading Mode',
+                  badge: const Color(0xFFFF9F6B),
+                  onTap: () => _toast('Reading Mode is not available yet'),
+                ),
                 _MenuRow(
                   icon: Icons.find_in_page,
                   title: 'Find in Page',
@@ -248,6 +258,7 @@ class _MainMenuSheetState extends State<MainMenuSheet> {
                 _MenuRow(
                   icon: Icons.settings,
                   title: 'Settings',
+                  badge: const Color(0xFFB8B8C2),
                   onTap: () => _run(widget.onSettings),
                 ),
               ]),
@@ -349,6 +360,7 @@ class _MenuRow extends StatelessWidget {
     required this.icon,
     required this.title,
     this.trailing,
+    this.badge,
     this.highlighted = false,
     this.onTap,
   });
@@ -356,6 +368,9 @@ class _MenuRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final Widget? trailing;
+
+  /// Accent for the rounded icon tile; null draws a plain icon.
+  final Color? badge;
   final bool highlighted;
   final VoidCallback? onTap;
 
@@ -376,10 +391,19 @@ class _MenuRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(
-              icon,
-              size: 20,
-              color: highlighted ? BColors.primary : BColors.onSurfaceVariant,
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: badge?.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                icon,
+                size: 20,
+                color: badge ??
+                    (highlighted ? BColors.primary : BColors.onSurfaceVariant),
+              ),
             ),
             const SizedBox(width: BSpace.md),
             Expanded(child: Text(title, style: BTypography.bodySmall())),

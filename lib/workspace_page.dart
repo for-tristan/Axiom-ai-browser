@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+
+import 'axiom_mascot.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ai_chat.dart';
@@ -488,7 +490,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
             if (context.mounted) _snack(context, '$e');
           }
         },
-        child: const Icon(Icons.auto_awesome),
+        child: const AxiomMascot(size: 26, animate: false),
       ),
       body: SafeArea(
         child: Column(
@@ -889,7 +891,7 @@ class _WorkspaceTabsState extends State<_WorkspaceTabs> {
               foregroundColor: BColors.onPrimary,
             ),
             onPressed: () => _showAsk(context, widget.all, _id),
-            icon: const Icon(Icons.auto_awesome),
+            icon: const AxiomMascot(size: 26, animate: false),
           ),
         ],
       ),
@@ -1165,7 +1167,7 @@ class _AskSheetState extends State<_AskSheet> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.auto_awesome, color: BColors.primary),
+                  const AxiomMascot(size: 26, animate: false),
                   const SizedBox(width: BSpace.md),
                   Expanded(
                     child: Text(

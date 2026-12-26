@@ -5,8 +5,12 @@ import 'package:flutter/material.dart';
 import 'app_settings.dart'
     hide AiUnavailableException, AxiomApi, ChatMessage, Citation;
 import 'axiom_api.dart';
+import 'axiom_mascot.dart';
+import 'ai_tabs.dart';
+import 'slash_commands.dart';
 import 'tabs_manager.dart';
 import 'theme.dart';
+import 'workspace_page.dart';
 
 /// Full-screen AI chat, per the mobile design's "full-screen AI chat" and the
 /// Axiom phase-1 scope (AI Chat with saved conversations).
@@ -43,6 +47,7 @@ class _AiChatPageState extends State<AiChatPage> {
   final ScrollController _scroll = ScrollController();
   final List<ChatMessage> _messages = <ChatMessage>[];
   bool _sending = false;
+  int _tab = 0;
   String? _conversationId;
   String _mode = 'general'; // general | page | search
   bool _backendChecked = false;
@@ -99,9 +104,10 @@ class _AiChatPageState extends State<AiChatPage> {
     });
   }
 
-  Future<void> _send([String? override]) async {
+  Future<void> _send([String? override, String? mode]) async {
     final text = (override ?? _input.text).trim();
     if (text.isEmpty || _sending) return;
+    if (override == null && text.startsWith('/')) return _runCommand(text);
     _input.clear();
 
     setState(() {
@@ -120,7 +126,7 @@ class _AiChatPageState extends State<AiChatPage> {
     try {
       final answer = await AxiomApi.instance.sendChat(
         message: text,
-        mode: _mode,
+        mode: mode ?? _mode,
         pageContext: widget.pageContext,
         pageUrl: widget.pageUrl,
         pageTitle: widget.pageTitle ?? widget.pageContextTitle,
@@ -169,6 +175,13 @@ class _AiChatPageState extends State<AiChatPage> {
         child: Column(
           children: [
             _buildHeader(),
+            AiTabBar(index: _tab, onChanged: (i) => setState(() => _tab = i)),
+            Expanded(
+              child: IndexedStack(
+                index: _tab,
+                children: [
+                  Column(
+                    children: [
             if (_mode == 'page') _buildContextBanner(),
             Expanded(
               child: _messages.isEmpty
@@ -195,7 +208,19 @@ class _AiChatPageState extends State<AiChatPage> {
                 message: _unavailableReason!,
                 onRetry: _checkBackend,
               ),
+            _buildCommandMenu(),
             _buildComposer(),
+                    ],
+                  ),
+                  const PdfChatTab(),
+                  AiNotesTab(
+                    url: widget.pageUrl,
+                    title: widget.pageTitle ?? widget.pageContextTitle,
+                    content: widget.pageContext,
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -222,21 +247,8 @@ class _AiChatPageState extends State<AiChatPage> {
             size: 34,
           ),
           const SizedBox(width: BSpace.xs),
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: BColors.accentPurpleSoft.withValues(alpha: 0.78),
-              border: Border.all(
-                color: BColors.primary.withValues(alpha: 0.55),
-              ),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(
-              Icons.auto_awesome,
-              size: 18,
-              color: BColors.primary,
-            ),
+          AxiomMascot(
+            mood: _sending ? MascotMood.thinking : MascotMood.idle,
           ),
           const SizedBox(width: BSpace.sm),
           Expanded(
@@ -288,26 +300,12 @@ class _AiChatPageState extends State<AiChatPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: BColors.surfaceContainerLow,
-                border: Border.all(color: BColors.outlineSubtle),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: const Icon(
-                Icons.auto_awesome,
-                size: 32,
-                color: BColors.primary,
-              ),
-            ),
+            const AxiomMascot(size: 110, mood: MascotMood.welcome),
             const SizedBox(height: BSpace.lg),
             Text('How can I help?', style: BTypography.headline()),
             const SizedBox(height: BSpace.xs),
             Text(
-              'Ask about the page you are reading, or anything else.\n'
-                  'Answers come with citations from your sources.',
+              'Ask about the page you are reading',
               textAlign: TextAlign.center,
               style: BTypography.bodySmallMuted(),
             ),
@@ -317,14 +315,17 @@ class _AiChatPageState extends State<AiChatPage> {
               runSpacing: BSpace.sm,
               alignment: WrapAlignment.center,
               children: [
-                for (final suggestion in const [
-                  'Summarize this page',
-                  'Explain the key terms',
-                  'What does this page say about RAG?',
-                ])
-                  ActionChip(
-                    label: Text(suggestion),
-                    onPressed: () => _send(suggestion),
+                for (final name in const ['/summarize', '/keypoints', '/explain'])
+                  OutlinedButton(
+                    onPressed: _sending ? null : () => _runCommand(name),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: BColors.onSurface,
+                      side: const BorderSide(color: BColors.outlineSubtle),
+                      padding: const EdgeInsets.all(BSpace.md),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: Text(name),
                   ),
               ],
             ),
@@ -334,68 +335,188 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
-  Widget _buildComposer() {
-    return Container(
-      decoration: const BoxDecoration(
-        color: BColors.surfaceContainerLow,
-        border: Border(top: BorderSide(color: BColors.outlineSubtle)),
-      ),
-      padding: const EdgeInsets.fromLTRB(
-        BSpace.md,
-        BSpace.sm,
-        BSpace.md,
-        BSpace.sm,
-      ),
+  PopupMenuItem<String> _modeItem(String value, IconData icon, String label,
+      {bool enabled = true}) {
+    return PopupMenuItem<String>(
+      value: value,
+      enabled: enabled,
       child: Row(
         children: [
-          Expanded(
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: BSpace.md),
-              decoration: BoxDecoration(
-                color: BColors.surface,
-                border: Border.all(color: BColors.outlineSubtle),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: TextField(
-                controller: _input,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _send(),
-                enabled: !_sending,
-                style: BTypography.bodySmall(),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                  hintText: 'Ask AI or search anything...',
-                ),
-              ),
+          Icon(icon,
+              size: 22,
+              color: value == _mode
+                  ? BColors.primary
+                  : BColors.onSurfaceVariant),
+          const SizedBox(width: BSpace.md),
+          Flexible(child: Text(label)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildComposer() {
+    const modes = {'general': 'AI Chat', 'search': 'Web Search', 'page': 'This Page'};
+    return Container(
+      margin: const EdgeInsets.all(BSpace.sm),
+      padding: const EdgeInsets.all(BSpace.sm),
+      decoration: BoxDecoration(
+        color: BColors.surfaceContainerLow,
+        border: Border.all(color: BColors.outlineSubtle),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        children: [
+          TextField(
+            controller: _input,
+            minLines: 1,
+            maxLines: 4,
+            textInputAction: TextInputAction.send,
+            onSubmitted: (_) => _send(),
+            enabled: !_sending,
+            style: BTypography.bodySmall(),
+            decoration: const InputDecoration(
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
+              contentPadding: EdgeInsets.symmetric(horizontal: BSpace.sm),
             ),
           ),
-          const SizedBox(width: BSpace.sm),
-          Container(
-            width: 44,
-            height: 44,
-            decoration: const BoxDecoration(
-              color: BColors.primary,
-              shape: BoxShape.circle,
-            ),
-            child: IconButton(
-              padding: EdgeInsets.zero,
-              onPressed: _sending ? null : () => _send(),
-              icon: const Icon(
-                Icons.arrow_upward,
-                size: 20,
-                color: BColors.onPrimary,
+          Row(
+            children: [
+              PopupMenuButton<String>(
+                tooltip: 'Chat mode',
+                color: const Color(0xFF2B2C36),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
+                onSelected: (mode) {
+                  if (mode == 'workspace') {
+                    Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => const WorkspacePage()));
+                    return;
+                  }
+                  setState(() => _mode = mode);
+                },
+                itemBuilder: (_) => [
+                  _modeItem(
+                      'page',
+                      Icons.description_outlined,
+                      _hasPage
+                          ? 'Current Page'
+                          : 'Current Page (open a page first)',
+                      enabled: _hasPage),
+                  _modeItem('workspace', Icons.workspaces_outline, 'Workspace'),
+                  _modeItem('search', Icons.public, 'Web Search'),
+                  _modeItem('general', Icons.chat_bubble_outline, 'AI Chat'),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: BSpace.md, vertical: BSpace.xs),
+                  decoration: BoxDecoration(
+                    color: BColors.accentPurpleSoft,
+                    border: Border.all(
+                        color: BColors.primary.withValues(alpha: 0.55)),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const AxiomMascot(size: 24, animate: false),
+                      const SizedBox(width: BSpace.xs),
+                      Text(modes[_mode] ?? 'AI Chat',
+                          style: BTypography.bodySmall()),
+                      const Icon(Icons.keyboard_arrow_up, size: 18),
+                    ],
+                  ),
+                ),
               ),
-            ),
+              const Spacer(),
+              IconButton.filled(
+                tooltip: 'Send',
+                style: IconButton.styleFrom(
+                  backgroundColor: BColors.primary,
+                  foregroundColor: BColors.onPrimary,
+                ),
+                onPressed: _sending ? null : () => _send(),
+                icon: const Icon(Icons.arrow_upward, size: 22),
+              ),
+            ],
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> _runCommand(String text) async {
+    final (command, arg) = parseCommand(text);
+    if (command == null) return _hint('Unknown command: $text');
+    if (command.name == 'newchat') {
+      _input.clear();
+      return _newConversation();
+    }
+    if (command.name == 'clear') {
+      _input.clear();
+      return setState(_messages.clear);
+    }
+    final prompt = buildPrompt(command, arg, hasPage: _hasPage);
+    if (prompt == null) {
+      _input.text = '/${command.name} ';
+      return _hint(command.name == 'translate'
+          ? 'Type a language, then the text to translate'
+          : 'Add some text after /${command.name}');
+    }
+    _input.clear();
+    final mode = command.name == 'research'
+        ? 'search'
+        : (_hasPage && (arg.isEmpty || command.name == 'translate'))
+            ? 'page'
+            : null;
+    await _send(prompt, mode);
+  }
+
+  void _hint(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Widget _buildCommandMenu() {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _input,
+      builder: (context, value, _) {
+        final matches = suggestCommands(value.text);
+        if (matches.isEmpty) return const SizedBox.shrink();
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 220),
+          child: Material(
+            color: BColors.surfaceContainerLow,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final c in matches)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(c.icon, size: 20, color: BColors.primary),
+                    title: Text('/${c.name}', style: BTypography.bodySmall()),
+                    subtitle: Text(c.description,
+                        style: BTypography.bodySmallMuted()),
+                    onTap: () {
+                      if (c.template == null) {
+                        _runCommand('/${c.name}');
+                        return;
+                      }
+                      _input.value = TextEditingValue(
+                        text: '/${c.name} ',
+                        selection: TextSelection.collapsed(
+                            offset: c.name.length + 2),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -538,7 +659,17 @@ class _TypingIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Align(
       alignment: Alignment.centerLeft,
-      child: Padding(padding: EdgeInsets.all(BSpace.sm), child: _PulsingDots()),
+      child: Padding(
+        padding: EdgeInsets.all(BSpace.sm),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AxiomMascot(size: 28, mood: MascotMood.thinking),
+            SizedBox(width: BSpace.sm),
+            _PulsingDots(),
+          ],
+        ),
+      ),
     );
   }
 }

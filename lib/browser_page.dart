@@ -3,6 +3,8 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+
+import 'axiom_mascot.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
@@ -720,7 +722,7 @@ class _StartPage extends StatelessWidget {
         onPressed: () => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const AiChatPage()),
         ),
-        child: const Icon(Icons.auto_awesome),
+        child: const AxiomMascot(size: 28, animate: false),
       ),
       body: SafeArea(
         child: Stack(

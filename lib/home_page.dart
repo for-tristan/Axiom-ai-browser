@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'axiom_mascot.dart';
+
 import 'ai_chat.dart';
 import 'theme.dart';
 import 'common.dart';
@@ -237,10 +239,6 @@ class _HomePageState extends State<HomePage> {
                           onSeeAll: _openHistoryPage,
                         ),
                         const SizedBox(height: BSpace.xl),
-                        _RecentActivity(
-                          onOpen: _openUrl,
-                          onSeeAll: _openHistoryPage,
-                        ),
                         const SizedBox(height: BSpace.xl + BSpace.sm),
                       ],
                     ),
@@ -275,13 +273,11 @@ class _Hero extends StatelessWidget {
           children: [
             Flexible(
               child: Text(
-                'Good evening.',
+                'Good evening',
                 style: BTypography.displayMobile(),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            const SizedBox(width: BSpace.xs),
-            const Icon(Icons.auto_awesome, size: 20, color: BColors.primary),
           ],
         ),
         const SizedBox(height: BSpace.xs),
@@ -334,7 +330,7 @@ class _SearchBarState extends State<_SearchBar> {
         ),
         child: Row(
           children: [
-            const Icon(Icons.auto_awesome, size: 22, color: BColors.primary),
+            const AxiomMascot(size: 26, animate: false),
             const SizedBox(width: BSpace.sm),
             Expanded(
               child: TextField(
@@ -452,10 +448,10 @@ class _QuickAccess extends StatelessWidget {
         GridView.count(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          crossAxisCount: 3,
+          crossAxisCount: 4,
           mainAxisSpacing: BSpace.sm,
           crossAxisSpacing: BSpace.sm,
-          childAspectRatio: 1.08,
+          childAspectRatio: 0.92,
           children: [
             for (final shortcut in shortcuts)
               _QuickTile(
@@ -542,8 +538,8 @@ class _QuickTile extends StatelessWidget {
           children: [
             if (dashed || url == null)
               Container(
-                width: 40,
-                height: 40,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
                   color: dashed ? null : BColors.surface,
                   border: dashed
@@ -551,14 +547,14 @@ class _QuickTile extends StatelessWidget {
                       : Border.all(color: BColors.outlineSubtle),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, size: 22, color: color),
+                child: Icon(icon, size: 18, color: color),
               )
             else
               SiteIcon(
                 url: url!,
                 fallbackIcon: icon,
                 fallbackColor: color,
-                size: 40,
+                size: 32,
               ),
             const SizedBox(height: BSpace.sm),
             Text(
@@ -710,122 +706,6 @@ class _BrowseRowCard extends StatelessWidget {
               Icons.arrow_outward,
               size: 18,
               color: BColors.onSurfaceVariant,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RecentActivity extends StatelessWidget {
-  const _RecentActivity({required this.onOpen, required this.onSeeAll});
-
-  final ValueChanged<String> onOpen;
-  final VoidCallback onSeeAll;
-
-  @override
-  Widget build(BuildContext context) {
-    final recent = aggregateHistory(AppStore.instance.history).take(2);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SectionHeader(title: 'Recent Activity', onSeeAll: onSeeAll),
-        const SizedBox(height: BSpace.sm),
-        if (recent.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(BSpace.md),
-            decoration: bubbleDecoration(),
-            child: Text(
-              'No recent activity. Pages you visit will appear here.',
-              style: BTypography.bodySmallMuted(),
-            ),
-          )
-        else
-          for (final entry in recent)
-            Container(
-              margin: const EdgeInsets.only(bottom: BSpace.sm),
-              decoration: bubbleDecoration(),
-              child: _ActivityRow(
-                entry.title,
-                _relativeTime(entry.timestamp),
-                historyIcon(entry.icon),
-                bookmarkColor(_domainForUrl(entry.url)),
-                entry.url,
-                    () => onOpen(entry.url),
-              ),
-            ),
-      ],
-    );
-  }
-
-  String _relativeTime(DateTime time) {
-    final difference = DateTime.now().difference(time);
-    if (difference.inSeconds < 60) return 'just now';
-    if (difference.inMinutes < 60) {
-      return '${difference.inMinutes}m ago';
-    }
-    if (difference.inHours < 24) {
-      return '${difference.inHours}h ago';
-    }
-    if (difference.inDays < 7) {
-      return '${difference.inDays}d ago';
-    }
-    return formatDate(time);
-  }
-}
-
-class _ActivityRow extends StatelessWidget {
-  const _ActivityRow(
-      this.title,
-      this.subtitle,
-      this.icon,
-      this.color,
-      this.url,
-      this.onTap,
-      );
-
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final Color color;
-  final String url;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: BSpace.md,
-          vertical: BSpace.sm,
-        ),
-        child: Row(
-          children: [
-            SiteIcon(
-              url: url,
-              fallbackIcon: icon,
-              fallbackColor: color,
-              size: 32,
-              radius: 9,
-            ),
-            const SizedBox(width: BSpace.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: BTypography.bodySmall(),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: BTypography.bodySmallMuted()),
-                ],
-              ),
             ),
           ],
         ),

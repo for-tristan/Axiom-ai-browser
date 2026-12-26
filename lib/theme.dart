@@ -291,6 +291,7 @@ class BToolbarButton extends StatelessWidget {
   const BToolbarButton({
     super.key,
     required this.icon,
+    this.iconWidget,
     this.onTap,
     this.tooltip,
     this.color,
@@ -298,6 +299,7 @@ class BToolbarButton extends StatelessWidget {
   });
 
   final IconData icon;
+  final Widget? iconWidget;
   final VoidCallback? onTap;
   final String? tooltip;
   final Color? color;
@@ -313,7 +315,7 @@ class BToolbarButton extends StatelessWidget {
         child: SizedBox(
           width: size,
           height: size,
-          child: Icon(
+          child: iconWidget ?? Icon(
             icon,
             size: size == 36 ? 20 : 18,
             color: color ?? BColors.onSurfaceVariant,

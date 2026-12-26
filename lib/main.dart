@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'app_settings.dart' show AppSettings;
-import 'home_page.dart';
 import 'splash_screen.dart';
 import 'store.dart';
 import 'tabs_manager.dart';

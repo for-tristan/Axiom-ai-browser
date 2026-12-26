@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'theme.dart';
+
 
 /// Shows the real favicon of a website. Falls back to [fallbackIcon]
 /// while loading, when offline, or when the url is not a web address.

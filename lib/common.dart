@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'axiom_mascot.dart';
+
 import 'tabs_manager.dart';
 import 'tabs_page.dart';
 import 'theme.dart';
@@ -169,7 +171,8 @@ class BrowserTopBar extends StatelessWidget {
               if (onAi != null) ...[
                 const SizedBox(width: BSpace.xs),
                 BToolbarButton(
-                  icon: Icons.auto_awesome,
+                  icon: Icons.circle,
+                  iconWidget: const AxiomMascot(size: 22, animate: false),
                   onTap: onAi,
                   tooltip: 'AI Assistant',
                   color: BColors.primary,
@@ -294,11 +297,7 @@ class HomeTopBar extends StatelessWidget {
                 ),
                 child: IconButton(
                   onPressed: onAi,
-                  icon: const Icon(
-                    Icons.auto_awesome,
-                    size: 20,
-                    color: BColors.primary,
-                  ),
+                  icon: const AxiomMascot(size: 24, animate: false),
                 ),
               ),
               const SizedBox(width: BSpace.sm),

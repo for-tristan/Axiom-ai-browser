@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'axiom_mascot.dart';
+
 import 'ai_chat.dart';
 import 'site_icon.dart';
 import 'tabs_manager.dart';
@@ -192,11 +194,7 @@ class _TabsPageState extends State<TabsPage> {
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const AiChatPage()),
             ),
-            icon: const Icon(
-              Icons.auto_awesome,
-              size: 20,
-              color: BColors.primary,
-            ),
+            icon: const AxiomMascot(size: 24, animate: false),
           ),
           TextButton.icon(
             onPressed: count == 0 ? null : _closeAllTabs,
@@ -403,7 +401,7 @@ class _TabPreviewCard extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.auto_awesome, size: 22, color: BColors.primary),
+            const AxiomMascot(size: 26, animate: false),
             const SizedBox(height: 8),
             Container(
               height: 26,
