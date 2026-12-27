@@ -13,6 +13,7 @@ import 'common.dart';
 import 'data.dart';
 import 'download_manager.dart';
 import 'main_menu_sheet.dart';
+import 'browser_tools.dart';
 import 'store.dart';
 import 'tabs_manager.dart';
 import 'theme.dart';
@@ -274,6 +275,7 @@ class _BrowserPageState extends State<BrowserPage> {
                     supportMultipleWindows: false,
                     isInspectable: false,
                   ),
+                  contextMenu: _selectionMenu(),
                   onWebViewCreated: (controller) {
                     _controller = controller;
                     controller.addJavaScriptHandler(
@@ -334,7 +336,7 @@ document.addEventListener('contextmenu', function (e) {
                         return;
                       }
                       if (isLink) {
-                        _offerDownload(extra, video: false, isLink: true);
+                        _peek(extra);
                         return;
                       }
                     }
@@ -369,6 +371,10 @@ document.addEventListener('contextmenu', function (e) {
                         (decoded['url'] ?? '').toString().trim();
                         final kind = (decoded['kind'] ?? '').toString();
                         if (targetUrl.isNotEmpty) {
+                          if (kind == 'link') {
+                            _peek(targetUrl);
+                            return;
+                          }
                           _offerDownload(
                             targetUrl,
                             video: kind == 'video',
@@ -467,6 +473,94 @@ document.addEventListener('contextmenu', function (e) {
         ),
       ),
     );
+  }
+
+  void _peek(String url) {
+    if (!mounted || !_isWebUrl(url)) return;
+    showLinkPeek(context, url, actions: {
+      'Open': (_) {
+        _address.text = url;
+        _open();
+      },
+      'New tab': (_) => TabRouter.openWeb(context, url),
+      'Bookmark': (title) async {
+        if (AppStore.instance.bookmarkByUrl(url) == null) {
+          await AppStore.instance.addBookmark(Bookmark(
+            id: 'bm-${url.hashCode}',
+            title: title,
+            url: url,
+            domain: _domain(url),
+            folder: 'Bookmarks Bar',
+            savedAt: DateTime.now(),
+            icon: 'auto_awesome',
+          ));
+        }
+        if (mounted) _snack('Bookmark added');
+      },
+      'Download': (_) => _offerDownload(url, isLink: true),
+    });
+  }
+
+  ContextMenu _selectionMenu() {
+    ContextMenuItem item(int id, String title, void Function(String) run) =>
+        ContextMenuItem(
+          id: id,
+          title: title,
+          action: () async {
+            final text = (await _controller?.getSelectedText())?.trim() ?? '';
+            if (text.isNotEmpty && mounted) run(text);
+          },
+        );
+    return ContextMenu(
+      settings: ContextMenuSettings(hideDefaultSystemContextMenuItems: false),
+      menuItems: [
+        item(1, 'Ask AI', (t) => _askAbout(t, null)),
+        item(2, 'Explain', (t) => _askAbout(t, 'Explain')),
+        item(3, 'Translate', (t) => _askAbout(t, 'Translate into Arabic')),
+        item(4, 'Summarize', (t) => _askAbout(t, 'Summarize')),
+        item(5, 'Search', (t) {
+          _address.text = t;
+          _open();
+        }),
+        item(6, 'Highlight', (_) {
+          _controller?.evaluateJavascript(source: '''
+var s = window.getSelection();
+if (s.rangeCount) {
+  try { s.getRangeAt(0).surroundContents(document.createElement('mark')); } catch (e) {}
+}
+''');
+        }),
+      ],
+    );
+  }
+
+  void _askAbout(String text, String? verb) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => AiChatPage(
+        initialPrompt: verb == null ? null : '$verb: "$text"',
+        pageContext: text,
+        pageContextTitle: 'Selected text',
+        pageUrl: _url,
+        pageTitle: _title,
+      ),
+    ));
+  }
+
+  Future<void> _openReader() async {
+    try {
+      final raw =
+          await _controller?.evaluateJavascript(source: extractArticleJs);
+      final data = jsonDecode('$raw') as Map<String, dynamic>;
+      final text = '${data['text']}'.trim();
+      if (text.isEmpty) throw const FormatException();
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) =>
+            ReaderPage(title: '${data['title']}', text: text, url: _url),
+      ));
+    } catch (_) {
+      if (mounted) _snack('Reading Mode is not available on this page');
+    }
   }
 
   /// Opens the full-screen AI chat with the current page as context.
@@ -594,6 +688,7 @@ document.addEventListener('contextmenu', function (e) {
         onReload: () => _controller?.reload(),
         onShare: _copyLink,
         onFindInPage: _findInPage,
+        onReadingMode: _openReader,
         onTranslate: _translate,
         onNewTab: () {
           if (!mounted) return;

@@ -24,6 +24,7 @@ class MainMenuSheet extends StatefulWidget {
     this.onReload,
     this.onShare,
     this.onFindInPage,
+    this.onReadingMode,
     this.onTranslate,
     this.onDesktopSite,
     this.desktopSiteOn = false,
@@ -44,6 +45,7 @@ class MainMenuSheet extends StatefulWidget {
   final VoidCallback? onReload;
   final VoidCallback? onShare;
   final VoidCallback? onFindInPage;
+  final VoidCallback? onReadingMode;
   final VoidCallback? onTranslate;
   final VoidCallback? onDesktopSite;
   final bool desktopSiteOn;
@@ -249,7 +251,9 @@ class _MainMenuSheetState extends State<MainMenuSheet> {
                   icon: Icons.chrome_reader_mode,
                   title: 'Reading Mode',
                   badge: const Color(0xFFFF9F6B),
-                  onTap: () => _toast('Reading Mode is not available yet'),
+                  onTap: widget.onReadingMode != null
+                      ? () => _run(widget.onReadingMode!)
+                      : null,
                 ),
                 _MenuRow(
                   icon: Icons.find_in_page,
