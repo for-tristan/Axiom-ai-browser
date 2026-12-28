@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'axiom_mascot.dart';
 
 import 'ai_chat.dart';
+import 'search_suggestions.dart';
 import 'theme.dart';
 import 'common.dart';
 import 'main_menu_sheet.dart';
@@ -347,19 +348,24 @@ class _SearchBarState extends State<_SearchBar> {
             const AxiomMascot(size: 26, animate: false),
             const SizedBox(width: BSpace.sm),
             Expanded(
-              child: TextField(
-                textInputAction: TextInputAction.go,
-                onSubmitted: (value) => widget.onSubmit(value),
+              child: LiveSearch(
                 controller: _controller,
-                style: BTypography.body(),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                  hintText: 'Ask AI or search anything...',
+                onSelected: (value) => widget.onSubmit(value),
+                builder: (focusNode) => TextField(
+                  focusNode: focusNode,
+                  textInputAction: TextInputAction.go,
+                  onSubmitted: (value) => widget.onSubmit(value),
+                  controller: _controller,
+                  style: BTypography.body(),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
+                    hintText: 'Ask AI or search anything...',
+                  ),
                 ),
               ),
             ),
@@ -468,7 +474,8 @@ class _QuickAccess extends StatelessWidget {
           crossAxisCount: 4,
           mainAxisSpacing: BSpace.sm,
           crossAxisSpacing: BSpace.sm,
-          childAspectRatio: 0.92,
+          childAspectRatio:
+          0.92 / MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
           children: [
             for (final shortcut in shortcuts)
               _QuickTile(

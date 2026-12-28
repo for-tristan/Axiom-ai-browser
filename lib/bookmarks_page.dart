@@ -212,26 +212,35 @@ class _BookmarksPageState extends State<BookmarksPage> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            'Bookmarks',
-                            style: BTypography.headline(),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'Bookmarks',
+                              maxLines: 1,
+                              style: BTypography.headline(),
+                            ),
                           ),
                         ),
-                        Text(
-                          '${_bookmarks.length} saved',
-                          style: BTypography.monoSmall(),
-                        ),
                         const SizedBox(width: BSpace.sm),
-                        TextButton.icon(
-                          onPressed: _deleteAll,
-                          icon: const Icon(Icons.delete_sweep, size: 18),
-                          label: const Text('Delete All'),
-                        ),
-                        const SizedBox(width: BSpace.xs),
-                        FilledButton.tonalIcon(
-                          onPressed: _addBookmark,
-                          icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Add'),
+                        MediaQuery.withClampedTextScaling(
+                          maxScaleFactor: 1.1,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton.icon(
+                                onPressed: _deleteAll,
+                                icon: const Icon(Icons.delete_sweep, size: 18),
+                                label: const Text('Delete All'),
+                              ),
+                              const SizedBox(width: BSpace.xs),
+                              FilledButton.tonalIcon(
+                                onPressed: _addBookmark,
+                                icon: const Icon(Icons.add, size: 18),
+                                label: const Text('Add'),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -353,7 +362,8 @@ class _BookmarksPageState extends State<BookmarksPage> {
                         crossAxisCount: 2,
                         mainAxisSpacing: BSpace.sm,
                         crossAxisSpacing: BSpace.sm,
-                        childAspectRatio: 0.92,
+                        childAspectRatio:
+                        0.92 / MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
                         children: [
                           for (final bookmark in visible)
                             _BookmarkCard(

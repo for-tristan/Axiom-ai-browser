@@ -6,10 +6,10 @@ import 'app_settings.dart';
 import 'theme.dart';
 
 Dio _client() => Dio(BaseOptions(
-      baseUrl: AppSettings.instance.apiUrl.trim().replaceAll(RegExp(r'/+$'), ''),
-      connectTimeout: const Duration(seconds: 8),
-      receiveTimeout: const Duration(seconds: 180),
-    ));
+  baseUrl: AppSettings.instance.apiUrl.trim().replaceAll(RegExp(r'/+$'), ''),
+  connectTimeout: const Duration(seconds: 8),
+  receiveTimeout: const Duration(seconds: 180),
+));
 
 String _errorText(Object e) {
   if (e is DioException) {
@@ -29,37 +29,40 @@ class AiTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const labels = ['AI Chat', 'PDF Chat', 'AI Notes'];
-    return Container(
-      margin: const EdgeInsets.all(BSpace.sm),
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: BColors.surfaceContainerLow,
-        border: Border.all(color: BColors.outlineSubtle),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Expanded(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(999),
-                onTap: () => onChanged(i),
-                child: Container(
-                  height: 36,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: i == index ? BColors.primary : null,
-                    borderRadius: BorderRadius.circular(999),
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.1,
+      child: Container(
+        margin: const EdgeInsets.all(BSpace.sm),
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: BColors.surfaceContainerLow,
+          border: Border.all(color: BColors.outlineSubtle),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          children: [
+            for (var i = 0; i < labels.length; i++)
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => onChanged(i),
+                  child: Container(
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: i == index ? BColors.primary : null,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(labels[i],
+                        style: BTypography.labelSmall(
+                            color: i == index
+                                ? BColors.onPrimary
+                                : BColors.onSurfaceVariant)),
                   ),
-                  child: Text(labels[i],
-                      style: BTypography.labelSmall(
-                          color: i == index
-                              ? BColors.onPrimary
-                              : BColors.onSurfaceVariant)),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -162,7 +165,7 @@ class _PdfChatTabState extends State<PdfChatTab> {
             onSubmitted: (_) => _ask(),
             decoration: InputDecoration(
               hintText:
-                  _docId == null ? 'Choose a PDF first' : 'Ask about this PDF',
+              _docId == null ? 'Choose a PDF first' : 'Ask about this PDF',
               suffixIcon: IconButton(
                   onPressed: _ask, icon: const Icon(Icons.arrow_upward)),
             ),
@@ -189,7 +192,7 @@ class _AiNotesTabState extends State<AiNotesTab> {
 
   bool get _hasPage =>
       (widget.url?.trim().isNotEmpty ?? false) ||
-      (widget.content?.trim().isNotEmpty ?? false);
+          (widget.content?.trim().isNotEmpty ?? false);
 
   Future<void> _generate() async {
     setState(() => _busy = true);

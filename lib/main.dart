@@ -73,6 +73,17 @@ class _BrowserAppState extends State<BrowserApp> with WidgetsBindingObserver {
       debugShowCheckedModeBanner: false,
       theme: browserTheme(),
       navigatorObservers: [TabsObserver()],
+      builder: (context, child) => ListenableBuilder(
+        listenable: AppSettings.instance,
+        builder: (context, _) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(
+              AppSettings.instance.textScale.clamp(70, 130) / 100,
+            ),
+          ),
+          child: child!,
+        ),
+      ),
       home: const SplashScreen(),
     );
   }

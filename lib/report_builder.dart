@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import 'axiom_api.dart';
 import 'theme.dart';
 
 const _formats = {
@@ -16,6 +19,77 @@ const _formats = {
   'md': 'Markdown',
   'txt': 'Text',
 };
+
+/// Downloads a page and returns a plain-text excerpt of it.
+/// Text of a page. It is opened in a hidden browser first, because sites such
+/// as Google only show their content after running JavaScript.
+Future<String> fetchPageText(String url) async {
+  final rendered = await _renderedText(url);
+  return rendered.isNotEmpty ? rendered : _downloadedText(url);
+}
+
+Future<String> _renderedText(String url) async {
+  final address = url.startsWith('http') ? url : 'https://$url';
+  final loaded = Completer<String>();
+  final page = HeadlessInAppWebView(
+    initialSize: const Size(400, 2000),
+    initialUrlRequest: URLRequest(url: WebUri(address)),
+    onLoadStop: (controller, _) async {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (loaded.isCompleted) return;
+      final result = await controller.evaluateJavascript(
+        source: 'document.body.innerText',
+      );
+      if (!loaded.isCompleted) loaded.complete('${result ?? ''}');
+    },
+  );
+  try {
+    await page.run();
+    final text = (await loaded.future.timeout(const Duration(seconds: 20)))
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return text.length > 3000 ? '${text.substring(0, 3000)}...' : text;
+  } catch (_) {
+    return '';
+  } finally {
+    if (!loaded.isCompleted) loaded.complete('');
+    await page.dispose();
+  }
+}
+
+Future<String> _downloadedText(String url) async {
+  try {
+    final address = url.startsWith('http') ? url : 'https://$url';
+    final response = await Dio().get<String>(
+      address,
+      options: Options(
+        responseType: ResponseType.plain,
+        receiveTimeout: const Duration(seconds: 10),
+        sendTimeout: const Duration(seconds: 10),
+      ),
+    );
+    final text = (response.data ?? '')
+        .replaceAll(
+      RegExp(
+        r'<(script|style|noscript|svg|head)\b.*?</\1>',
+        caseSensitive: false,
+        dotAll: true,
+      ),
+      ' ',
+    )
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (text.isEmpty) return 'No readable text on this page.';
+    return text.length > 3000 ? '${text.substring(0, 3000)}...' : text;
+  } catch (_) {
+    return 'Could not load this page.';
+  }
+}
 
 /// Lets the user pick tabs and a format, then writes the report file.
 /// Pops with {id, title, path, content}.
@@ -42,42 +116,8 @@ class _ReportSheetState extends State<ReportSheet> {
       for (var i = 0; i < widget.tabs.length; i++) i,
   };
   String _format = 'pdf';
+  String _source = 'text'; // text | ai | both
   bool _busy = false;
-
-  /// Downloads a page and returns a plain-text excerpt of it.
-  Future<String> _pageText(String url) async {
-    try {
-      final address = url.startsWith('http') ? url : 'https://$url';
-      final response = await Dio().get<String>(
-        address,
-        options: Options(
-          responseType: ResponseType.plain,
-          receiveTimeout: const Duration(seconds: 10),
-          sendTimeout: const Duration(seconds: 10),
-        ),
-      );
-      final text = (response.data ?? '')
-          .replaceAll(
-        RegExp(
-          r'<(script|style|noscript|svg|head)\b.*?</\1>',
-          caseSensitive: false,
-          dotAll: true,
-        ),
-        ' ',
-      )
-          .replaceAll(RegExp(r'<[^>]*>'), ' ')
-          .replaceAll('&nbsp;', ' ')
-          .replaceAll('&amp;', '&')
-          .replaceAll('&quot;', '"')
-          .replaceAll('&#39;', "'")
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .trim();
-      if (text.isEmpty) return 'No readable text on this page.';
-      return text.length > 3000 ? '${text.substring(0, 3000)}...' : text;
-    } catch (_) {
-      return 'Could not load this page.';
-    }
-  }
 
   Future<List<int>> _pdf(String title, List<List<String>> sections) async {
     final font = pw.Font.ttf(await rootBundle.load('assets/fonts/Inter.ttf'));
@@ -112,7 +152,24 @@ class _ReportSheetState extends State<ReportSheet> {
         for (final i in _selected.toList()..sort())
               () async {
             final url = '${widget.tabs[i]['url'] ?? ''}';
-            return ['${widget.tabs[i]['title']}', url, await _pageText(url)];
+            final title = '${widget.tabs[i]['title']}';
+            final text = await fetchPageText(url);
+            if (_source == 'text') return [title, url, text];
+            final answer = await AxiomApi.instance.sendChat(
+              message: 'Summarize this page in clear bullet points.',
+              mode: 'page',
+              pageContext: text,
+              pageUrl: url,
+              pageTitle: title,
+            );
+            final summary = answer.message.content;
+            return [
+              title,
+              url,
+              _source == 'ai'
+                  ? summary
+                  : 'AI summary: $summary  Page text: $text',
+            ];
           }(),
       ]);
       final title = '${widget.name} report';
@@ -146,6 +203,11 @@ class _ReportSheetState extends State<ReportSheet> {
         'path': path,
         'content': markdown,
       });
+    } on AiUnavailableException catch (e) {
+      if (mounted) setState(() => _busy = false);
+      messenger.showSnackBar(
+        SnackBar(content: Text('AI is not available: ${e.message}')),
+      );
     } catch (e) {
       if (mounted) setState(() => _busy = false);
       messenger.showSnackBar(SnackBar(content: Text('Report failed: $e')));
@@ -189,6 +251,22 @@ class _ReportSheetState extends State<ReportSheet> {
                 ],
               ),
             ),
+            Wrap(
+              spacing: BSpace.sm,
+              children: [
+                for (final s in const {
+                  'text': 'Page text',
+                  'ai': 'AI summary',
+                  'both': 'Both',
+                }.entries)
+                  ChoiceChip(
+                    label: Text(s.value),
+                    selected: _source == s.key,
+                    onSelected: (_) => setState(() => _source = s.key),
+                  ),
+              ],
+            ),
+            const SizedBox(height: BSpace.sm),
             Wrap(
               spacing: BSpace.sm,
               children: [

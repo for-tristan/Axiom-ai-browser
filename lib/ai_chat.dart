@@ -8,6 +8,7 @@ import 'axiom_api.dart';
 import 'axiom_mascot.dart';
 import 'markdown_view.dart';
 import 'ai_tabs.dart';
+import 'report_builder.dart' show fetchPageText;
 import 'slash_commands.dart';
 import 'tabs_manager.dart';
 import 'theme.dart';
@@ -110,6 +111,10 @@ class _AiChatPageState extends State<AiChatPage> {
     if (text.isEmpty || _sending) return;
     if (override == null && text.startsWith('/')) return _runCommand(text);
     _input.clear();
+    final mentioned = [
+      for (final m in _mentions.entries)
+        if (text.contains('@${m.key}')) m,
+    ];
 
     setState(() {
       _sending = true;
@@ -125,10 +130,24 @@ class _AiChatPageState extends State<AiChatPage> {
     _scrollToEnd();
 
     try {
+      var pageContext = widget.pageContext;
+      if (mentioned.isNotEmpty) {
+        final pages = await Future.wait([
+          for (final m in mentioned)
+            fetchPageText(m.value)
+                .then((t) => 'Tab "${m.key}" (${m.value}):\n$t'),
+        ]);
+        pageContext = pages.join('\n\n');
+      }
       final answer = await AxiomApi.instance.sendChat(
-        message: text,
-        mode: mode ?? _mode,
-        pageContext: widget.pageContext,
+        message: mentioned.isEmpty
+            ? text
+            : '$text\n\nAnswer in Markdown with short headings and bullet '
+            'points, without tables. When comparing, give the '
+            'similarities and the differences. If the tabs do not contain '
+            'the information, say so, then answer from general knowledge.',
+        mode: mentioned.isNotEmpty ? 'page' : mode ?? _mode,
+        pageContext: pageContext,
         pageUrl: widget.pageUrl,
         pageTitle: widget.pageTitle ?? widget.pageContextTitle,
         conversationId: _conversationId,
@@ -210,6 +229,7 @@ class _AiChatPageState extends State<AiChatPage> {
                           onRetry: _checkBackend,
                         ),
                       _buildCommandMenu(),
+                      _buildMentionMenu(),
                       _buildComposer(),
                     ],
                   ),
@@ -479,6 +499,60 @@ class _AiChatPageState extends State<AiChatPage> {
   void _hint(String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Tabs mentioned with @, keyed by the label inserted in the message.
+  final Map<String, String> _mentions = {};
+
+  Widget _buildMentionMenu() {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _input,
+      builder: (context, value, _) {
+        final match = RegExp(r'(^|\s)@([^@\s]*)$').firstMatch(value.text);
+        if (match == null) return const SizedBox.shrink();
+        final q = match[2]!.toLowerCase();
+        final tabs = TabsManager.instance.tabs
+            .where((t) =>
+        t.url.startsWith('http') &&
+            '${t.title} ${t.url}'.toLowerCase().contains(q))
+            .toList();
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 220),
+          child: Material(
+            color: BColors.surfaceContainerLow,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                if (tabs.isEmpty)
+                  const ListTile(dense: true, title: Text('No open web tabs')),
+                for (final t in tabs)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.tab_outlined, size: 20),
+                    title: Text(t.title,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(t.url,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    onTap: () {
+                      final label = t.title.length > 30
+                          ? t.title.substring(0, 30)
+                          : t.title;
+                      _mentions[label] = t.url;
+                      final start = value.text.lastIndexOf('@');
+                      final next = '${value.text.substring(0, start)}@$label ';
+                      _input.value = TextEditingValue(
+                        text: next,
+                        selection:
+                        TextSelection.collapsed(offset: next.length),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildCommandMenu() {

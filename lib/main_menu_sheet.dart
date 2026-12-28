@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'tabs_manager.dart';
+import 'app_settings.dart' show AppSettings;
 import 'theme.dart';
 import 'workspace_page.dart';
 
@@ -58,7 +59,7 @@ class MainMenuSheet extends StatefulWidget {
 }
 
 class _MainMenuSheetState extends State<MainMenuSheet> {
-  late int _zoom = widget.zoomLevel;
+  late int _zoom = AppSettings.instance.textScale;
   late bool _desktopSiteOn = widget.desktopSiteOn;
 
   /// Closes the sheet first, then runs [action] on the host page.
@@ -101,9 +102,10 @@ class _MainMenuSheetState extends State<MainMenuSheet> {
   }
 
   void _bumpZoom(int delta) {
-    final next = (_zoom + delta).clamp(50, 200).toInt();
+    final next = (_zoom + delta).clamp(70, 130).toInt();
     if (next == _zoom) return;
     setState(() => _zoom = next);
+    AppSettings.instance.update((s) => s.textScale = next);
     widget.onZoomChanged?.call(next);
   }
 
@@ -131,169 +133,186 @@ class _MainMenuSheetState extends State<MainMenuSheet> {
   Widget build(BuildContext context) {
     return SafeArea(
       top: false,
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: BSpace.lg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Quick top row: Back, Forward, Reload, Share (design group A).
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  BSpace.md,
-                  BSpace.sm,
-                  BSpace.md,
-                  BSpace.sm,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Fixed header: dragging it pulls the menu down and closes it.
+          Container(
+            width: 40,
+            height: 4,
+            margin: const EdgeInsets.only(top: BSpace.sm),
+            decoration: BoxDecoration(
+              color: BColors.outlineSubtle,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          // Quick top row: Back, Forward, Reload, Share (design group A).
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              BSpace.md,
+              BSpace.sm,
+              BSpace.md,
+              BSpace.sm,
+            ),
+            child: Row(
+              children: [
+                _MenuNavButton(
+                  icon: Icons.arrow_back,
+                  tooltip: 'Back',
+                  onTap: widget.onBack == null
+                      ? _goHome
+                      : () => _run(widget.onBack!),
                 ),
-                child: Row(
+                _MenuNavButton(
+                  icon: Icons.arrow_forward,
+                  tooltip: 'Forward',
+                  onTap: widget.onForward == null
+                      ? _goForward
+                      : () => _run(widget.onForward!),
+                ),
+                _MenuNavButton(
+                  icon: Icons.refresh,
+                  tooltip: 'Reload',
+                  onTap: widget.onReload == null
+                      ? null
+                      : () => _run(widget.onReload!),
+                ),
+                _MenuNavButton(
+                  icon: Icons.ios_share,
+                  tooltip: 'Share',
+                  onTap: widget.onShare == null
+                      ? _shareLastTab
+                      : () => _run(widget.onShare!),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: BColors.outlineSubtle),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: BSpace.lg),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _MenuNavButton(
-                      icon: Icons.arrow_back,
-                      tooltip: 'Back',
-                      onTap: widget.onBack == null
-                          ? _goHome
-                          : () => _run(widget.onBack!),
-                    ),
-                    _MenuNavButton(
-                      icon: Icons.arrow_forward,
-                      tooltip: 'Forward',
-                      onTap: widget.onForward == null
-                          ? _goForward
-                          : () => _run(widget.onForward!),
-                    ),
-                    _MenuNavButton(
-                      icon: Icons.refresh,
-                      tooltip: 'Reload',
-                      onTap: widget.onReload == null
-                          ? null
-                          : () => _run(widget.onReload!),
-                    ),
-                    _MenuNavButton(
-                      icon: Icons.ios_share,
-                      tooltip: 'Share',
-                      onTap: widget.onShare == null
-                          ? _shareLastTab
-                          : () => _run(widget.onShare!),
-                    ),
+                    _MenuSection('Tabs & Windows', [
+                      _MenuRow(
+                        icon: Icons.tab,
+                        title: 'New Tab',
+                        highlighted: true,
+                        onTap: () => _run(widget.onNewTab),
+                      ),
+                      _MenuRow(
+                        icon: Icons.visibility_off,
+                        title: 'New Private Tab',
+                        onTap: () => _run(widget.onPrivateTab),
+                      ),
+                    ]),
+                    _MenuSection('Library, Security & Data', [
+                      _MenuRow(
+                        icon: Icons.workspaces_outline,
+                        title: 'Workspaces',
+                        badge: BColors.primary,
+                        trailing: const _Chevron(),
+                        onTap: _openWorkspace,
+                      ),
+                      _MenuRow(
+                        icon: Icons.bookmarks,
+                        title: 'Bookmarks',
+                        badge: const Color(0xFFFFC266),
+                        trailing: const _Chevron(),
+                        onTap: () => _run(widget.onBookmarks),
+                      ),
+                      _MenuRow(
+                        icon: Icons.history,
+                        title: 'History',
+                        badge: const Color(0xFF66C2FF),
+                        trailing: const _Chevron(),
+                        onTap: () => _run(widget.onHistory),
+                      ),
+                      _MenuRow(
+                        icon: Icons.download,
+                        title: 'Downloads',
+                        badge: const Color(0xFF66E0A3),
+                        trailing: const _Chevron(),
+                        onTap: () => _run(widget.onDownloads),
+                      ),
+                      _MenuRow(
+                        icon: Icons.key,
+                        title: 'Password Manager',
+                        onTap: () => _toast(
+                          'Password Manager requires an account — connect the backend first',
+                        ),
+                      ),
+                      _MenuRow(
+                        icon: Icons.delete_sweep,
+                        title: 'Clear Browsing Data',
+                        onTap: () => _run(widget.onClearData),
+                      ),
+                    ]),
+                    _MenuSection('Zoom', [
+                      _MenuRow(
+                        icon: Icons.zoom_in,
+                        title: 'Text Size',
+                        trailing: _ZoomStepper(
+                          value: _zoom,
+                          onDecrement: () => _bumpZoom(-10),
+                          onIncrement: () => _bumpZoom(10),
+                        ),
+                      ),
+                    ]),
+                    _MenuSection('Page Actions & Tools', [
+                      _MenuRow(
+                        icon: Icons.chrome_reader_mode,
+                        title: 'Reading Mode',
+                        badge: const Color(0xFFFF9F6B),
+                        onTap: widget.onReadingMode != null
+                            ? () => _run(widget.onReadingMode!)
+                            : null,
+                      ),
+                      _MenuRow(
+                        icon: Icons.find_in_page,
+                        title: 'Find in Page',
+                        onTap: widget.onFindInPage != null
+                            ? () => _run(widget.onFindInPage!)
+                            : () => _toast('Find in Page needs an open website'),
+                      ),
+                      _MenuRow(
+                        icon: Icons.translate,
+                        title: 'Translate',
+                        onTap: widget.onTranslate != null
+                            ? () => _run(widget.onTranslate!)
+                            : () => _toast('Translate needs an open website'),
+                      ),
+                      _MenuRow(
+                        icon: Icons.desktop_windows,
+                        title: 'Request Desktop Site',
+                        trailing: Switch(
+                          value: _desktopSiteOn,
+                          onChanged: widget.onDesktopSite != null
+                              ? (_) => _toggleDesktopSite()
+                              : null,
+                          activeTrackColor: BColors.primary,
+                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onTap: _toggleDesktopSite,
+                      ),
+                    ]),
+                    _MenuSection('Settings', [
+                      _MenuRow(
+                        icon: Icons.settings,
+                        title: 'Settings',
+                        badge: const Color(0xFFB8B8C2),
+                        onTap: () => _run(widget.onSettings),
+                      ),
+                    ]),
                   ],
                 ),
               ),
-              Divider(height: 1, color: BColors.outlineSubtle),
-              _MenuSection('Tabs & Windows', [
-                _MenuRow(
-                  icon: Icons.tab,
-                  title: 'New Tab',
-                  highlighted: true,
-                  onTap: () => _run(widget.onNewTab),
-                ),
-                _MenuRow(
-                  icon: Icons.visibility_off,
-                  title: 'New Private Tab',
-                  onTap: () => _run(widget.onPrivateTab),
-                ),
-              ]),
-              _MenuSection('Library, Security & Data', [
-                _MenuRow(
-                  icon: Icons.workspaces_outline,
-                  title: 'Workspaces',
-                  badge: BColors.primary,
-                  trailing: const _Chevron(),
-                  onTap: _openWorkspace,
-                ),
-                _MenuRow(
-                  icon: Icons.bookmarks,
-                  title: 'Bookmarks',
-                  badge: const Color(0xFFFFC266),
-                  trailing: const _Chevron(),
-                  onTap: () => _run(widget.onBookmarks),
-                ),
-                _MenuRow(
-                  icon: Icons.history,
-                  title: 'History',
-                  badge: const Color(0xFF66C2FF),
-                  trailing: const _Chevron(),
-                  onTap: () => _run(widget.onHistory),
-                ),
-                _MenuRow(
-                  icon: Icons.download,
-                  title: 'Downloads',
-                  badge: const Color(0xFF66E0A3),
-                  trailing: const _Chevron(),
-                  onTap: () => _run(widget.onDownloads),
-                ),
-                _MenuRow(
-                  icon: Icons.key,
-                  title: 'Password Manager',
-                  onTap: () => _toast(
-                    'Password Manager requires an account — connect the backend first',
-                  ),
-                ),
-                _MenuRow(
-                  icon: Icons.delete_sweep,
-                  title: 'Clear Browsing Data',
-                  onTap: () => _run(widget.onClearData),
-                ),
-              ]),
-              _MenuSection('Zoom', [
-                _MenuRow(
-                  icon: Icons.zoom_in,
-                  title: 'Text Size',
-                  trailing: _ZoomStepper(
-                    value: _zoom,
-                    onDecrement: () => _bumpZoom(-10),
-                    onIncrement: () => _bumpZoom(10),
-                  ),
-                ),
-              ]),
-              _MenuSection('Page Actions & Tools', [
-                _MenuRow(
-                  icon: Icons.chrome_reader_mode,
-                  title: 'Reading Mode',
-                  badge: const Color(0xFFFF9F6B),
-                  onTap: widget.onReadingMode != null
-                      ? () => _run(widget.onReadingMode!)
-                      : null,
-                ),
-                _MenuRow(
-                  icon: Icons.find_in_page,
-                  title: 'Find in Page',
-                  onTap: widget.onFindInPage != null
-                      ? () => _run(widget.onFindInPage!)
-                      : () => _toast('Find in Page needs an open website'),
-                ),
-                _MenuRow(
-                  icon: Icons.translate,
-                  title: 'Translate',
-                  onTap: widget.onTranslate != null
-                      ? () => _run(widget.onTranslate!)
-                      : () => _toast('Translate needs an open website'),
-                ),
-                _MenuRow(
-                  icon: Icons.desktop_windows,
-                  title: 'Request Desktop Site',
-                  trailing: Switch(
-                    value: _desktopSiteOn,
-                    onChanged: widget.onDesktopSite != null
-                        ? (_) => _toggleDesktopSite()
-                        : null,
-                    activeTrackColor: BColors.primary,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onTap: _toggleDesktopSite,
-                ),
-              ]),
-              _MenuSection('Settings', [
-                _MenuRow(
-                  icon: Icons.settings,
-                  title: 'Settings',
-                  badge: const Color(0xFFB8B8C2),
-                  onTap: () => _run(widget.onSettings),
-                ),
-              ]),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

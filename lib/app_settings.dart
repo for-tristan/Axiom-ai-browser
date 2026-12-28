@@ -56,6 +56,9 @@ class AppSettings extends ChangeNotifier {
   // ---- Backend
   String apiUrl = _kDefaultApiUrl;
 
+  // ---- Text size (percent), applied to the whole app
+  int textScale = 100;
+
   bool _loaded = false;
   bool get loaded => _loaded;
 
@@ -92,6 +95,7 @@ class AppSettings extends ChangeNotifier {
             map['notifyWhenComplete'] as bool? ?? notifyWhenComplete;
         newTabSearchFocus =
             map['newTabSearchFocus'] as String? ?? newTabSearchFocus;
+        textScale = map['textScale'] as int? ?? textScale;
         apiUrl = map['apiUrl'] as String? ?? _kDefaultApiUrl;
       } catch (_) {
         // Corrupt settings fall back to defaults.
@@ -130,6 +134,7 @@ class AppSettings extends ChangeNotifier {
     'notifyWhenComplete': notifyWhenComplete,
     'newTabSearchFocus': newTabSearchFocus,
     'apiUrl': apiUrl,
+    'textScale': textScale,
   };
 
   /// Restores every preference except the backend address.

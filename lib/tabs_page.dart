@@ -127,11 +127,12 @@ class _TabsPageState extends State<TabsPage> {
                       : GridView.builder(
                     padding: const EdgeInsets.all(BSpace.md),
                     gridDelegate:
-                    const SliverGridDelegateWithFixedCrossAxisCount(
+                    SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
                       mainAxisSpacing: BSpace.md,
                       crossAxisSpacing: BSpace.md,
-                      childAspectRatio: 0.74,
+                      childAspectRatio:
+                      0.74 / MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
                     ),
                     itemCount: tabs.length,
                     itemBuilder: (context, index) {
@@ -163,45 +164,57 @@ class _TabsPageState extends State<TabsPage> {
   }
 
   Widget _buildTopBar(BuildContext context, int count) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: BSpace.md,
-        vertical: BSpace.sm,
-      ),
-      decoration: BoxDecoration(
-        color: BColors.surfaceContainerLow,
-        border: Border(bottom: BorderSide(color: BColors.outlineSubtle)),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            tooltip: 'Back',
-            icon: Icon(
-              Icons.arrow_back,
-              size: 20,
-              color: BColors.onSurfaceVariant,
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.1,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: BSpace.md,
+          vertical: BSpace.sm,
+        ),
+        decoration: BoxDecoration(
+          color: BColors.surfaceContainerLow,
+          border: Border(bottom: BorderSide(color: BColors.outlineSubtle)),
+        ),
+        child: Row(
+          children: [
+            IconButton(
+              onPressed: () => Navigator.of(context).pop(),
+              tooltip: 'Back',
+              icon: Icon(
+                Icons.arrow_back,
+                size: 20,
+                color: BColors.onSurfaceVariant,
+              ),
             ),
-          ),
-          const SizedBox(width: BSpace.xs),
-          Text('Open Tabs', style: BTypography.title()),
-          const SizedBox(width: BSpace.xs),
-          Text('$count open', style: BTypography.bodySmallMuted()),
-          const Spacer(),
-          IconButton(
-            tooltip: 'AI Assistant',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const AiChatPage()),
+            const SizedBox(width: BSpace.xs),
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  children: [
+                    Text('Open Tabs', style: BTypography.title()),
+                    const SizedBox(width: BSpace.xs),
+                    Text('$count open', style: BTypography.bodySmallMuted()),
+                  ],
+                ),
+              ),
             ),
-            icon: const AxiomMascot(size: 24, animate: false),
-          ),
-          TextButton.icon(
-            onPressed: count == 0 ? null : _closeAllTabs,
-            icon: const Icon(Icons.close_fullscreen, size: 16),
-            label: const Text('Close all'),
-          ),
-        ],
+            IconButton(
+              tooltip: 'AI Assistant',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const AiChatPage()),
+              ),
+              icon: const AxiomMascot(size: 24, animate: false),
+            ),
+            TextButton.icon(
+              onPressed: count == 0 ? null : _closeAllTabs,
+              icon: const Icon(Icons.close_fullscreen, size: 16),
+              label: const Text('Close all'),
+            ),
+          ],
+        ),
       ),
     );
   }

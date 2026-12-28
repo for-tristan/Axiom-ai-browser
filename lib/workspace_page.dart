@@ -936,7 +936,8 @@ class _WorkspaceTabsState extends State<_WorkspaceTabs> {
                           crossAxisCount: 2,
                           mainAxisSpacing: BSpace.md,
                           crossAxisSpacing: BSpace.md,
-                          childAspectRatio: 0.9,
+                          childAspectRatio:
+                          0.9 / MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
                           children: [for (final i in items) _tabCard(i)],
                         ),
                       ),
@@ -1061,11 +1062,7 @@ class _AskSheet extends StatefulWidget {
 class _AskSheetState extends State<_AskSheet> {
   late String _id = widget.id;
   final _input = TextEditingController();
-  // Sample text from the design until a real answer arrives.
-  late String _answer = widget.id == 'research'
-      ? 'Synthesizing 8 open tabs: local context caching lowers browser '
-      'agent latency by 42% across benchmarks.'
-      : 'Ask a question about the tabs in this workspace.';
+  late String _answer = 'Ask a question about the tabs in this workspace.';
   bool _busy = false;
 
   String get _name =>

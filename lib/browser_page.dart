@@ -16,6 +16,7 @@ import 'main_menu_sheet.dart';
 import 'browser_tools.dart';
 import 'store.dart';
 import 'tabs_manager.dart';
+import 'app_settings.dart' show AppSettings;
 import 'theme.dart';
 
 Future<void> _showDownloadSheet(
@@ -141,7 +142,7 @@ class _BrowserPageState extends State<BrowserPage> {
   bool _bookmarked = false;
   bool _loading = false;
   bool _sheetOpen = false;
-  int _zoom = 100;
+  int _zoom = AppSettings.instance.textScale;
 
   Future<void> _offerDownload(
       String url, {
@@ -549,7 +550,7 @@ if (s.rangeCount) {
   Future<void> _openReader() async {
     try {
       final raw =
-          await _controller?.evaluateJavascript(source: extractArticleJs);
+      await _controller?.evaluateJavascript(source: extractArticleJs);
       final data = jsonDecode('$raw') as Map<String, dynamic>;
       final text = '${data['text']}'.trim();
       if (text.isEmpty) throw const FormatException();
@@ -596,14 +597,42 @@ if (s.rangeCount) {
     _snack('Link copied');
   }
 
-  void _translate() {
-    final target = Uri.encodeComponent(_url);
-    _controller?.loadUrl(
-      urlRequest: URLRequest(
-        url: WebUri(
-          'https://translate.google.com/translate?sl=auto&tl=en&u=$target',
+  Future<void> _translate() async {
+    final lang = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final l in const {'ar': 'العربية', 'en': 'English'}.entries)
+              ListTile(
+                leading: const Icon(Icons.translate),
+                title: Text(l.value),
+                onTap: () => Navigator.of(sheet).pop(l.key),
+              ),
+          ],
         ),
       ),
+    );
+    if (lang == null || !mounted) return;
+    final uri = Uri.tryParse(_url);
+    if (uri == null || !uri.scheme.startsWith('http')) return;
+    // Google blocks its own translator on its search pages, so ask the
+    // search itself for results in the chosen language.
+    final isGoogleSearch =
+        uri.host.contains('google.') && uri.path == '/search';
+    final target = isGoogleSearch
+        ? uri.replace(
+      queryParameters: {
+        ...uri.queryParameters,
+        'hl': lang,
+        'lr': 'lang_$lang',
+      },
+    ).toString()
+        : 'https://translate.google.com/translate?sl=auto&tl=$lang'
+        '&u=${Uri.encodeComponent(_url)}';
+    await _controller?.loadUrl(
+      urlRequest: URLRequest(url: WebUri(target)),
     );
   }
 
