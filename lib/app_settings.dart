@@ -132,6 +132,34 @@ class AppSettings extends ChangeNotifier {
     'apiUrl': apiUrl,
   };
 
+  /// Restores every preference except the backend address.
+  Future<void> resetToDefaults() {
+    final d = AppSettings._();
+    return update((s) {
+      s.startupMode = d.startupMode;
+      s.homepageUrl = d.homepageUrl;
+      s.newTabDestination = d.newTabDestination;
+      s.confirmQuit = d.confirmQuit;
+      s.preloadShortcuts = d.preloadShortcuts;
+      s.openExternalInBackground = d.openExternalInBackground;
+      s.spellCheck = d.spellCheck;
+      s.displayLanguage = d.displayLanguage;
+      s.themeMode = d.themeMode;
+      s.showBookmarkBarHints = d.showBookmarkBarHints;
+      s.compactTabCards = d.compactTabCards;
+      s.searchEngine = d.searchEngine;
+      s.aiSuggestionsInSearch = d.aiSuggestionsInSearch;
+      s.blockTrackers = d.blockTrackers;
+      s.httpsOnly = d.httpsOnly;
+      s.saveHistory = d.saveHistory;
+      s.clearOnExit = d.clearOnExit;
+      s.doNotTrack = d.doNotTrack;
+      s.askWhereToSave = d.askWhereToSave;
+      s.notifyWhenComplete = d.notifyWhenComplete;
+      s.newTabSearchFocus = d.newTabSearchFocus;
+    });
+  }
+
   Future<void> update(void Function(AppSettings settings) mutate) async {
     mutate(this);
     await _save();

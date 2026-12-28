@@ -6,6 +6,7 @@ import 'common.dart';
 import 'main_menu_sheet.dart';
 import 'tabs_manager.dart';
 import 'theme.dart';
+import 'workspace_page.dart';
 
 const List<String> _kLanguages = [
   'English (United States)',
@@ -26,6 +27,7 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   String _tab = 'General';
+  String _query = '';
   final TextEditingController _homepageController = TextEditingController();
   final TextEditingController _apiUrlController = TextEditingController();
 
@@ -106,55 +108,75 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    const tabs = [
-      _SettingsTabData('General', Icons.tune),
-      _SettingsTabData('Appearance', Icons.palette),
-      _SettingsTabData('Search', Icons.search),
-      _SettingsTabData('Privacy', Icons.shield),
-      _SettingsTabData('Downloads', Icons.download),
-      _SettingsTabData('Shortcuts', Icons.keyboard),
+    const tabs = {
+      _SettingsTabData('General', Icons.tune): 'startup homepage new tab language spell quit',
+      _SettingsTabData('Appearance', Icons.palette): 'theme dark light tab cards',
+      _SettingsTabData('Search', Icons.search): 'engine google suggestions',
+      _SettingsTabData('Privacy', Icons.shield): 'security trackers https history track',
+      _SettingsTabData('Downloads', Icons.download): 'files save notify',
+      _SettingsTabData('Shortcuts', Icons.keyboard): 'keyboard address',
+      _SettingsTabData('Bookmarks', Icons.bookmarks): 'saved folders',
+      _SettingsTabData('History', Icons.history): 'visited clear',
+      _SettingsTabData('AI Assistant', Icons.smart_toy_outlined): 'backend server url api',
+      _SettingsTabData('Workspaces', Icons.workspaces_outline): 'files reports',
+      _SettingsTabData('About', Icons.info_outline): 'reset version',
+    };
+    final matches = [
+      for (final e in tabs.entries)
+        if ('${e.key.name} ${e.value}'.toLowerCase().contains(_query)) e.key,
     ];
-
-    return Scaffold(
-      backgroundColor: BColors.surface,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            BrowserTopBar(
-              address: 'browser://settings/${_tab.toLowerCase()}',
-              onBack: () => Navigator.of(context).pop(),
-              onMenu: _showMenu,
-            ),
-            SizedBox(
-              height: 52,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: BSpace.md,
-                  vertical: BSpace.xs,
-                ),
-                children: [
-                  for (final tab in tabs)
-                    Padding(
-                      padding: const EdgeInsets.only(right: BSpace.xs),
-                      child: _SettingsTab(
-                        data: tab,
-                        selected: _tab == tab.name,
-                        onTap: () => setState(() => _tab = tab.name),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(BSpace.md),
-                child: ListenableBuilder(
+    final wide = MediaQuery.sizeOf(context).width >= 720;
+    final chips = [
+      for (final tab in matches)
+        Padding(
+          padding: const EdgeInsets.all(BSpace.xs / 2),
+          child: _SettingsTab(
+            data: tab,
+            selected: _tab == tab.name,
+            onTap: () => setState(() => _tab = tab.name),
+          ),
+        ),
+    ];
+    final content = SingleChildScrollView(
+      padding: const EdgeInsets.all(BSpace.md),
+      child: ListenableBuilder(
                   listenable: AppSettings.instance,
                   builder: (context, _) {
                     final s = AppSettings.instance;
                     return switch (_tab) {
+                      'AI Assistant' => _link('AI backend', 'Address of the Axiom server', [
+                        TextField(
+                          controller: _apiUrlController,
+                          decoration: const InputDecoration(labelText: 'Server URL'),
+                        ),
+                        FilledButton(onPressed: _testBackend, child: const Text('Save and test')),
+                      ]),
+                      'Bookmarks' => _link('Bookmarks', 'Manage saved pages and folders', [
+                        FilledButton(
+                          onPressed: () => TabRouter.openPage(context, TabKind.bookmarks),
+                          child: const Text('Open Bookmarks'),
+                        ),
+                      ]),
+                      'History' => _link('History', 'View or clear visited pages', [
+                        FilledButton(
+                          onPressed: () => TabRouter.openPage(context, TabKind.history),
+                          child: const Text('Open History'),
+                        ),
+                      ]),
+                      'Workspaces' => _link('Workspaces', 'Files and search reports', [
+                        FilledButton(
+                          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                              builder: (_) => const WorkspacePage())),
+                          child: const Text('Open Workspaces'),
+                        ),
+                      ]),
+                      'About' => _link('Axiom AI Browser', 'Reset keeps your bookmarks, history and server URL.', [
+                        OutlinedButton(onPressed: _confirmReset, child: const Text('Reset settings')),
+                      ]),
+                      'Shortcuts' => _ShortcutsSettings(
+                        settings: s,
+                        onChanged: _update,
+                      ),
                       'General' => _GeneralSettings(
                         settings: s,
                         homepageController: _homepageController,
@@ -179,19 +201,102 @@ class _SettingsPageState extends State<SettingsPage> {
                         settings: s,
                         onChanged: _update,
                       ),
-                      _ => _ShortcutsSettings(
-                        settings: s,
-                        onChanged: _update,
-                      ),
+                      _ => const SizedBox.shrink(),
                     };
                   },
                 ),
+    );
+
+    return Scaffold(
+      backgroundColor: BColors.surface,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            BrowserTopBar(
+              address: 'browser://settings/${_tab.toLowerCase()}',
+              onBack: () => Navigator.of(context).pop(),
+              onMenu: _showMenu,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(BSpace.md, BSpace.sm, BSpace.md, 0),
+              child: TextField(
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Search settings',
+                ),
+                onChanged: (value) => setState(() {
+                  _query = value.trim().toLowerCase();
+                  for (final e in tabs.entries) {
+                    if (_query.isNotEmpty &&
+                        '${e.key.name} ${e.value}'.toLowerCase().contains(_query)) {
+                      _tab = e.key.name;
+                      break;
+                    }
+                  }
+                }),
               ),
+            ),
+            if (!wide)
+              SizedBox(
+                height: 52,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: BSpace.md, vertical: BSpace.xs),
+                  children: chips,
+                ),
+              ),
+            Expanded(
+              child: wide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 200,
+                          child: ListView(
+                            padding: const EdgeInsets.all(BSpace.sm),
+                            children: chips,
+                          ),
+                        ),
+                        Expanded(child: content),
+                      ],
+                    )
+                  : content,
             ),
           ],
         ),
       ),
     );
+  }
+
+  Widget _link(String title, String subtitle, List<Widget> children) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: BTypography.title()),
+          const SizedBox(height: BSpace.xs),
+          Text(subtitle, style: BTypography.bodySmallMuted()),
+          for (final child in children)
+            Padding(padding: const EdgeInsets.only(top: BSpace.md), child: child),
+        ],
+      );
+
+  Future<void> _confirmReset() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Reset settings?'),
+        content: const Text('All preferences return to their defaults.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Reset')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await AppSettings.instance.resetToDefaults();
+    if (!mounted) return;
+    _homepageController.text = AppSettings.instance.homepageUrl;
+    _snack('Settings reset');
   }
 }
 
