@@ -483,8 +483,14 @@ document.addEventListener('contextmenu', function (e) {
         _address.text = url;
         _open();
       },
-      'New tab': (_) => TabRouter.openWeb(context, url),
-      'Bookmark': (title) async {
+      'Open in New Tab': (_) => TabRouter.openWeb(context, url),
+      'Download Linked File': (_) =>
+          _offerDownload(url, video: false, isLink: true),
+      'Copy Link': (_) async {
+        await Clipboard.setData(ClipboardData(text: url));
+        if (mounted) _snack('Link copied');
+      },
+      'Add to Bookmarks': (title) async {
         if (AppStore.instance.bookmarkByUrl(url) == null) {
           await AppStore.instance.addBookmark(Bookmark(
             id: 'bm-${url.hashCode}',
@@ -498,7 +504,6 @@ document.addEventListener('contextmenu', function (e) {
         }
         if (mounted) _snack('Bookmark added');
       },
-      'Download': (_) => _offerDownload(url, isLink: true),
     });
   }
 

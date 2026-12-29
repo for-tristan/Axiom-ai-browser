@@ -1,5 +1,9 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart'
+    show InAppWebView, InAppWebViewSettings, URLRequest, WebUri;
 
 import 'ai_chat.dart';
 import 'theme.dart';
@@ -37,69 +41,189 @@ Future<LinkPreview> fetchPreview(String url) async {
   );
 }
 
+/// Safari-style link preview: the live page in a card with a menu under it.
 void showLinkPeek(BuildContext context, String url,
     {required Map<String, void Function(String title)> actions}) {
-  final future = fetchPreview(url);
-  final host = Uri.tryParse(url)?.host ?? url;
-  showModalBottomSheet<void>(
+  showGeneralDialog<void>(
     context: context,
-    backgroundColor: BColors.surfaceContainerLow,
-    isScrollControlled: true,
-    builder: (sheet) => SafeArea(
-      child: FutureBuilder<LinkPreview>(
-        future: future,
-        builder: (_, snap) {
-          final p = snap.data;
-          final title = (p?.title.isNotEmpty ?? false) ? p!.title : host;
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(BSpace.md),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (snap.connectionState != ConnectionState.done)
-                  const LinearProgressIndicator(),
-                if (p != null && p.image.isNotEmpty)
-                  Image.network(p.image,
-                      height: 150,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, e, s) => const SizedBox.shrink()),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Image.network('https://$host/favicon.ico',
-                      width: 24,
-                      height: 24,
-                      errorBuilder: (_, e, s) => const Icon(Icons.public)),
-                  title: Text(title, style: BTypography.bodySmall()),
-                  subtitle: Text(url, maxLines: 2, overflow: TextOverflow.ellipsis),
-                ),
-                Text(
-                  snap.hasError
-                      ? 'Preview unavailable'
-                      : p?.description ?? '',
-                  maxLines: 3,
-                  style: BTypography.bodySmallMuted(),
-                ),
-                Wrap(
-                  spacing: BSpace.sm,
-                  children: [
-                    for (final action in actions.entries)
-                      TextButton(
-                        onPressed: () {
-                          Navigator.pop(sheet);
-                          action.value(title);
-                        },
-                        child: Text(action.key),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    ),
+    barrierDismissible: true,
+    barrierLabel: 'Close preview',
+    barrierColor: Colors.black54,
+    transitionDuration: const Duration(milliseconds: 220),
+    transitionBuilder: (_, animation, _, child) {
+      final curve = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+      );
+      return FadeTransition(
+        opacity: curve,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.9, end: 1).animate(curve),
+          child: child,
+        ),
+      );
+    },
+    pageBuilder: (_, _, _) => _LinkPeek(url: url, actions: actions),
   );
+}
+
+const _peekIcons = <String, IconData>{
+  'Open': Icons.explore_outlined,
+  'Open in New Tab': Icons.add_box_outlined,
+  'Download Linked File': Icons.download_for_offline_outlined,
+  'Add to Bookmarks': Icons.bookmark_add_outlined,
+  'Copy Link': Icons.copy_outlined,
+  'Ask AI': Icons.auto_awesome_outlined,
+};
+
+class _LinkPeek extends StatefulWidget {
+  const _LinkPeek({required this.url, required this.actions});
+
+  final String url;
+  final Map<String, void Function(String title)> actions;
+
+  @override
+  State<_LinkPeek> createState() => _LinkPeekState();
+}
+
+class _LinkPeekState extends State<_LinkPeek> {
+  double _progress = 0;
+  bool _showPreview = true;
+  String _title = '';
+
+  String get _host => Uri.tryParse(widget.url)?.host ?? widget.url;
+
+  void _run(void Function(String title) action) {
+    final title = _title.isEmpty ? _host : _title;
+    Navigator.of(context).pop();
+    action(title);
+  }
+
+  Widget _preview() {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(22),
+      child: Material(
+        color: BColors.surfaceContainerLow,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: BSpace.md),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _showPreview ? _host : widget.url,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: BTypography.bodySmallMuted(),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        setState(() => _showPreview = !_showPreview),
+                    child: Text(
+                      _showPreview ? 'Hide preview' : 'Show preview',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_showPreview) ...[
+              SizedBox(
+                height: 2,
+                child: _progress < 1
+                    ? LinearProgressIndicator(value: _progress)
+                    : null,
+              ),
+              Expanded(
+                // Tapping the preview opens the page.
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    final open = widget.actions['Open'];
+                    if (open != null) _run(open);
+                  },
+                  child: AbsorbPointer(
+                    child: InAppWebView(
+                      initialUrlRequest: URLRequest(url: WebUri(widget.url)),
+                      initialSettings: InAppWebViewSettings(
+                        mediaPlaybackRequiresUserGesture: true,
+                        supportZoom: false,
+                      ),
+                      onProgressChanged: (_, value) {
+                        if (mounted) setState(() => _progress = value / 100);
+                      },
+                      onTitleChanged: (_, title) => _title = title ?? '',
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _menu() {
+    return Material(
+      color: BColors.surfaceContainer,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final action in widget.actions.entries)
+              ListTile(
+                dense: true,
+                leading: Icon(_peekIcons[action.key] ?? Icons.link, size: 20),
+                title: Text(action.key, style: BTypography.bodySmall()),
+                onTap: () => _run(action.value),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height;
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+      child: SafeArea(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => Navigator.of(context).pop(),
+          child: Padding(
+            padding: const EdgeInsets.all(BSpace.md),
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.1,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_showPreview)
+                    Expanded(child: _preview())
+                  else
+                    SizedBox(height: 56, child: _preview()),
+                  const SizedBox(height: BSpace.sm),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: 260,
+                      maxHeight: height * 0.4,
+                    ),
+                    child: _menu(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Returns JSON {title, text} of the main article.
@@ -162,13 +286,13 @@ class _ReaderPageState extends State<ReaderPage> {
         title: Text('$minutes min read', style: const TextStyle(fontSize: 15)),
         actions: [
           _button(Icons.text_decrease, 'Smaller text',
-              () => setState(() => _size = (_size - 2).clamp(12, 30))),
+                  () => setState(() => _size = (_size - 2).clamp(12, 30))),
           _button(Icons.text_increase, 'Larger text',
-              () => setState(() => _size = (_size + 2).clamp(12, 30))),
+                  () => setState(() => _size = (_size + 2).clamp(12, 30))),
           _button(Icons.format_line_spacing, 'Line spacing',
-              () => setState(() => _spacing = _spacing >= 2 ? 1.3 : _spacing + 0.35)),
+                  () => setState(() => _spacing = _spacing >= 2 ? 1.3 : _spacing + 0.35)),
           _button(Icons.palette_outlined, 'Theme',
-              () => setState(() => _theme = (_theme + 1) % 3)),
+                  () => setState(() => _theme = (_theme + 1) % 3)),
           _button(Icons.summarize_outlined, 'AI summary', _summarize),
         ],
         bottom: PreferredSize(
