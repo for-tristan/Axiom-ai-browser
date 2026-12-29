@@ -101,5 +101,5 @@ class _MascotPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MascotPainter old) => old.t != t || old.mood != mood;
+  bool shouldRepaint(_MascotPainter old) => true; // accent may change
 }

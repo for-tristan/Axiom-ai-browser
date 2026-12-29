@@ -47,10 +47,28 @@ class BColors {
   static bool isDark = true;
   static Color _c(int d, int l) => Color(isDark ? d : l);
 
-  static Color get primary => _c(0xFFC2562F, 0xFFB44A26);
+  /// Accent choices: name to (dark mode, light mode) color.
+  static const accents = <String, (int, int)>{
+    'Terracotta': (0xFFC2562F, 0xFFB44A26),
+    'Violet': (0xFF8B7CFF, 0xFF6A58E0),
+    'Cobalt': (0xFF3B82F6, 0xFF1D63D8),
+    'Jade': (0xFF14B8A6, 0xFF0D8A7C),
+    'Ember': (0xFFF59E0B, 0xFFB86E00),
+  };
+  static String accent = 'Terracotta';
+  static Color get _accent {
+    final (d, l) = accents[accent] ?? accents['Terracotta']!;
+    return _c(d, l);
+  }
+
+  /// A lighter shade on dark backgrounds, a darker one on light.
+  static Color _tone(double amount) => Color.lerp(
+      _accent, isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000), amount)!;
+
+  static Color get primary => _accent;
   static Color get onPrimary => _c(0xFFFFFFFF, 0xFFFFFFFF);
-  static Color get accentPurple => _c(0xFFC2562F, 0xFFB44A26);
-  static Color get accentPurpleSoft => _c(0xFF382018, 0xFFFAECE6);
+  static Color get accentPurple => _accent;
+  static Color get accentPurpleSoft => _accent.withValues(alpha: isDark ? 0.22 : 0.12);
   static Color get onAccentPurpleSoft => _c(0xFFF5F3EE, 0xFF1A1816);
   static Color get surface => _c(0xFF161514, 0xFFF5F3EE);
   static Color get onSurface => _c(0xFFF5F3EE, 0xFF1A1816);
@@ -63,12 +81,12 @@ class BColors {
   static Color get onSurfaceVariant => _c(0xFF9E9891, 0xFF69635D);
   static Color get outlineSubtle => _c(0xFF2E2B28, 0xFFDAD5CC);
   static Color get outlineFocus => _c(0xFFC2562F, 0xFFB44A26);
-  static Color get primary10 => _c(0xFF3A1408, 0xFF3A1408);
-  static Color get primary40 => _c(0xFF8F3A1D, 0xFF8F3A1D);
-  static Color get primary60 => _c(0xFFC2562F, 0xFFB44A26);
-  static Color get primary70 => _c(0xFFD9774F, 0xFFA4421F);
-  static Color get primary80 => _c(0xFFE8A58A, 0xFF8F3A1D);
-  static Color get primary90 => _c(0xFFF6D5C8, 0xFF7A3018);
+  static Color get primary10 => Color.lerp(_accent, const Color(0xFF000000), 0.7)!;
+  static Color get primary40 => Color.lerp(_accent, const Color(0xFF000000), 0.3)!;
+  static Color get primary60 => _accent;
+  static Color get primary70 => _tone(0.2);
+  static Color get primary80 => _tone(0.45);
+  static Color get primary90 => _tone(0.75);
   static Color get neutral10 => _c(0xFF1C1A19, 0xFFEDEAE3);
   static Color get neutral20 => _c(0xFF302D2A, 0xFFE4E0D8);
   static Color get neutral30 => _c(0xFF46423E, 0xFFCFC9C0);

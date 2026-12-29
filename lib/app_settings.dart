@@ -32,6 +32,7 @@ class AppSettings extends ChangeNotifier {
 
   // ---- Appearance
   String themeMode = 'dark'; // dark | light | system
+  String accentColor = 'Terracotta';
   bool showBookmarkBarHints = true;
   bool compactTabCards = false;
 
@@ -79,6 +80,7 @@ class AppSettings extends ChangeNotifier {
         spellCheck = map['spellCheck'] as bool? ?? spellCheck;
         displayLanguage = map['displayLanguage'] as String? ?? displayLanguage;
         themeMode = map['themeMode'] as String? ?? themeMode;
+        accentColor = map['accentColor'] as String? ?? accentColor;
         showBookmarkBarHints =
             map['showBookmarkBarHints'] as bool? ?? showBookmarkBarHints;
         compactTabCards = map['compactTabCards'] as bool? ?? compactTabCards;
@@ -121,6 +123,7 @@ class AppSettings extends ChangeNotifier {
     'spellCheck': spellCheck,
     'displayLanguage': displayLanguage,
     'themeMode': themeMode,
+    'accentColor': accentColor,
     'showBookmarkBarHints': showBookmarkBarHints,
     'compactTabCards': compactTabCards,
     'searchEngine': searchEngine,
@@ -150,6 +153,7 @@ class AppSettings extends ChangeNotifier {
       s.spellCheck = d.spellCheck;
       s.displayLanguage = d.displayLanguage;
       s.themeMode = d.themeMode;
+      s.accentColor = d.accentColor;
       s.showBookmarkBarHints = d.showBookmarkBarHints;
       s.compactTabCards = d.compactTabCards;
       s.searchEngine = d.searchEngine;

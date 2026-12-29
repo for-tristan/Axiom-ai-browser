@@ -28,6 +28,7 @@ class _BrowserAppState extends State<BrowserApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     BColors.isDark = _wantsDark();
+    BColors.accent = AppSettings.instance.accentColor;
     AppSettings.instance.addListener(_applyTheme);
     WidgetsBinding.instance.addObserver(this);
   }
@@ -54,8 +55,12 @@ class _BrowserAppState extends State<BrowserApp> with WidgetsBindingObserver {
 
   void _applyTheme() {
     final dark = _wantsDark();
-    if (dark == BColors.isDark) return;
-    setState(() => BColors.isDark = dark);
+    final accent = AppSettings.instance.accentColor;
+    if (dark == BColors.isDark && accent == BColors.accent) return;
+    setState(() {
+      BColors.isDark = dark;
+      BColors.accent = accent;
+    });
     // Rebuild every open screen (including const widgets) with the new colors,
     // without losing navigation or page state.
     void rebuild(Element element) {

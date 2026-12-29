@@ -622,6 +622,41 @@ class _AppearanceSettings extends StatelessWidget {
         const SizedBox(height: BSpace.lg),
         SectionCard(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Accent Color', style: BTypography.title()),
+              const SizedBox(height: 2),
+              Text(
+                'Applied across tabs, controls and highlights.',
+                style: BTypography.bodySmallMuted(),
+              ),
+              const SizedBox(height: BSpace.sm),
+              Wrap(
+                spacing: BSpace.sm,
+                runSpacing: BSpace.xs,
+                children: [
+                  for (final e in BColors.accents.entries)
+                    ChoiceChip(
+                      showCheckmark: false,
+                      avatar: CircleAvatar(
+                        radius: 6,
+                        backgroundColor:
+                            Color(BColors.isDark ? e.value.$1 : e.value.$2),
+                      ),
+                      label: Text(e.key),
+                      selected: s.accentColor == e.key,
+                      selectedColor: BColors.accentPurpleSoft,
+                      onSelected: (_) =>
+                          onChanged((x) => x.accentColor = e.key),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BSpace.lg),
+        SectionCard(
+          child: Column(
             children: [
               ToggleRow(
                 title: 'Show bookmark hints',
