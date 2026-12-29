@@ -6,6 +6,7 @@ import 'app_settings.dart'
     hide AiUnavailableException, AxiomApi, ChatMessage, Citation;
 import 'axiom_api.dart';
 import 'axiom_mascot.dart';
+import 'chat_history.dart';
 import 'markdown_view.dart';
 import 'ai_tabs.dart';
 import 'report_builder.dart' show fetchPageText;
@@ -51,6 +52,13 @@ class _AiChatPageState extends State<AiChatPage> {
   bool _sending = false;
   int _tab = 0;
   String? _conversationId;
+  String _chatId = '${DateTime.now().microsecondsSinceEpoch}';
+  bool _showHistory = false;
+  String _pdfId = 'pdf-${DateTime.now().microsecondsSinceEpoch}';
+  String _notesId = 'notes-${DateTime.now().microsecondsSinceEpoch}';
+
+  Future<void> _persist() =>
+      ChatHistory.instance.save(_chatId, _messages, _conversationId);
   String _mode = 'general'; // general | page | search
   bool _backendChecked = false;
   bool _backendAvailable = false;
@@ -63,6 +71,7 @@ class _AiChatPageState extends State<AiChatPage> {
   @override
   void initState() {
     super.initState();
+    ChatHistory.instance; // load saved chats
     if (_hasPage) _mode = 'page';
     _checkBackend().then((_) {
       if (!mounted) return;
@@ -127,6 +136,7 @@ class _AiChatPageState extends State<AiChatPage> {
         ),
       );
     });
+    _persist();
     _scrollToEnd();
 
     try {
@@ -152,13 +162,19 @@ class _AiChatPageState extends State<AiChatPage> {
         pageTitle: widget.pageTitle ?? widget.pageContextTitle,
         conversationId: _conversationId,
       );
-      if (!mounted) return;
       _conversationId ??= answer.conversationId;
+      if (!mounted) {
+        _messages.add(answer.message);
+        await _persist();
+        return;
+      }
+
       setState(() {
         _messages.add(answer.message);
         _backendAvailable = true;
         _unavailableReason = null;
       });
+      await _persist();
     } on AiUnavailableException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -195,50 +211,79 @@ class _AiChatPageState extends State<AiChatPage> {
         child: Column(
           children: [
             _buildHeader(),
-            AiTabBar(index: _tab, onChanged: (i) => setState(() => _tab = i)),
             Expanded(
-              child: IndexedStack(
-                index: _tab,
+              child: Stack(
                 children: [
                   Column(
                     children: [
-                      if (_mode == 'page') _buildContextBanner(),
+                      AiTabBar(index: _tab, onChanged: (i) => setState(() => _tab = i)),
                       Expanded(
-                        child: _messages.isEmpty
-                            ? _buildEmpty()
-                            : ListView.builder(
-                          controller: _scroll,
-                          padding: const EdgeInsets.all(BSpace.md),
-                          itemCount: _messages.length + (_sending ? 1 : 0),
-                          itemBuilder: (context, index) {
-                            if (_sending && index == _messages.length) {
-                              return const _TypingIndicator();
-                            }
-                            return _MessageBubble(
-                              message: _messages[index],
-                              onOpenCitation: _openCitation,
-                            );
-                          },
+                        child: IndexedStack(
+                          index: _tab,
+                          children: [
+                            Column(
+                              children: [
+                                if (_mode == 'page') _buildContextBanner(),
+                                Expanded(
+                                  child: _messages.isEmpty
+                                      ? _buildEmpty()
+                                      : ListView.builder(
+                                    controller: _scroll,
+                                    padding: const EdgeInsets.all(BSpace.md),
+                                    itemCount: _messages.length + (_sending ? 1 : 0),
+                                    itemBuilder: (context, index) {
+                                      if (_sending && index == _messages.length) {
+                                        return const _TypingIndicator();
+                                      }
+                                      return _MessageBubble(
+                                        message: _messages[index],
+                                        onOpenCitation: _openCitation,
+                                      );
+                                    },
+                                  ),
+                                ),
+                                if (_backendChecked &&
+                                    !_backendAvailable &&
+                                    _unavailableReason != null)
+                                  _BackendNotice(
+                                    message: _unavailableReason!,
+                                    onRetry: _checkBackend,
+                                  ),
+                                _buildCommandMenu(),
+                                _buildMentionMenu(),
+                                _buildComposer(),
+                              ],
+                            ),
+                            PdfChatTab(key: ValueKey(_pdfId), chatId: _pdfId),
+                            AiNotesTab(
+                              key: ValueKey(_notesId),
+                              chatId: _notesId,
+                              url: widget.pageUrl,
+                              title: widget.pageTitle ?? widget.pageContextTitle,
+                              content: widget.pageContext,
+                            ),
+                          ],
                         ),
                       ),
-                      if (_backendChecked &&
-                          !_backendAvailable &&
-                          _unavailableReason != null)
-                        _BackendNotice(
-                          message: _unavailableReason!,
-                          onRetry: _checkBackend,
-                        ),
-                      _buildCommandMenu(),
-                      _buildMentionMenu(),
-                      _buildComposer(),
                     ],
                   ),
-                  const PdfChatTab(),
-                  AiNotesTab(
-                    url: widget.pageUrl,
-                    title: widget.pageTitle ?? widget.pageContextTitle,
-                    content: widget.pageContext,
-                  ),
+                  if (_showHistory)
+                    Positioned.fill(
+                      child: ChatHistoryPanel(
+                        currentIds: {_chatId, _pdfId, _notesId},
+                        onNew: _newSession,
+                        onOpen: _openChat,
+                        onDeleted: (id) {
+                          final now = DateTime.now().microsecondsSinceEpoch;
+                          if (id == _chatId) _newConversation();
+                          setState(() {
+                            if (id == _pdfId) _pdfId = 'pdf-$now';
+                            if (id == _notesId) _notesId = 'notes-$now';
+                            _showHistory = true;
+                          });
+                        },
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -287,10 +332,13 @@ class _AiChatPageState extends State<AiChatPage> {
             ),
           ),
           IconButton(
-            tooltip: 'New conversation',
-            onPressed: _newConversation,
+            tooltip: 'Chats',
+            onPressed: () {
+              FocusScope.of(context).unfocus();
+              setState(() => _showHistory = !_showHistory);
+            },
             icon: const Icon(Icons.add_comment_outlined, size: 20),
-            color: BColors.onSurfaceVariant,
+            color: _showHistory ? BColors.primary : BColors.onSurfaceVariant,
           ),
         ],
       ),
@@ -478,7 +526,9 @@ class _AiChatPageState extends State<AiChatPage> {
     }
     if (command.name == 'clear') {
       _input.clear();
-      return setState(_messages.clear);
+      setState(_messages.clear);
+      _persist();
+      return;
     }
     final prompt = buildPrompt(command, arg, hasPage: _hasPage);
     if (prompt == null) {
@@ -595,11 +645,65 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
+  /// A reply in progress belongs to the open chat, so switching waits for it.
+  bool _busyWithReply() {
+    if (!_sending) return false;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Wait for the reply to finish')),
+    );
+    return true;
+  }
+
+  /// "New chat" starts a fresh session of the tab that is open.
+  void _newSession() {
+    final now = DateTime.now().microsecondsSinceEpoch;
+    if (_tab == 0) return _newConversation();
+    setState(() {
+      if (_tab == 1) {
+        _pdfId = 'pdf-$now';
+      } else {
+        _notesId = 'notes-$now';
+      }
+      _showHistory = false;
+    });
+  }
+
   void _newConversation() {
+    if (_busyWithReply()) return;
     setState(() {
       _messages.clear();
       _conversationId = null;
+      _chatId = '${DateTime.now().microsecondsSinceEpoch}';
+      _showHistory = false;
+      _tab = 0;
     });
+  }
+
+  void _openChat(SavedChat chat) {
+    if (chat.kind != 'chat') {
+      setState(() {
+        if (chat.kind == 'pdf') {
+          _pdfId = chat.id;
+          _tab = 1;
+        } else {
+          _notesId = chat.id;
+          _tab = 2;
+        }
+        _showHistory = false;
+      });
+      return;
+    }
+    if (_busyWithReply()) return;
+    setState(() {
+      _messages
+        ..clear()
+        ..addAll(chat.messages);
+      _conversationId = chat.conversationId;
+      _chatId = chat.id;
+      _showHistory = false;
+      _tab = 0;
+    });
+    _scrollToEnd();
   }
 
   void _openCitation(Citation citation) {

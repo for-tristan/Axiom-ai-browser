@@ -2,8 +2,19 @@ import 'package:dio/dio.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
-import 'app_settings.dart';
+import 'app_settings.dart' show AppSettings;
+import 'axiom_api.dart' show ChatMessage;
+import 'chat_history.dart';
 import 'theme.dart';
+
+String _newId() => '${DateTime.now().microsecondsSinceEpoch}';
+
+ChatMessage _entry(String text) => ChatMessage(
+  id: _newId(),
+  role: text.startsWith('You: ') ? 'user' : 'assistant',
+  content: text,
+  timestamp: DateTime.now(),
+);
 
 Dio _client() => Dio(BaseOptions(
   baseUrl: AppSettings.instance.apiUrl.trim().replaceAll(RegExp(r'/+$'), ''),
@@ -69,7 +80,9 @@ class AiTabBar extends StatelessWidget {
 }
 
 class PdfChatTab extends StatefulWidget {
-  const PdfChatTab({super.key});
+  const PdfChatTab({super.key, required this.chatId});
+
+  final String chatId;
 
   @override
   State<PdfChatTab> createState() => _PdfChatTabState();
@@ -81,6 +94,29 @@ class _PdfChatTabState extends State<PdfChatTab> {
   String? _docId;
   String? _name;
   bool _busy = false;
+  late String _saveId = widget.chatId;
+
+  @override
+  void initState() {
+    super.initState();
+    final saved = ChatHistory.instance.find(widget.chatId);
+    if (saved == null) return;
+    _docId = saved.docId;
+    _name = saved.title;
+    _log.addAll(saved.messages.map((m) => m.content));
+  }
+
+  Future<void> _persist() async {
+    if (_docId == null) return;
+    await ChatHistory.instance.save(
+      _saveId,
+      [for (final line in _log) _entry(line)],
+      null,
+      kind: 'pdf',
+      title: _name,
+      docId: _docId,
+    );
+  }
 
   @override
   void dispose() {
@@ -95,6 +131,7 @@ class _PdfChatTabState extends State<PdfChatTab> {
     } catch (e) {
       if (mounted) _log.add(_errorText(e));
     }
+    await _persist();
     if (mounted) setState(() => _busy = false);
   }
 
@@ -115,6 +152,8 @@ class _PdfChatTabState extends State<PdfChatTab> {
               filename: file.name),
         }),
       );
+      // A different file starts a new saved chat.
+      if (_docId != null) _saveId = _newId();
       _docId = response.data!['doc_id'] as String;
       _name = file.name;
       _log.clear();
@@ -177,7 +216,15 @@ class _PdfChatTabState extends State<PdfChatTab> {
 }
 
 class AiNotesTab extends StatefulWidget {
-  const AiNotesTab({super.key, this.url, this.title, this.content});
+  const AiNotesTab({
+    super.key,
+    required this.chatId,
+    this.url,
+    this.title,
+    this.content,
+  });
+
+  final String chatId;
   final String? url;
   final String? title;
   final String? content;
@@ -189,6 +236,17 @@ class AiNotesTab extends StatefulWidget {
 class _AiNotesTabState extends State<AiNotesTab> {
   String? _notes;
   bool _busy = false;
+  late String _saveId = widget.chatId;
+
+  @override
+  void initState() {
+    super.initState();
+    final saved = ChatHistory.instance.find(widget.chatId);
+    if (saved == null) return;
+    _notes = saved.messages.first.content;
+    // Keep these notes; anything generated now is saved separately.
+    _saveId = _newId();
+  }
 
   bool get _hasPage =>
       (widget.url?.trim().isNotEmpty ?? false) ||
@@ -208,6 +266,13 @@ class _AiNotesTabState extends State<AiNotesTab> {
         },
       );
       result = response.data!['notes'] as String;
+      await ChatHistory.instance.save(
+        _saveId,
+        [_entry(result)],
+        null,
+        kind: 'notes',
+        title: widget.title ?? widget.url ?? 'Page notes',
+      );
     } catch (e) {
       result = _errorText(e);
     }
